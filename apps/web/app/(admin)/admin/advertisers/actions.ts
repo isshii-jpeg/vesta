@@ -7,6 +7,27 @@ import { requireAdmin } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
 
+// Supabase auth-js が投げる AuthApiError には code/status が乗る
+type SupabaseAuthError = { message: string; code?: string; status?: number };
+
+function humanReadableAuthError(e: SupabaseAuthError): string {
+  if (e.code === 'over_email_send_rate_limit') {
+    return 'Supabase のメール送信レート制限に達しています。1時間ほど待つか、カスタム SMTP を設定してください (Supabase: Authentication → Emails → SMTP Settings)';
+  }
+  if (e.code === 'email_exists' || e.code === 'user_already_exists') {
+    return 'このメールアドレスは既に別のユーザーに使われています';
+  }
+  return `${e.code ?? 'unknown'}: ${e.message}`;
+}
+
+function redirectWith(error?: string, success?: string) {
+  const params = new URLSearchParams();
+  if (error) params.set('error', error);
+  if (success) params.set('ok', success);
+  const qs = params.toString();
+  redirect(`/admin/advertisers${qs ? `?${qs}` : ''}`);
+}
+
 const InviteSchema = z.object({
   email: z.string().email(),
   orgName: z.string().min(1).max(200),
@@ -54,11 +75,12 @@ export async function inviteAdvertiser(formData: FormData) {
   });
   if (error) {
     // 整合性のため Org/Invite は残しておく (admin が再送できる)
-    throw new Error(`招待メール送信失敗: ${error.message}`);
+    revalidatePath('/admin/advertisers');
+    redirectWith(humanReadableAuthError(error));
   }
 
   revalidatePath('/admin/advertisers');
-  redirect('/admin/advertisers');
+  redirectWith(undefined, `${parsed.data.email} に招待を送信しました`);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -74,43 +96,53 @@ export async function inviteAdvertiser(formData: FormData) {
 export async function resendInvite(inviteId: string) {
   await requireAdmin();
   const invite = await prisma.invite.findUnique({ where: { id: inviteId } });
-  if (!invite) throw new Error('招待が見つかりません');
-  if (invite.acceptedAt) throw new Error('この招待は既に承諾されています');
+  if (!invite) redirectWith('招待が見つかりません');
+  if (invite!.acceptedAt) redirectWith('この招待は既に承諾されています');
 
   const supabase = createAdminClient();
 
-  // 既存 Supabase user の stuck 状態を検知
-  const { data: userList, error: listErr } = await supabase.auth.admin.listUsers();
-  if (listErr) throw new Error(`Supabase user 一覧取得失敗: ${listErr.message}`);
-  const existing = userList?.users.find((u) => u.email === invite.email);
+  // 先にメール送信を試す — rate limit 等に当たるなら副作用を出さずに戻る
+  //   inviteUserByEmail は user が既に居れば "already registered" 系のエラーを返す。
+  //   その場合だけ stuck user を削除して再試行する。
+  const origin = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3001';
+  const inviteOpts = {
+    data: { orgId: invite!.orgId, role: invite!.role },
+    redirectTo: `${origin}/auth/callback?next=/auth/update-password`,
+  };
 
-  if (existing) {
-    const profile = await prisma.user.findUnique({ where: { id: existing.id } });
-    if (profile) {
-      throw new Error(
-        'このメールアドレスは既にプロファイル作成済です。該当 User を削除してから再試行してください。',
-      );
+  let { error } = await supabase.auth.admin.inviteUserByEmail(invite!.email, inviteOpts);
+
+  if (error && (error.code === 'email_exists' || error.code === 'user_already_exists')) {
+    // stuck user が残っていれば削除して再試行
+    const { data: list } = await supabase.auth.admin.listUsers();
+    const existing = list?.users.find((u) => u.email === invite!.email);
+    if (existing) {
+      const profile = await prisma.user.findUnique({ where: { id: existing.id } });
+      if (profile) {
+        revalidatePath('/admin/advertisers');
+        redirectWith(
+          'このメールアドレスは既に有効なユーザーで使われています。User を削除してから再試行してください',
+        );
+      }
+      await supabase.auth.admin.deleteUser(existing.id);
+      const retry = await supabase.auth.admin.inviteUserByEmail(invite!.email, inviteOpts);
+      error = retry.error;
     }
-    // profile なし = パスワード未設定で stuck している → 削除して仕切り直し
-    const { error: delErr } = await supabase.auth.admin.deleteUser(existing.id);
-    if (delErr) throw new Error(`stuck user 削除失敗: ${delErr.message}`);
+  }
+
+  if (error) {
+    revalidatePath('/admin/advertisers');
+    redirectWith(humanReadableAuthError(error));
   }
 
   // 有効期限を7日延長
   await prisma.invite.update({
-    where: { id: invite.id },
+    where: { id: invite!.id },
     data: { expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) },
   });
 
-  // 新しい招待メールを発行
-  const origin = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3001';
-  const { error } = await supabase.auth.admin.inviteUserByEmail(invite.email, {
-    data: { orgId: invite.orgId, role: invite.role },
-    redirectTo: `${origin}/auth/callback?next=/auth/update-password`,
-  });
-  if (error) throw new Error(`再送信失敗: ${error.message}`);
-
   revalidatePath('/admin/advertisers');
+  redirectWith(undefined, `${invite!.email} に招待を再送信しました`);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -122,30 +154,29 @@ export async function resendInvite(inviteId: string) {
 export async function cancelInvite(inviteId: string) {
   await requireAdmin();
   const invite = await prisma.invite.findUnique({ where: { id: inviteId } });
-  if (!invite) throw new Error('招待が見つかりません');
-  if (invite.acceptedAt) throw new Error('既に承諾済みの招待はキャンセルできません');
+  if (!invite) redirectWith('招待が見つかりません');
+  if (invite!.acceptedAt) redirectWith('既に承諾済みの招待はキャンセルできません');
 
   const supabase = createAdminClient();
   const { data: userList } = await supabase.auth.admin.listUsers();
-  const existing = userList?.users.find((u) => u.email === invite.email);
+  const existing = userList?.users.find((u) => u.email === invite!.email);
   if (existing) {
     const profile = await prisma.user.findUnique({ where: { id: existing.id } });
     if (!profile) {
-      // stuck user なら削除
       await supabase.auth.admin.deleteUser(existing.id);
     }
   }
 
-  await prisma.invite.delete({ where: { id: invite.id } });
+  await prisma.invite.delete({ where: { id: invite!.id } });
 
-  // 当該 org に他の未承諾招待もユーザーも無ければ org も削除
   const [remainingInvites, memberCount] = await Promise.all([
-    prisma.invite.count({ where: { orgId: invite.orgId, acceptedAt: null } }),
-    prisma.user.count({ where: { orgId: invite.orgId } }),
+    prisma.invite.count({ where: { orgId: invite!.orgId, acceptedAt: null } }),
+    prisma.user.count({ where: { orgId: invite!.orgId } }),
   ]);
   if (remainingInvites === 0 && memberCount === 0) {
-    await prisma.organization.delete({ where: { id: invite.orgId } });
+    await prisma.organization.delete({ where: { id: invite!.orgId } });
   }
 
   revalidatePath('/admin/advertisers');
+  redirectWith(undefined, `${invite!.email} の招待をキャンセルしました`);
 }

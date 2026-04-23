@@ -2,7 +2,12 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { resendInvite, cancelInvite } from './actions';
 
-export default async function AdvertisersPage() {
+export default async function AdvertisersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string; ok?: string }>;
+}) {
+  const sp = await searchParams;
   const [orgs, pendingInvites] = await Promise.all([
     prisma.organization.findMany({
       where: { type: 'ADVERTISER' },
@@ -26,6 +31,18 @@ export default async function AdvertisersPage() {
           + 広告主を招待
         </Link>
       </div>
+
+      {sp.error && (
+        <div className="rounded-lg border border-brand-300 bg-brand-50 p-4 text-sm text-brand-800">
+          <strong className="font-semibold">エラー: </strong>
+          {sp.error}
+        </div>
+      )}
+      {sp.ok && (
+        <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-800">
+          {sp.ok}
+        </div>
+      )}
 
       <section>
         <h2 className="mb-2 text-sm font-semibold text-neutral-600">登録済み</h2>
@@ -78,8 +95,12 @@ export default async function AdvertisersPage() {
                 {pendingInvites.map((i) => (
                   <tr key={i.id}>
                     <td className="px-4 py-3">{i.email}</td>
-                    <td className="px-4 py-3 text-neutral-500">{i.createdAt.toLocaleString('ja-JP')}</td>
-                    <td className="px-4 py-3 text-neutral-500">{i.expiresAt.toLocaleDateString('ja-JP')}</td>
+                    <td className="px-4 py-3 text-neutral-500">
+                      {i.createdAt.toLocaleString('ja-JP')}
+                    </td>
+                    <td className="px-4 py-3 text-neutral-500">
+                      {i.expiresAt.toLocaleDateString('ja-JP')}
+                    </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-2">
                         <form action={resendInvite.bind(null, i.id)}>
@@ -106,7 +127,8 @@ export default async function AdvertisersPage() {
             </table>
           </div>
           <p className="mt-2 text-xs text-neutral-500">
-            ※ 再送信は stuck (パスワード未設定) のユーザーを Supabase から削除した上で招待をやり直します。キャンセルは招待と空の組織を削除します。
+            ※ 再送信は Supabase の email 送信レート制限 (Free tier: 2通/時) の影響を受けます。
+            複数通必要な場合は Supabase → Authentication → Emails → SMTP Settings でカスタム SMTP を設定してください。
           </p>
         </section>
       )}
