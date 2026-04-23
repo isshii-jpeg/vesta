@@ -1,7 +1,10 @@
-// Supabase セッション cookie をリフレッシュする middleware
-// すべてのルートで実行され、セッショントークンを最新に保つ
-import { createServerClient } from '@supabase/ssr';
+// Supabase セッション cookie をリフレッシュし、未ログインユーザーを保護ページから弾く
+import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+
+type CookieInput = { name: string; value: string; options: CookieOptions };
+
+const PROTECTED_PREFIXES = ['/admin', '/advertiser'];
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -14,7 +17,7 @@ export async function middleware(request: NextRequest) {
         getAll() {
           return request.cookies.getAll();
         },
-        setAll(cookiesToSet) {
+        setAll(cookiesToSet: CookieInput[]) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           response = NextResponse.next({ request });
           cookiesToSet.forEach(({ name, value, options }) =>
@@ -25,15 +28,26 @@ export async function middleware(request: NextRequest) {
     },
   );
 
-  // セッション情報をリフレッシュ (cookie を最新に)
-  await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const path = request.nextUrl.pathname;
+  const needsAuth = PROTECTED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
+
+  if (needsAuth && !user) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/login';
+    url.searchParams.set('next', path);
+    return NextResponse.redirect(url);
+  }
 
   return response;
 }
 
 export const config = {
   matcher: [
-    // _next/static, _next/image, favicon, api/player (端末APIキー認証は別フロー) を除く
+    // _next/static, _next/image, favicon, /api/player (端末APIキー認証で別途処理) を除く
     '/((?!_next/static|_next/image|favicon.ico|api/player).*)',
   ],
 };

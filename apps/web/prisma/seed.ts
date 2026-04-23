@@ -95,6 +95,22 @@ async function main() {
     }
   }
 
+  // ── Storage bucket "ads" ──
+  // 広告素材保存用。public=false (アクセスは署名URL経由のみ)
+  const { data: buckets } = await supabase.storage.listBuckets();
+  const hasAdsBucket = buckets?.some((b) => b.name === 'ads');
+  if (!hasAdsBucket) {
+    const { error: bErr } = await supabase.storage.createBucket('ads', {
+      public: false,
+      fileSizeLimit: 100 * 1024 * 1024, // 100MB
+      allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'],
+    });
+    if (bErr) console.warn(`! createBucket warning: ${bErr.message}`);
+    else console.log(`✔ Created Storage bucket: ads`);
+  } else {
+    console.log(`• Storage bucket "ads" already exists`);
+  }
+
   // ── ティア別 PricingRule ──
   for (const [tier, price] of Object.entries(TIER_PRICING) as [PlayerTier, number][]) {
     const existing = await prisma.pricingRule.findFirst({

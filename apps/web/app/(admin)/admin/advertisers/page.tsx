@@ -1,0 +1,90 @@
+import Link from 'next/link';
+import { prisma } from '@/lib/prisma';
+
+export default async function AdvertisersPage() {
+  const [orgs, pendingInvites] = await Promise.all([
+    prisma.organization.findMany({
+      where: { type: 'ADVERTISER' },
+      include: { _count: { select: { users: true, ads: true } } },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.invite.findMany({
+      where: { acceptedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+    }),
+  ]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">広告主</h1>
+        <Link
+          href="/admin/advertisers/new"
+          className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+        >
+          + 広告主を招待
+        </Link>
+      </div>
+
+      <section>
+        <h2 className="mb-2 text-sm font-semibold text-neutral-600">登録済み</h2>
+        {orgs.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-neutral-300 bg-white p-8 text-center text-sm text-neutral-500">
+            まだ広告主がいません。
+          </p>
+        ) : (
+          <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+            <table className="w-full text-sm">
+              <thead className="bg-neutral-50 text-left text-neutral-600">
+                <tr>
+                  <th className="px-4 py-3 font-medium">組織名</th>
+                  <th className="px-4 py-3 font-medium">ユーザー数</th>
+                  <th className="px-4 py-3 font-medium">広告数</th>
+                  <th className="px-4 py-3 font-medium">登録日</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {orgs.map((o) => (
+                  <tr key={o.id}>
+                    <td className="px-4 py-3 font-medium">{o.name}</td>
+                    <td className="px-4 py-3">{o._count.users}</td>
+                    <td className="px-4 py-3">{o._count.ads}</td>
+                    <td className="px-4 py-3 text-neutral-500">
+                      {o.createdAt.toLocaleDateString('ja-JP')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {pendingInvites.length > 0 && (
+        <section>
+          <h2 className="mb-2 text-sm font-semibold text-neutral-600">招待中 (未承諾)</h2>
+          <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+            <table className="w-full text-sm">
+              <thead className="bg-neutral-50 text-left text-neutral-600">
+                <tr>
+                  <th className="px-4 py-3 font-medium">メールアドレス</th>
+                  <th className="px-4 py-3 font-medium">送信日</th>
+                  <th className="px-4 py-3 font-medium">期限</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {pendingInvites.map((i) => (
+                  <tr key={i.id}>
+                    <td className="px-4 py-3">{i.email}</td>
+                    <td className="px-4 py-3 text-neutral-500">{i.createdAt.toLocaleString('ja-JP')}</td>
+                    <td className="px-4 py-3 text-neutral-500">{i.expiresAt.toLocaleDateString('ja-JP')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

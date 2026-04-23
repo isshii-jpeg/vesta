@@ -1,0 +1,97 @@
+import { notFound } from 'next/navigation';
+import Link from 'next/link';
+import { prisma } from '@/lib/prisma';
+import { updatePlayerMode, rotateApiKey, deletePlayer } from '../actions';
+import { ApiKeyReveal } from './api-key-reveal';
+
+export default async function PlayerDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ apiKey?: string }>;
+}) {
+  const { id } = await params;
+  const { apiKey } = await searchParams;
+
+  const player = await prisma.player.findUnique({
+    where: { id },
+    include: { assignedPlaylist: true, assignedRuleset: true },
+  });
+  if (!player) notFound();
+
+  return (
+    <div className="max-w-3xl space-y-6">
+      <div>
+        <Link href="/admin/players" className="text-sm text-neutral-600 hover:underline">
+          ← 端末一覧
+        </Link>
+        <h1 className="mt-2 text-2xl font-bold">{player.name}</h1>
+        <p className="mt-1 text-sm text-neutral-600">
+          {player.location ?? '設置場所未設定'} · {player.type} · ティア {player.tier.replace('TIER_', '')}
+        </p>
+      </div>
+
+      {apiKey && <ApiKeyReveal apiKey={apiKey} playerId={player.id} />}
+
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">配信モード</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          PLAYLIST = 順次再生 / DYNAMIC = ルールエンジンによる動的選択 (Phase 4 でカメラと連動)
+        </p>
+        <form action={updatePlayerMode.bind(null, player.id)} className="mt-4 flex items-center gap-3">
+          <select
+            name="mode"
+            defaultValue={player.mode}
+            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+          >
+            <option value="PLAYLIST">PLAYLIST (プレイリスト型)</option>
+            <option value="DYNAMIC">DYNAMIC (動的型)</option>
+          </select>
+          <button
+            type="submit"
+            className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+          >
+            更新
+          </button>
+        </form>
+        <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
+          <dt className="text-neutral-600">割当プレイリスト</dt>
+          <dd>{player.assignedPlaylist?.name ?? '未割当'}</dd>
+          <dt className="text-neutral-600">割当ルールセット</dt>
+          <dd>{player.assignedRuleset?.name ?? '未割当'}</dd>
+        </dl>
+      </section>
+
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">APIキー</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          鍵は発行時に1度だけ表示。紛失した場合は再発行してください (旧鍵は失効します)。
+        </p>
+        <form action={rotateApiKey.bind(null, player.id)} className="mt-4">
+          <button
+            type="submit"
+            className="rounded-md border border-brand-600 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+          >
+            APIキーを再発行
+          </button>
+        </form>
+      </section>
+
+      <section className="rounded-lg border border-brand-200 bg-brand-50 p-6">
+        <h2 className="text-lg font-semibold text-brand-900">端末を削除</h2>
+        <p className="mt-1 text-sm text-brand-800">
+          この操作は取り消せません。再生ログは保持されます。
+        </p>
+        <form action={deletePlayer.bind(null, player.id)} className="mt-4">
+          <button
+            type="submit"
+            className="rounded-md bg-brand-700 px-3 py-2 text-sm font-medium text-white hover:bg-brand-800"
+          >
+            削除する
+          </button>
+        </form>
+      </section>
+    </div>
+  );
+}
