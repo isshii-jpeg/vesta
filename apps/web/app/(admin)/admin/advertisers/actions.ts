@@ -93,6 +93,80 @@ export async function inviteAdvertiser(formData: FormData) {
 // 方針: Supabase 側にパスワード未設定の stuck user が居たら一度削除し、新しい
 // 招待トークンを発行する (有効期限も7日延長)。既に Prisma の User profile まで
 // 作られている = 承諾済みケースは拒否する (誤爆で本物のユーザーを消さない)。
+// ─────────────────────────────────────────────────────────────
+// 直接作成 (メール招待なし)
+// ─────────────────────────────────────────────────────────────
+//
+// レート制限回避用 / 開発時 / 広告主と直接やり取りして初期パスワードを手渡せる
+// 場合の緊急避難的フロー。Supabase のメール送信を介さず、
+// createUser で email_confirm=true にして即時ログイン可能なアカウントを作る。
+//
+// 管理者が初期パスワードを広告主に口頭/Slack/別メールなどで伝える前提。
+const DirectSchema = z.object({
+  email: z.string().email(),
+  orgName: z.string().min(1).max(200),
+  password: z.string().min(8).max(100),
+});
+
+export async function createAdvertiserDirect(formData: FormData) {
+  await requireAdmin();
+  const parsed = DirectSchema.safeParse({
+    email: formData.get('email'),
+    orgName: formData.get('orgName'),
+    password: formData.get('password'),
+  });
+  if (!parsed.success) {
+    redirectWith('メールアドレス / 組織名 / パスワード (8文字以上) を確認してください');
+  }
+
+  const { email, orgName, password } = parsed.data!;
+
+  const existingProfile = await prisma.user.findUnique({ where: { email } });
+  if (existingProfile) redirectWith('このメールアドレスは既に登録されています');
+
+  const supabase = createAdminClient();
+  const { data: list } = await supabase.auth.admin.listUsers();
+  const supaExisting = list?.users.find((u) => u.email === email);
+  if (supaExisting) {
+    redirectWith(
+      'このメールアドレスは Supabase に残っています。キャンセル機能や Supabase ダッシュボードで削除してから再試行してください',
+    );
+  }
+
+  // Org 先に作る (user_metadata に orgId を入れるため)
+  const org = await prisma.organization.create({
+    data: { type: 'ADVERTISER', name: orgName },
+  });
+
+  const createResult = await supabase.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true, // メール認証済みとして作る (確認メール送信されない)
+    user_metadata: { orgId: org.id, role: 'ADVERTISER_ADMIN' },
+  });
+  const newUser = createResult.data?.user;
+  if (createResult.error || !newUser) {
+    // rollback
+    await prisma.organization.delete({ where: { id: org.id } });
+    redirectWith(humanReadableAuthError(createResult.error ?? { message: 'unknown' }));
+  }
+
+  await prisma.user.create({
+    data: {
+      id: newUser!.id,
+      email,
+      orgId: org.id,
+      role: 'ADVERTISER_ADMIN',
+    },
+  });
+
+  revalidatePath('/admin/advertisers');
+  redirectWith(
+    undefined,
+    `${email} を作成しました (組織「${orgName}」)。初期パスワードを広告主に共有してください`,
+  );
+}
+
 export async function resendInvite(inviteId: string) {
   await requireAdmin();
   const invite = await prisma.invite.findUnique({ where: { id: inviteId } });
