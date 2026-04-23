@@ -1,7 +1,12 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { updatePlayerMode, rotateApiKey, deletePlayer } from '../actions';
+import {
+  updatePlayerMode,
+  rotateApiKey,
+  deletePlayer,
+  updatePlayerAssignment,
+} from '../actions';
 import { ApiKeyReveal } from './api-key-reveal';
 
 export default async function PlayerDetailPage({
@@ -14,10 +19,14 @@ export default async function PlayerDetailPage({
   const { id } = await params;
   const { apiKey } = await searchParams;
 
-  const player = await prisma.player.findUnique({
-    where: { id },
-    include: { assignedPlaylist: true, assignedRuleset: true },
-  });
+  const [player, playlists, rulesets] = await Promise.all([
+    prisma.player.findUnique({
+      where: { id },
+      include: { assignedPlaylist: true, assignedRuleset: true },
+    }),
+    prisma.playlist.findMany({ orderBy: { name: 'asc' } }),
+    prisma.ruleset.findMany({ orderBy: { name: 'asc' } }),
+  ]);
   if (!player) notFound();
 
   return (
@@ -55,12 +64,52 @@ export default async function PlayerDetailPage({
             更新
           </button>
         </form>
-        <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
-          <dt className="text-neutral-600">割当プレイリスト</dt>
-          <dd>{player.assignedPlaylist?.name ?? '未割当'}</dd>
-          <dt className="text-neutral-600">割当ルールセット</dt>
-          <dd>{player.assignedRuleset?.name ?? '未割当'}</dd>
-        </dl>
+      </section>
+
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">割当</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          PLAYLIST モード時はプレイリスト、DYNAMIC モード時はルールセットが使われます
+          (両方同時に割り当てておいてもOK)。
+        </p>
+        <form action={updatePlayerAssignment.bind(null, player.id)} className="mt-4 space-y-3">
+          <label className="block">
+            <span className="text-sm font-medium">プレイリスト (PLAYLIST モード用)</span>
+            <select
+              name="playlistId"
+              defaultValue={player.assignedPlaylistId ?? ''}
+              className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            >
+              <option value="">— 未割当 —</option>
+              {playlists.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-sm font-medium">ルールセット (DYNAMIC モード用)</span>
+            <select
+              name="rulesetId"
+              defaultValue={player.assignedRulesetId ?? ''}
+              className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            >
+              <option value="">— 未割当 —</option>
+              {rulesets.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="submit"
+            className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+          >
+            割当を保存
+          </button>
+        </form>
       </section>
 
       <section className="rounded-lg border border-neutral-200 bg-white p-6">

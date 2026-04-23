@@ -6,6 +6,8 @@ import { LogoutButton } from '@/components/logout-button';
 const NAV = [
   { href: '/admin', label: 'ダッシュボード' },
   { href: '/admin/players', label: '端末' },
+  { href: '/admin/playlists', label: 'プレイリスト' },
+  { href: '/admin/rulesets', label: 'ルールセット' },
   { href: '/admin/ads', label: '広告審査' },
   { href: '/admin/advertisers', label: '広告主' },
 ];

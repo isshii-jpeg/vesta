@@ -11,8 +11,7 @@ out/
 
 # Environment
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
 
 # Logs

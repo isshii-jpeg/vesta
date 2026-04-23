@@ -64,3 +64,24 @@ export async function deletePlayer(playerId: string) {
   revalidatePath('/admin/players');
   redirect('/admin/players');
 }
+
+const AssignSchema = z.object({
+  playlistId: z.string().nullable(),
+  rulesetId: z.string().nullable(),
+});
+
+export async function updatePlayerAssignment(playerId: string, formData: FormData) {
+  await requireAdmin();
+  const playlistId = (formData.get('playlistId') as string) || null;
+  const rulesetId = (formData.get('rulesetId') as string) || null;
+  AssignSchema.parse({ playlistId, rulesetId });
+
+  await prisma.player.update({
+    where: { id: playerId },
+    data: {
+      assignedPlaylistId: playlistId === '' ? null : playlistId,
+      assignedRulesetId: rulesetId === '' ? null : rulesetId,
+    },
+  });
+  revalidatePath(`/admin/players/${playerId}`);
+}

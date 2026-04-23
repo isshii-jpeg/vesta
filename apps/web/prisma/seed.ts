@@ -100,9 +100,10 @@ async function main() {
   const { data: buckets } = await supabase.storage.listBuckets();
   const hasAdsBucket = buckets?.some((b) => b.name === 'ads');
   if (!hasAdsBucket) {
+    // Free tier 上限は 50MB なのでそれに合わせる (Pro tier 以降で 5GB まで上げ可)
     const { error: bErr } = await supabase.storage.createBucket('ads', {
       public: false,
-      fileSizeLimit: 100 * 1024 * 1024, // 100MB
+      fileSizeLimit: 50 * 1024 * 1024, // 50MB
       allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'],
     });
     if (bErr) console.warn(`! createBucket warning: ${bErr.message}`);
