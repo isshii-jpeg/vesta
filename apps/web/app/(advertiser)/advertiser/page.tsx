@@ -1,21 +1,31 @@
 import Link from 'next/link';
 import { requireAdvertiser } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { getAdvertiserStats, formatYen } from '@/lib/stats';
+import {
+  getAdvertiserStats,
+  getAdvertiserHourlyStats,
+  fillDailyChart,
+  formatYen,
+} from '@/lib/stats';
+import { AutoRefresh } from '@/components/auto-refresh';
+import { HourlyPlaysChart, DailyPlaysAndCostChart } from '@/components/charts';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdvertiserDashboardPage() {
   const user = await requireAdvertiser();
 
-  const [stats, adCounts] = await Promise.all([
+  const [stats, hourly, adCounts] = await Promise.all([
     getAdvertiserStats(user.orgId),
+    getAdvertiserHourlyStats(user.orgId, 24),
     prisma.ad.groupBy({
       by: ['status'],
       where: { orgId: user.orgId },
       _count: { _all: true },
     }),
   ]);
+
+  const dailyChart = fillDailyChart(stats.daily, 30);
 
   const countBy = (s: string) =>
     adCounts.find((g) => g.status === s)?._count._all ?? 0;
@@ -26,8 +36,13 @@ export default async function AdvertiserDashboardPage() {
 
   return (
     <div className="space-y-8">
+      <AutoRefresh intervalMs={30_000} />
+
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">ダッシュボード</h1>
+        <div>
+          <h1 className="text-2xl font-bold">ダッシュボード</h1>
+          <p className="mt-1 text-xs text-neutral-500">30秒ごとに自動更新</p>
+        </div>
         <Link
           href="/advertiser/ads/new"
           className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
@@ -56,6 +71,32 @@ export default async function AdvertiserDashboardPage() {
             value={`${pendingCount} / ${liveCount}`}
             sub={`全 ${totalAds} 件`}
           />
+        </div>
+      </section>
+
+      {/* ── 時間別チャート (直近24h) ── */}
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-neutral-600">直近24時間 (時間別 再生回数)</h2>
+        <div className="rounded-lg border border-neutral-200 bg-white p-4">
+          <HourlyPlaysChart data={hourly} />
+        </div>
+      </section>
+
+      {/* ── 日別チャート (30d) ── */}
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-neutral-600">直近30日 (日別 再生回数 + 費用)</h2>
+        <div className="rounded-lg border border-neutral-200 bg-white p-4">
+          <DailyPlaysAndCostChart data={dailyChart} />
+          <div className="mt-2 flex gap-4 text-xs text-neutral-500">
+            <span>
+              <span className="mr-1 inline-block h-2 w-3 rounded-sm bg-brand-600 align-middle" />
+              再生回数 (左軸)
+            </span>
+            <span>
+              <span className="mr-1 inline-block h-2 w-3 rounded-sm bg-brand-300 align-middle" />
+              費用 税込 (右軸)
+            </span>
+          </div>
         </div>
       </section>
 
