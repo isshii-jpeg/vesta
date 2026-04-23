@@ -48,6 +48,6 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     // _next/static, _next/image, favicon, /api/player (端末APIキー認証で別途処理) を除く
-    '/((?!_next/static|_next/image|favicon.ico|api/player).*)',
+    '/((?!_next/static|_next/image|favicon.ico|api/player|player).*)',
   ],
 };

@@ -1,0 +1,396 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PlayerConfig, PlayLogEntry } from '@vesta/shared-types';
+
+const KEY_STORAGE = 'vesta.player.apiKey';
+const CONFIG_REFRESH_MS = 5 * 60 * 1000; // 5 min
+const LOG_FLUSH_MS = 30 * 1000; // 30s
+const LOG_FLUSH_THRESHOLD = 10;
+
+type PlaylistItem = NonNullable<PlayerConfig['playlist']>['items'][number];
+
+type RuntimeStatus = {
+  connected: boolean;
+  lastConfigAt: Date | null;
+  currentItemIndex: number;
+  totalItems: number;
+  pendingLogs: number;
+  sentLogs: number;
+  lastError: string | null;
+};
+
+export function PlayerRuntime() {
+  const [apiKey, setApiKey] = useState<string | null>(null);
+  const [booted, setBooted] = useState(false);
+
+  useEffect(() => {
+    const stored = localStorage.getItem(KEY_STORAGE);
+    if (stored) setApiKey(stored);
+    setBooted(true);
+  }, []);
+
+  if (!booted) return <FullscreenMessage>初期化中...</FullscreenMessage>;
+
+  if (!apiKey) {
+    return (
+      <KeyPrompt
+        onSubmit={(k) => {
+          localStorage.setItem(KEY_STORAGE, k);
+          setApiKey(k);
+        }}
+      />
+    );
+  }
+
+  return (
+    <PlaybackLoop
+      apiKey={apiKey}
+      onReset={() => {
+        localStorage.removeItem(KEY_STORAGE);
+        setApiKey(null);
+      }}
+    />
+  );
+}
+
+function KeyPrompt({ onSubmit }: { onSubmit: (k: string) => void }) {
+  const [value, setValue] = useState('');
+  return (
+    <main className="fixed inset-0 flex items-center justify-center bg-neutral-950 p-6">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (value.startsWith('vsk_')) onSubmit(value.trim());
+        }}
+        className="w-full max-w-md space-y-4 rounded-lg border border-neutral-700 bg-neutral-900 p-6"
+      >
+        <h1 className="text-xl font-bold text-white">Vesta Player セットアップ</h1>
+        <p className="text-sm text-neutral-400">
+          管理画面で発行した端末の APIキー (<code>vsk_...</code>) を貼り付けてください。
+          ブラウザに保存され、次回以降は自動起動します。
+        </p>
+        <input
+          type="text"
+          placeholder="vsk_..."
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          className="block w-full rounded border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono text-sm text-white focus:border-brand-600 focus:outline-none"
+        />
+        <button
+          type="submit"
+          disabled={!value.startsWith('vsk_')}
+          className="w-full rounded bg-brand-600 py-2 text-white font-medium hover:bg-brand-700 disabled:opacity-40"
+        >
+          開始
+        </button>
+      </form>
+    </main>
+  );
+}
+
+function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void }) {
+  const [config, setConfig] = useState<PlayerConfig | null>(null);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [status, setStatus] = useState<RuntimeStatus>({
+    connected: false,
+    lastConfigAt: null,
+    currentItemIndex: 0,
+    totalItems: 0,
+    pendingLogs: 0,
+    sentLogs: 0,
+    lastError: null,
+  });
+  const [showOverlay, setShowOverlay] = useState(true);
+
+  const pendingLogsRef = useRef<PlayLogEntry[]>([]);
+  const playStartRef = useRef<{ impressionId: string; adId: string; startedAt: Date } | null>(null);
+
+  // ── config 取得 ──
+  const fetchConfig = useCallback(async () => {
+    try {
+      const res = await fetch('/api/player/config', {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        setStatus((s) => ({ ...s, connected: false, lastError: 'APIキーが無効です' }));
+        return;
+      }
+      if (!res.ok) {
+        setStatus((s) => ({ ...s, connected: false, lastError: `config fetch ${res.status}` }));
+        return;
+      }
+      const data = (await res.json()) as PlayerConfig;
+      setConfig(data);
+      setCurrentIndex((i) => {
+        const items = data.playlist?.items ?? [];
+        return items.length === 0 ? 0 : i % items.length;
+      });
+      setStatus((s) => ({
+        ...s,
+        connected: true,
+        lastConfigAt: new Date(),
+        totalItems: data.playlist?.items.length ?? 0,
+        lastError: null,
+      }));
+    } catch (e) {
+      setStatus((s) => ({
+        ...s,
+        connected: false,
+        lastError: e instanceof Error ? e.message : String(e),
+      }));
+    }
+  }, [apiKey]);
+
+  useEffect(() => {
+    fetchConfig();
+    const t = setInterval(fetchConfig, CONFIG_REFRESH_MS);
+    return () => clearInterval(t);
+  }, [fetchConfig]);
+
+  // ── log flush ──
+  const flushLogs = useCallback(async () => {
+    if (!config) return;
+    if (pendingLogsRef.current.length === 0) return;
+    const batch = pendingLogsRef.current.splice(0, pendingLogsRef.current.length);
+    try {
+      const res = await fetch('/api/player/logs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({ playerId: config.playerId, entries: batch }),
+      });
+      if (!res.ok) {
+        // 失敗時は戻して再試行
+        pendingLogsRef.current.unshift(...batch);
+        setStatus((s) => ({ ...s, lastError: `log POST ${res.status}` }));
+        return;
+      }
+      setStatus((s) => ({
+        ...s,
+        pendingLogs: pendingLogsRef.current.length,
+        sentLogs: s.sentLogs + batch.length,
+      }));
+    } catch (e) {
+      pendingLogsRef.current.unshift(...batch);
+      setStatus((s) => ({
+        ...s,
+        lastError: e instanceof Error ? e.message : String(e),
+      }));
+    }
+  }, [apiKey, config]);
+
+  useEffect(() => {
+    const t = setInterval(flushLogs, LOG_FLUSH_MS);
+    return () => clearInterval(t);
+  }, [flushLogs]);
+
+  // 再生が終わったときに呼ぶ → ログ記録 + 次へ
+  const onItemComplete = useCallback(
+    (completed: boolean) => {
+      const start = playStartRef.current;
+      if (start) {
+        const durationSec = Math.max(1, Math.round((Date.now() - start.startedAt.getTime()) / 1000));
+        pendingLogsRef.current.push({
+          adId: start.adId,
+          playedAt: start.startedAt.toISOString(),
+          durationSec,
+          completed,
+          impressionId: start.impressionId,
+        });
+        setStatus((s) => ({ ...s, pendingLogs: pendingLogsRef.current.length }));
+        if (pendingLogsRef.current.length >= LOG_FLUSH_THRESHOLD) {
+          void flushLogs();
+        }
+      }
+      playStartRef.current = null;
+      setCurrentIndex((i) => {
+        const total = config?.playlist?.items.length ?? 0;
+        return total === 0 ? 0 : (i + 1) % total;
+      });
+    },
+    [config, flushLogs],
+  );
+
+  const items = config?.playlist?.items ?? [];
+  const current: PlaylistItem | undefined = items[currentIndex];
+
+  // 再生開始時に impressionId を発行して記録
+  useEffect(() => {
+    if (!current) {
+      playStartRef.current = null;
+      return;
+    }
+    playStartRef.current = {
+      impressionId:
+        (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `imp_${Date.now()}_${Math.random().toString(36).slice(2)}`),
+      adId: current.adId,
+      startedAt: new Date(),
+    };
+    setStatus((s) => ({ ...s, currentItemIndex: currentIndex }));
+  }, [current, currentIndex]);
+
+  // 画像はタイマーで次へ、動画は ended イベントで次へ
+  useEffect(() => {
+    if (!current) return;
+    const isVideo = /\.(mp4|webm)(\?|$)/i.test(current.mediaUrl);
+    if (isVideo) return; // <video> の onEnded に任せる
+    const t = setTimeout(() => onItemComplete(true), current.durationSec * 1000);
+    return () => clearTimeout(t);
+  }, [current, onItemComplete]);
+
+  // ページを閉じるときに pending log を送る
+  useEffect(() => {
+    const handler = () => {
+      if (pendingLogsRef.current.length > 0 && config) {
+        navigator.sendBeacon(
+          '/api/player/logs',
+          new Blob(
+            [
+              JSON.stringify({
+                playerId: config.playerId,
+                entries: pendingLogsRef.current,
+              }),
+            ],
+            { type: 'application/json' },
+          ),
+        );
+        // beacon は header 制御できないので認証を query param に入れる版を将来検討
+      }
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [config]);
+
+  return (
+    <main className="fixed inset-0 bg-black">
+      {!current ? (
+        <div className="flex h-full items-center justify-center text-neutral-500">
+          <div className="text-center">
+            <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-neutral-700 border-t-brand-600" />
+            <p className="text-sm">
+              {status.lastError
+                ? status.lastError
+                : config?.mode === 'DYNAMIC'
+                  ? 'DYNAMIC モードはこの Web Player では未対応です'
+                  : '配信待機中...'}
+            </p>
+          </div>
+        </div>
+      ) : /\.(mp4|webm)(\?|$)/i.test(current.mediaUrl) ? (
+        <video
+          key={`${current.adId}-${currentIndex}`}
+          src={current.mediaUrl}
+          autoPlay
+          muted
+          playsInline
+          onEnded={() => onItemComplete(true)}
+          onError={() => onItemComplete(false)}
+          className="h-full w-full object-contain"
+        />
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={`${current.adId}-${currentIndex}`}
+          src={current.mediaUrl}
+          alt=""
+          className="h-full w-full object-contain"
+          onError={() => onItemComplete(false)}
+        />
+      )}
+
+      {showOverlay && (
+        <StatusOverlay
+          status={status}
+          onClose={() => setShowOverlay(false)}
+          onReset={onReset}
+          onRefresh={fetchConfig}
+        />
+      )}
+      {!showOverlay && (
+        <button
+          type="button"
+          onClick={() => setShowOverlay(true)}
+          className="fixed bottom-3 right-3 rounded-full bg-neutral-800/70 px-3 py-1 text-xs text-white hover:bg-neutral-700"
+        >
+          ⚙
+        </button>
+      )}
+    </main>
+  );
+}
+
+function StatusOverlay({
+  status,
+  onClose,
+  onReset,
+  onRefresh,
+}: {
+  status: RuntimeStatus;
+  onClose: () => void;
+  onReset: () => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="fixed bottom-3 right-3 w-80 space-y-2 rounded-lg border border-neutral-700 bg-neutral-900/90 p-3 text-xs text-white">
+      <div className="flex items-center justify-between">
+        <span className="font-semibold">Player 状態</span>
+        <button onClick={onClose} className="text-neutral-400 hover:text-white">
+          ✕
+        </button>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-neutral-300">
+        <dt>接続</dt>
+        <dd>
+          <span
+            className={status.connected ? 'text-emerald-400' : 'text-brand-400'}
+          >
+            {status.connected ? 'ONLINE' : 'OFFLINE'}
+          </span>
+        </dd>
+        <dt>再生中</dt>
+        <dd>
+          {status.totalItems > 0
+            ? `${status.currentItemIndex + 1} / ${status.totalItems}`
+            : '—'}
+        </dd>
+        <dt>ログ pending / sent</dt>
+        <dd>
+          {status.pendingLogs} / {status.sentLogs}
+        </dd>
+        <dt>最終 config</dt>
+        <dd>{status.lastConfigAt?.toLocaleTimeString('ja-JP') ?? '—'}</dd>
+      </dl>
+      {status.lastError && (
+        <p className="rounded bg-brand-900/40 p-1.5 text-brand-300">{status.lastError}</p>
+      )}
+      <div className="flex gap-2 pt-1">
+        <button
+          onClick={onRefresh}
+          className="flex-1 rounded bg-neutral-700 py-1 hover:bg-neutral-600"
+        >
+          config 再取得
+        </button>
+        <button
+          onClick={onReset}
+          className="flex-1 rounded border border-brand-600 py-1 text-brand-300 hover:bg-brand-900/30"
+        >
+          キー削除
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function FullscreenMessage({ children }: { children: React.ReactNode }) {
+  return (
+    <main className="fixed inset-0 flex items-center justify-center bg-black text-neutral-400">
+      {children}
+    </main>
+  );
+}
