@@ -1,0 +1,383 @@
+// Vesta - Prisma schema
+//
+// Phase 1 で使うテーブルと、Phase 4 (オーディエンス計測) 以降で使うテーブルを
+// 同時に定義している。書き込みは Phase 進行に応じて段階的に有効化する。
+//
+// 認証は Supabase Auth に委譲。User.id は auth.users.id (UUID) を持つ。
+// 本番は Supabase Postgres。Phase 1-2 のボリュームでは partitioning 不要。
+// 将来必要になれば pg_partman で月次パーティショニングを追加する。
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Enums
+// ─────────────────────────────────────────────────────────────
+
+enum OrgType {
+  ADMIN
+  ADVERTISER
+}
+
+enum UserRole {
+  ADMIN
+  ADVERTISER_ADMIN
+  ADVERTISER_MEMBER
+}
+
+enum AdStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  SCHEDULED
+  LIVE
+  ENDED
+}
+
+enum MediaType {
+  VIDEO
+  IMAGE
+  HTML
+}
+
+enum PlayerType {
+  ANDROID
+  PC
+}
+
+enum PlayerMode {
+  PLAYLIST
+  DYNAMIC
+}
+
+enum PlayerStatus {
+  ONLINE
+  OFFLINE
+  ERROR
+}
+
+enum AgeBucket {
+  UNDER_18
+  AGE_18_24
+  AGE_25_34
+  AGE_35_44
+  AGE_45_54
+  AGE_55_64
+  AGE_65_PLUS
+  UNKNOWN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  UNKNOWN
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PAID
+  VOID
+}
+
+enum PlayerTier {
+  TIER_A // 駅前など高単価ロケーション
+  TIER_B // 商業施設など中単価
+  TIER_C // その他
+}
+
+// ─────────────────────────────────────────────────────────────
+// Org / User
+// ─────────────────────────────────────────────────────────────
+
+model Organization {
+  id          String   @id @default(cuid())
+  type        OrgType
+  name        String
+  billingInfo Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users     User[]
+  ads       Ad[]
+  campaigns Campaign[]
+  invoices  Invoice[]
+
+  @@index([type])
+}
+
+// User.id は Supabase auth.users.id (UUID) を保持
+// パスワード/MFA は Supabase Auth が管理するため、ここには持たない
+model User {
+  id        String   @id // Supabase auth user id (uuid)
+  orgId     String
+  email     String   @unique
+  role      UserRole
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org          Organization @relation(fields: [orgId], references: [id])
+  reviewedAds  Ad[]         @relation("AdReviewedBy")
+  createdLists Playlist[]   @relation("PlaylistCreatedBy")
+  invitesSent  Invite[]     @relation("InviteSentBy")
+
+  @@index([orgId])
+}
+
+// 管理者から広告主への招待 (Supabase admin.inviteUserByEmail と連動)
+model Invite {
+  id          String    @id @default(cuid())
+  email       String
+  orgId       String
+  role        UserRole
+  invitedById String
+  acceptedAt  DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+
+  invitedBy User @relation("InviteSentBy", fields: [invitedById], references: [id])
+
+  @@index([email])
+  @@index([orgId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Ads / Campaigns
+// ─────────────────────────────────────────────────────────────
+
+model Ad {
+  id                 String    @id @default(cuid())
+  orgId              String
+  title              String
+  mediaUrl           String
+  mediaType          MediaType
+  durationSec        Int
+  status             AdStatus  @default(DRAFT)
+  reviewedById       String?
+  reviewedAt         DateTime?
+  rejectionReason    String?
+  // Phase 1 では空 ({}) でOK。Phase 4 で AudienceProvider と組み合わせて評価される
+  // 例: {"age_range":[20,40], "gender":"FEMALE", "time":{"from":"18:00","to":"22:00"}}
+  targetingRulesJson Json      @default("{}")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  org           Organization   @relation(fields: [orgId], references: [id])
+  reviewedBy    User?          @relation("AdReviewedBy", fields: [reviewedById], references: [id])
+  campaignAds   CampaignAd[]
+  playlistItems PlaylistItem[]
+  rulesetAds    RulesetAd[]
+  playLogs      PlayLog[]
+
+  @@index([orgId])
+  @@index([status])
+}
+
+model Campaign {
+  id             String   @id @default(cuid())
+  orgId          String
+  name           String
+  startDate      DateTime
+  endDate        DateTime
+  dailyBudgetJpy Int?
+  totalBudgetJpy Int?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  org         Organization @relation(fields: [orgId], references: [id])
+  campaignAds CampaignAd[]
+  playLogs    PlayLog[]
+
+  @@index([orgId])
+  @@index([startDate, endDate])
+}
+
+model CampaignAd {
+  campaignId String
+  adId       String
+  weight     Int    @default(1)
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  ad       Ad       @relation(fields: [adId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, adId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Players / Playlists / Rulesets
+// ─────────────────────────────────────────────────────────────
+
+model Player {
+  id                 String       @id @default(cuid())
+  name               String
+  location           String?
+  type               PlayerType
+  tier               PlayerTier   @default(TIER_C)
+  // 管理者がいつでも切替可能。Player はサーバから設定を受信して即時 Selector を切替
+  mode               PlayerMode   @default(PLAYLIST)
+  assignedPlaylistId String?
+  assignedRulesetId  String?
+  // {"camera": false, "audio": false, "npu": false}
+  capabilitiesJson   Json         @default("{}")
+  apiKeyHash         String       @unique
+  lastSeenAt         DateTime?
+  status             PlayerStatus @default(OFFLINE)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  assignedPlaylist Playlist?       @relation(fields: [assignedPlaylistId], references: [id])
+  assignedRuleset  Ruleset?        @relation(fields: [assignedRulesetId], references: [id])
+  playLogs         PlayLog[]
+  audienceEvents   AudienceEvent[]
+  pricingRules     PricingRule[]
+
+  @@index([status])
+  @@index([mode])
+  @@index([tier])
+}
+
+model Playlist {
+  id          String   @id @default(cuid())
+  name        String
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User           @relation("PlaylistCreatedBy", fields: [createdById], references: [id])
+  items     PlaylistItem[]
+  players   Player[]
+}
+
+model PlaylistItem {
+  id               String @id @default(cuid())
+  playlistId       String
+  adId             String
+  orderIndex       Int
+  durationOverride Int?
+
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  ad       Ad       @relation(fields: [adId], references: [id])
+
+  @@index([playlistId, orderIndex])
+}
+
+model Ruleset {
+  id        String   @id @default(cuid())
+  name      String
+  // ターゲティング DSL。Phase 1 では `{ "type": "always" }` のような最小実装でOK
+  dslJson   Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  rulesetAds RulesetAd[]
+  players    Player[]
+}
+
+model RulesetAd {
+  rulesetId String
+  adId      String
+  priority  Int    @default(0)
+
+  ruleset Ruleset @relation(fields: [rulesetId], references: [id], onDelete: Cascade)
+  ad      Ad      @relation(fields: [adId], references: [id], onDelete: Cascade)
+
+  @@id([rulesetId, adId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Logs (将来 pg_partman で月次パーティショニング検討)
+// ─────────────────────────────────────────────────────────────
+
+model PlayLog {
+  id           String   @id @default(cuid())
+  playerId     String
+  adId         String
+  campaignId   String?
+  playedAt     DateTime
+  durationSec  Int
+  completed    Boolean
+  // この時点で表示していた印象を identifies するキー。AudienceEvent と突合
+  impressionId String
+
+  player   Player    @relation(fields: [playerId], references: [id])
+  ad       Ad        @relation(fields: [adId], references: [id])
+  campaign Campaign? @relation(fields: [campaignId], references: [id])
+
+  @@index([playerId, playedAt])
+  @@index([adId, playedAt])
+  @@index([impressionId])
+}
+
+// 匿名視聴ログ。Phase 4 で書き込み開始
+// 顔画像・特徴量は一切保存しない。属性集計値のみ
+model AudienceEvent {
+  id                 String     @id @default(cuid())
+  playerId           String
+  observedAt         DateTime
+  estimatedAgeBucket AgeBucket?
+  estimatedGender    Gender?
+  estimatedCount     Int        @default(1)
+  attentionSeconds   Int        @default(0)
+  impressionId       String?
+
+  player Player @relation(fields: [playerId], references: [id])
+
+  @@index([playerId, observedAt])
+  @@index([impressionId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Billing
+// ─────────────────────────────────────────────────────────────
+
+// 料金ルール。端末ティアごとに 1秒あたりの単価を定義する基本構造
+// Phase 1 は pricePerSecJpy のみ使用。Phase 4 で attention 課金を有効化
+model PricingRule {
+  id                      String      @id @default(cuid())
+  // 端末個別 (playerId) または ティア (tier) のどちらか
+  playerId                String?
+  tier                    PlayerTier?
+  pricePerSecJpy          Int         @default(0)
+  // Phase 4 から有効
+  pricePerAttentionSecJpy Int         @default(0)
+  audienceMultiplierJson  Json        @default("{}")
+  validFrom               DateTime    @default(now())
+  validTo                 DateTime?
+  createdAt               DateTime    @default(now())
+
+  player Player? @relation(fields: [playerId], references: [id])
+
+  @@index([playerId])
+  @@index([tier])
+}
+
+// 内税 (10%) で請求書発行
+model Invoice {
+  id              String        @id @default(cuid())
+  advertiserOrgId String
+  periodStart     DateTime
+  periodEnd       DateTime
+  // 税抜き金額
+  subtotalJpy     Int
+  // 消費税額 (内税方式: total = subtotal + tax)
+  taxJpy          Int
+  totalJpy        Int
+  status          InvoiceStatus @default(DRAFT)
+  breakdownJson   Json          @default("{}")
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  org Organization @relation(fields: [advertiserOrgId], references: [id])
+
+  @@index([advertiserOrgId, periodStart])
+  @@index([status])
+}
