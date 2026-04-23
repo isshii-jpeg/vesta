@@ -91,7 +91,12 @@ function KeyPrompt({ onSubmit }: { onSubmit: (k: string) => void }) {
 
 function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void }) {
   const [config, setConfig] = useState<PlayerConfig | null>(null);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  // step は単調増加。currentIndex = step % items.length。
+  // これで items.length=1 でも毎回 key が変わって <video> が remount され loop する
+  const [step, setStep] = useState(0);
+  // ブラウザの autoplay policy で音付き再生は user interaction が必要。
+  // 「▶ 開始」を1度クリックしてもらってから unmuted で流す
+  const [started, setStarted] = useState(false);
   const [status, setStatus] = useState<RuntimeStatus>({
     connected: false,
     lastConfigAt: null,
@@ -123,10 +128,6 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
       }
       const data = (await res.json()) as PlayerConfig;
       setConfig(data);
-      setCurrentIndex((i) => {
-        const items = data.playlist?.items ?? [];
-        return items.length === 0 ? 0 : i % items.length;
-      });
       setStatus((s) => ({
         ...s,
         connected: true,
@@ -207,20 +208,18 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
         }
       }
       playStartRef.current = null;
-      setCurrentIndex((i) => {
-        const total = config?.playlist?.items.length ?? 0;
-        return total === 0 ? 0 : (i + 1) % total;
-      });
+      setStep((s) => s + 1);
     },
-    [config, flushLogs],
+    [flushLogs],
   );
 
   const items = config?.playlist?.items ?? [];
+  const currentIndex = items.length === 0 ? 0 : step % items.length;
   const current: PlaylistItem | undefined = items[currentIndex];
 
   // 再生開始時に impressionId を発行して記録
   useEffect(() => {
-    if (!current) {
+    if (!current || !started) {
       playStartRef.current = null;
       return;
     }
@@ -233,16 +232,16 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
       startedAt: new Date(),
     };
     setStatus((s) => ({ ...s, currentItemIndex: currentIndex }));
-  }, [current, currentIndex]);
+  }, [current, currentIndex, started, step]);
 
   // 画像はタイマーで次へ、動画は ended イベントで次へ
   useEffect(() => {
-    if (!current) return;
+    if (!current || !started) return;
     const isVideo = /\.(mp4|webm)(\?|$)/i.test(current.mediaUrl);
     if (isVideo) return; // <video> の onEnded に任せる
     const t = setTimeout(() => onItemComplete(true), current.durationSec * 1000);
     return () => clearTimeout(t);
-  }, [current, onItemComplete]);
+  }, [current, started, step, onItemComplete]);
 
   // ページを閉じるときに pending log を送る
   useEffect(() => {
@@ -267,6 +266,40 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     return () => window.removeEventListener('beforeunload', handler);
   }, [config]);
 
+  // 開始ボタン: ブラウザの autoplay policy 上、音付き再生は user gesture が必要
+  if (!started) {
+    return (
+      <main className="fixed inset-0 flex items-center justify-center bg-black">
+        <div className="space-y-4 text-center">
+          <button
+            type="button"
+            onClick={() => setStarted(true)}
+            disabled={!status.connected || items.length === 0}
+            className="rounded-full bg-brand-600 px-10 py-5 text-xl font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
+          >
+            ▶ クリックして再生開始
+          </button>
+          <p className="text-sm text-neutral-400">
+            {status.lastError
+              ? status.lastError
+              : !status.connected
+                ? '接続中...'
+                : items.length === 0
+                  ? '配信内容がありません (プレイリスト割当を確認してください)'
+                  : `${items.length} 件のコンテンツを再生します`}
+          </p>
+          <button
+            type="button"
+            onClick={onReset}
+            className="text-xs text-neutral-500 hover:text-neutral-300 underline"
+          >
+            APIキーを再設定する
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="fixed inset-0 bg-black">
       {!current ? (
@@ -284,11 +317,12 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
         </div>
       ) : /\.(mp4|webm)(\?|$)/i.test(current.mediaUrl) ? (
         <video
-          key={`${current.adId}-${currentIndex}`}
+          // step を含めることで items.length=1 でも毎回 remount し autoplay が再発火
+          key={`${current.adId}-${step}`}
           src={current.mediaUrl}
           autoPlay
-          muted
           playsInline
+          // 開始ボタンを踏んだので unmuted で OK
           onEnded={() => onItemComplete(true)}
           onError={() => onItemComplete(false)}
           className="h-full w-full object-contain"
@@ -296,7 +330,7 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          key={`${current.adId}-${currentIndex}`}
+          key={`${current.adId}-${step}`}
           src={current.mediaUrl}
           alt=""
           className="h-full w-full object-contain"
