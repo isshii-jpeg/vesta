@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
+import { resendInvite, cancelInvite } from './actions';
 
 export default async function AdvertisersPage() {
   const [orgs, pendingInvites] = await Promise.all([
@@ -70,6 +71,7 @@ export default async function AdvertisersPage() {
                   <th className="px-4 py-3 font-medium">メールアドレス</th>
                   <th className="px-4 py-3 font-medium">送信日</th>
                   <th className="px-4 py-3 font-medium">期限</th>
+                  <th className="px-4 py-3 font-medium text-right">操作</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
@@ -78,11 +80,34 @@ export default async function AdvertisersPage() {
                     <td className="px-4 py-3">{i.email}</td>
                     <td className="px-4 py-3 text-neutral-500">{i.createdAt.toLocaleString('ja-JP')}</td>
                     <td className="px-4 py-3 text-neutral-500">{i.expiresAt.toLocaleDateString('ja-JP')}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex justify-end gap-2">
+                        <form action={resendInvite.bind(null, i.id)}>
+                          <button
+                            type="submit"
+                            className="rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700"
+                          >
+                            再送信
+                          </button>
+                        </form>
+                        <form action={cancelInvite.bind(null, i.id)}>
+                          <button
+                            type="submit"
+                            className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs text-neutral-700 hover:bg-neutral-50"
+                          >
+                            キャンセル
+                          </button>
+                        </form>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          <p className="mt-2 text-xs text-neutral-500">
+            ※ 再送信は stuck (パスワード未設定) のユーザーを Supabase から削除した上で招待をやり直します。キャンセルは招待と空の組織を削除します。
+          </p>
         </section>
       )}
     </div>
