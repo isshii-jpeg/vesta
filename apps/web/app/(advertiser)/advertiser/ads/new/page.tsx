@@ -1,7 +1,16 @@
 import Link from 'next/link';
+import { requireAdvertiser } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
 import { AdUploadForm } from './upload-form';
 
-export default function NewAdPage() {
+export default async function NewAdPage() {
+  const user = await requireAdvertiser();
+  const campaigns = await prisma.campaign.findMany({
+    where: { orgId: user.orgId, status: { not: 'ENDED' } },
+    select: { id: true, name: true },
+    orderBy: { createdAt: 'desc' },
+  });
+
   return (
     <div className="max-w-xl space-y-6">
       <div>
@@ -13,7 +22,7 @@ export default function NewAdPage() {
           アップロード後、管理者の審査を経て配信可能になります。
         </p>
       </div>
-      <AdUploadForm />
+      <AdUploadForm campaigns={campaigns} />
     </div>
   );
 }

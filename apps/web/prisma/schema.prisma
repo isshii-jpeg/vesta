@@ -89,6 +89,13 @@ enum InvoiceStatus {
   VOID
 }
 
+enum CampaignStatus {
+  DRAFT   // 作成中、まだ配信されない
+  ACTIVE  // 配信中
+  PAUSED  // 一時停止 (手動 or 予算到達)
+  ENDED   // 終了 (期間終了 or 累計予算到達)
+}
+
 enum PlayerTier {
   TIER_A // 駅前など高単価ロケーション
   TIER_B // 商業施設など中単価
@@ -157,6 +164,8 @@ model Invite {
 model Ad {
   id                 String    @id @default(cuid())
   orgId              String
+  // 所属 Campaign。null なら独立 (常時配信扱い)
+  campaignId         String?
   title              String
   mediaUrl           String
   mediaType          MediaType
@@ -172,44 +181,41 @@ model Ad {
   updatedAt          DateTime  @updatedAt
 
   org           Organization   @relation(fields: [orgId], references: [id])
+  campaign      Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   reviewedBy    User?          @relation("AdReviewedBy", fields: [reviewedById], references: [id])
-  campaignAds   CampaignAd[]
   playlistItems PlaylistItem[]
   rulesetAds    RulesetAd[]
   playLogs      PlayLog[]
 
   @@index([orgId])
+  @@index([campaignId])
   @@index([status])
 }
 
 model Campaign {
-  id             String   @id @default(cuid())
+  id             String         @id @default(cuid())
   orgId          String
   name           String
+  status         CampaignStatus @default(DRAFT)
+  // PAUSED/ENDED にした理由 (例: 'BUDGET_DAILY' | 'BUDGET_TOTAL' | 'MANUAL' | 'PERIOD_END')
+  pausedReason   String?
   startDate      DateTime
   endDate        DateTime
   dailyBudgetJpy Int?
   totalBudgetJpy Int?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  // 配信スケジュール (空 = 常時)
+  // 例: {"daysOfWeek":[1,2,3,4,5],"timeRanges":[{"fromHour":7,"toHour":22}]}
+  scheduleJson   Json           @default("{}")
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
-  org         Organization @relation(fields: [orgId], references: [id])
-  campaignAds CampaignAd[]
-  playLogs    PlayLog[]
+  org      Organization @relation(fields: [orgId], references: [id])
+  ads      Ad[]
+  playLogs PlayLog[]
 
   @@index([orgId])
+  @@index([status])
   @@index([startDate, endDate])
-}
-
-model CampaignAd {
-  campaignId String
-  adId       String
-  weight     Int    @default(1)
-
-  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  ad       Ad       @relation(fields: [adId], references: [id], onDelete: Cascade)
-
-  @@id([campaignId, adId])
 }
 
 // ─────────────────────────────────────────────────────────────

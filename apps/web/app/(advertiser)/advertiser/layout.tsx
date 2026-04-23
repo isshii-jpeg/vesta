@@ -5,6 +5,7 @@ import { LogoutButton } from '@/components/logout-button';
 
 const NAV = [
   { href: '/advertiser', label: 'ダッシュボード' },
+  { href: '/advertiser/campaigns', label: 'キャンペーン' },
   { href: '/advertiser/ads', label: '広告' },
 ];
 

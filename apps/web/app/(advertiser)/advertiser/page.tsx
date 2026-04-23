@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import {
   getAdvertiserStats,
   getAdvertiserHourlyStats,
+  getCampaignBreakdown,
   fillDailyChart,
   formatYen,
 } from '@/lib/stats';
@@ -15,7 +16,7 @@ export const dynamic = 'force-dynamic';
 export default async function AdvertiserDashboardPage() {
   const user = await requireAdvertiser();
 
-  const [stats, hourly, adCounts] = await Promise.all([
+  const [stats, hourly, adCounts, campaignBreakdown] = await Promise.all([
     getAdvertiserStats(user.orgId),
     getAdvertiserHourlyStats(user.orgId, 24),
     prisma.ad.groupBy({
@@ -23,6 +24,7 @@ export default async function AdvertiserDashboardPage() {
       where: { orgId: user.orgId },
       _count: { _all: true },
     }),
+    getCampaignBreakdown(user.orgId),
   ]);
 
   const dailyChart = fillDailyChart(stats.daily, 30);
@@ -99,6 +101,48 @@ export default async function AdvertiserDashboardPage() {
           </div>
         </div>
       </section>
+
+      {/* ── キャンペーン別 ── */}
+      {campaignBreakdown.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold text-neutral-600">キャンペーン別 (直近30日)</h2>
+          <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+            <table className="w-full text-sm">
+              <thead className="bg-neutral-50 text-left text-neutral-600">
+                <tr>
+                  <th className="px-4 py-3 font-medium">キャンペーン</th>
+                  <th className="px-4 py-3 font-medium text-right">再生回数</th>
+                  <th className="px-4 py-3 font-medium text-right">再生秒数</th>
+                  <th className="px-4 py-3 font-medium text-right">今日の消化 (税抜)</th>
+                  <th className="px-4 py-3 font-medium text-right">合計 (税込)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {campaignBreakdown.map((c) => (
+                  <tr key={c.campaignId ?? 'none'}>
+                    <td className="px-4 py-3 font-medium">
+                      {c.campaignId ? (
+                        <Link
+                          href={`/advertiser/campaigns/${c.campaignId}`}
+                          className="hover:text-brand-700"
+                        >
+                          {c.campaignName}
+                        </Link>
+                      ) : (
+                        <span className="text-neutral-500">{c.campaignName}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">{c.plays.toLocaleString('ja-JP')}</td>
+                    <td className="px-4 py-3 text-right">{c.seconds.toLocaleString('ja-JP')}</td>
+                    <td className="px-4 py-3 text-right text-neutral-500">{formatYen(c.spentToday)}</td>
+                    <td className="px-4 py-3 text-right">{formatYen(c.totalJpy)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* ── 日別明細 ── */}
       <section className="space-y-3">

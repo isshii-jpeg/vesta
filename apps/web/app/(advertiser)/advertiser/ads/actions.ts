@@ -50,6 +50,7 @@ const FinalizeSchema = z.object({
   title: z.string().min(1).max(200),
   durationSec: z.number().int().min(1).max(600),
   mimeType: z.string(),
+  campaignId: z.string().nullable().optional(),
 });
 
 export async function finalizeAdUpload(input: {
@@ -57,19 +58,31 @@ export async function finalizeAdUpload(input: {
   title: string;
   durationSec: number;
   mimeType: string;
+  campaignId?: string | null;
 }) {
   const user = await requireAdvertiser();
   const parsed = FinalizeSchema.safeParse(input);
   if (!parsed.success) throw new Error('入稿情報に誤りがあります');
 
-  // path は必ず自分の orgId 配下 (他人のpath を詐称できないよう verify)
   if (!parsed.data.objectPath.startsWith(`${user.orgId}/`)) {
     throw new Error('不正な object path です');
+  }
+
+  // 指定された campaignId が自分の Org のものか検証
+  if (parsed.data.campaignId) {
+    const cam = await prisma.campaign.findUnique({
+      where: { id: parsed.data.campaignId },
+      select: { orgId: true },
+    });
+    if (!cam || cam.orgId !== user.orgId) {
+      throw new Error('指定されたキャンペーンが見つかりません');
+    }
   }
 
   await prisma.ad.create({
     data: {
       orgId: user.orgId,
+      campaignId: parsed.data.campaignId ?? null,
       title: parsed.data.title,
       mediaUrl: parsed.data.objectPath,
       mediaType: inferMediaType(parsed.data.mimeType),

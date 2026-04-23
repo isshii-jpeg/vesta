@@ -6,6 +6,8 @@ import { prepareAdUpload, finalizeAdUpload } from '../actions';
 
 const MAX_BYTES = 50 * 1024 * 1024; // 50MB (Storage bucket と揃える)
 
+export type CampaignOption = { id: string; name: string };
+
 type Status =
   | { kind: 'idle' }
   | { kind: 'preparing' }
@@ -13,7 +15,7 @@ type Status =
   | { kind: 'finalizing' }
   | { kind: 'error'; message: string };
 
-export function AdUploadForm() {
+export function AdUploadForm({ campaigns }: { campaigns: CampaignOption[] }) {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
 
   async function onSubmit(formData: FormData) {
@@ -22,6 +24,8 @@ export function AdUploadForm() {
     const file = formData.get('file');
     const title = String(formData.get('title') ?? '').trim();
     const durationSec = Number(formData.get('durationSec') ?? 0);
+    const campaignIdRaw = String(formData.get('campaignId') ?? '');
+    const campaignId = campaignIdRaw === '' ? null : campaignIdRaw;
 
     if (!(file instanceof File) || file.size === 0) {
       setStatus({ kind: 'error', message: 'ファイルを選択してください' });
@@ -62,6 +66,7 @@ export function AdUploadForm() {
         title,
         durationSec,
         mimeType: file.type,
+        campaignId,
       });
     } catch (e) {
       // finalizeAdUpload の redirect も例外として throw されるが、
@@ -91,6 +96,25 @@ export function AdUploadForm() {
           disabled={busy}
           className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600 disabled:bg-neutral-50"
         />
+      </label>
+      <label className="block">
+        <span className="text-sm font-medium">キャンペーン (任意)</span>
+        <select
+          name="campaignId"
+          disabled={busy}
+          defaultValue=""
+          className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600 disabled:bg-neutral-50"
+        >
+          <option value="">— 紐付けない (独立広告) —</option>
+          {campaigns.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <span className="mt-1 block text-xs text-neutral-500">
+          紐付けると予算/期間/スケジュールの制御を受けます
+        </span>
       </label>
       <label className="block">
         <span className="text-sm font-medium">再生秒数</span>

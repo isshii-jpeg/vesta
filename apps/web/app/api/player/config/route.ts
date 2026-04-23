@@ -3,16 +3,34 @@
 // Player 起動時/再接続時に呼ぶ。APIキーで認証 → 自分の mode と割当 (playlist or ruleset)
 // と素材の signed URL を返す。signed URL は1時間有効。
 //
+// 配信フィルタ:
+//   - Ad.status が APPROVED / SCHEDULED / LIVE のいずれか
+//   - Ad.campaign が null か、または Campaign.status === ACTIVE かつ
+//     Campaign の startDate <= now <= endDate かつ schedule が現在時刻にマッチ
+//
 // レスポンス形式は @vesta/shared-types の PlayerConfig に準拠。
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticatePlayer } from '@/lib/player-auth';
+import { isWithinSchedule, parseSchedule } from '@/lib/schedule';
 import type { PlayerConfig } from '@vesta/shared-types';
+import type { Ad, Campaign } from '@prisma/client';
 
 const SIGNED_URL_TTL_SEC = 60 * 60; // 1h
 
 export const dynamic = 'force-dynamic';
+
+type AdWithCampaign = Ad & { campaign: Campaign | null };
+
+function isAdRunning(ad: AdWithCampaign, now: Date): boolean {
+  if (!ad.campaign) return true; // 独立広告は常時OK
+  const c = ad.campaign;
+  if (c.status !== 'ACTIVE') return false;
+  if (now < c.startDate || now > c.endDate) return false;
+  if (!isWithinSchedule(parseSchedule(c.scheduleJson), now)) return false;
+  return true;
+}
 
 export async function GET(request: Request) {
   const player = await authenticatePlayer(request);
@@ -20,12 +38,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
-  // last_seen_at を更新 (heartbeat 兼用)
   await prisma.player.update({
     where: { id: player.id },
     data: { lastSeenAt: new Date(), status: 'ONLINE' },
   });
 
+  const now = new Date();
   const supabase = createAdminClient();
   const sign = async (path: string): Promise<string | null> => {
     const { data, error } = await supabase.storage
@@ -41,26 +59,27 @@ export async function GET(request: Request) {
       where: { id: player.assignedPlaylistId },
       include: {
         items: {
-          include: { ad: true },
+          include: { ad: { include: { campaign: true } } },
           orderBy: { orderIndex: 'asc' },
-          // APPROVED でない広告は配信しない (差戻し済を再生しないため)
           where: { ad: { status: { in: ['APPROVED', 'SCHEDULED', 'LIVE'] } } },
         },
       },
     });
     if (pl) {
       const items = await Promise.all(
-        pl.items.map(async (it) => {
-          const url = await sign(it.ad.mediaUrl);
-          return url
-            ? {
-                adId: it.ad.id,
-                mediaUrl: url,
-                durationSec: it.durationOverride ?? it.ad.durationSec,
-                orderIndex: it.orderIndex,
-              }
-            : null;
-        }),
+        pl.items
+          .filter((it) => isAdRunning(it.ad, now))
+          .map(async (it) => {
+            const url = await sign(it.ad.mediaUrl);
+            return url
+              ? {
+                  adId: it.ad.id,
+                  mediaUrl: url,
+                  durationSec: it.durationOverride ?? it.ad.durationSec,
+                  orderIndex: it.orderIndex,
+                }
+              : null;
+          }),
       );
       playlistOut = {
         id: pl.id,
@@ -76,7 +95,7 @@ export async function GET(request: Request) {
       where: { id: player.assignedRulesetId },
       include: {
         rulesetAds: {
-          include: { ad: true },
+          include: { ad: { include: { campaign: true } } },
           orderBy: { priority: 'desc' },
           where: { ad: { status: { in: ['APPROVED', 'SCHEDULED', 'LIVE'] } } },
         },
@@ -84,18 +103,20 @@ export async function GET(request: Request) {
     });
     if (rs) {
       const ads = await Promise.all(
-        rs.rulesetAds.map(async (ra) => {
-          const url = await sign(ra.ad.mediaUrl);
-          return url
-            ? {
-                adId: ra.ad.id,
-                mediaUrl: url,
-                durationSec: ra.ad.durationSec,
-                targetingRules: ra.ad.targetingRulesJson as Record<string, unknown>,
-                priority: ra.priority,
-              }
-            : null;
-        }),
+        rs.rulesetAds
+          .filter((ra) => isAdRunning(ra.ad, now))
+          .map(async (ra) => {
+            const url = await sign(ra.ad.mediaUrl);
+            return url
+              ? {
+                  adId: ra.ad.id,
+                  mediaUrl: url,
+                  durationSec: ra.ad.durationSec,
+                  targetingRules: ra.ad.targetingRulesJson as Record<string, unknown>,
+                  priority: ra.priority,
+                }
+              : null;
+          }),
       );
       rulesetOut = {
         id: rs.id,

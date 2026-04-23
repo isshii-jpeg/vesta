@@ -40,17 +40,17 @@ export async function POST(request: Request) {
   const adIds = [...new Set(entries.map((e) => e.adId))];
   const ads = await prisma.ad.findMany({
     where: { id: { in: adIds } },
-    select: { id: true, orgId: true },
+    select: { id: true, orgId: true, campaignId: true },
   });
-  const validAd = new Map(ads.map((a) => [a.id, a.orgId]));
-  const valid = entries.filter((e) => validAd.has(e.adId));
+  // ad → 所属 campaign のマップ。集計時に campaign 別ブレークダウンするため必須
+  const adCampaign = new Map(ads.map((a) => [a.id, a.campaignId] as const));
+  const valid = entries.filter((e) => adCampaign.has(e.adId));
 
-  // campaignId は将来のキャンペーン紐付け用。今は null で保存
   await prisma.playLog.createMany({
     data: valid.map((e) => ({
       playerId: player.id,
       adId: e.adId,
-      campaignId: null,
+      campaignId: adCampaign.get(e.adId) ?? null,
       playedAt: new Date(e.playedAt),
       durationSec: e.durationSec,
       completed: e.completed,

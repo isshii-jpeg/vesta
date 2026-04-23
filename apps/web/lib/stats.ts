@@ -120,6 +120,122 @@ export function formatYen(n: number): string {
   return `¥${n.toLocaleString('ja-JP')}`;
 }
 
+// ─────────────────────────────────────────────────────────────
+// Campaign 別 / 広告別 集計
+// ─────────────────────────────────────────────────────────────
+
+export type CampaignStat = {
+  campaignId: string | null; // null = 独立広告 (Campaign 未所属)
+  campaignName: string;
+  plays: number;
+  seconds: number;
+  subtotalJpy: number;
+  taxJpy: number;
+  totalJpy: number;
+  spentToday: number; // 今日の subtotal (税抜)
+};
+
+export async function getCampaignBreakdown(
+  orgId: string,
+  opts: { since: Date; until: Date } = {
+    since: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+    until: new Date(),
+  },
+): Promise<CampaignStat[]> {
+  const [logs, pricingRules] = await Promise.all([
+    prisma.playLog.findMany({
+      where: { playedAt: { gte: opts.since, lte: opts.until }, ad: { orgId } },
+      include: {
+        player: { select: { tier: true } },
+        ad: { include: { campaign: { select: { id: true, name: true } } } },
+      },
+    }),
+    prisma.pricingRule.findMany({
+      where: { tier: { not: null }, validTo: null, playerId: null },
+      select: { tier: true, pricePerSecJpy: true },
+    }),
+  ]);
+  const tierPrice = new Map<PlayerTier, number>();
+  for (const r of pricingRules) if (r.tier) tierPrice.set(r.tier, r.pricePerSecJpy);
+
+  const todayStart = new Date();
+  todayStart.setUTCHours(-9, 0, 0, 0); // JST 0時相当
+
+  const map = new Map<string, CampaignStat & { _camId: string | null }>();
+  const keyFor = (camId: string | null) => camId ?? 'none';
+
+  for (const log of logs) {
+    const cam = log.ad.campaign;
+    const k = keyFor(cam?.id ?? null);
+    const bucket =
+      map.get(k) ?? {
+        campaignId: cam?.id ?? null,
+        campaignName: cam?.name ?? '(Campaign 未所属)',
+        plays: 0,
+        seconds: 0,
+        subtotalJpy: 0,
+        taxJpy: 0,
+        totalJpy: 0,
+        spentToday: 0,
+        _camId: cam?.id ?? null,
+      };
+    bucket.plays += 1;
+    bucket.seconds += log.durationSec;
+    const price = tierPrice.get(log.player.tier) ?? 0;
+    const cost = price * log.durationSec;
+    bucket.subtotalJpy += cost;
+    if (log.playedAt >= todayStart) bucket.spentToday += cost;
+    map.set(k, bucket);
+  }
+
+  return Array.from(map.values())
+    .map((b) => {
+      const taxJpy = Math.round(b.subtotalJpy * TAX_RATE);
+      return {
+        campaignId: b.campaignId,
+        campaignName: b.campaignName,
+        plays: b.plays,
+        seconds: b.seconds,
+        subtotalJpy: b.subtotalJpy,
+        taxJpy,
+        totalJpy: b.subtotalJpy + taxJpy,
+        spentToday: b.spentToday,
+      };
+    })
+    .sort((a, b) => b.totalJpy - a.totalJpy);
+}
+
+export async function getCampaignSpend(
+  campaignId: string,
+): Promise<{ today: number; lifetime: number }> {
+  // 今日 (JST) の0時を UTC に
+  const todayJstMidnight = new Date();
+  todayJstMidnight.setUTCHours(-9, 0, 0, 0);
+
+  const [logs, pricingRules] = await Promise.all([
+    prisma.playLog.findMany({
+      where: { campaignId },
+      include: { player: { select: { tier: true } } },
+    }),
+    prisma.pricingRule.findMany({
+      where: { tier: { not: null }, validTo: null, playerId: null },
+      select: { tier: true, pricePerSecJpy: true },
+    }),
+  ]);
+  const tierPrice = new Map<PlayerTier, number>();
+  for (const r of pricingRules) if (r.tier) tierPrice.set(r.tier, r.pricePerSecJpy);
+
+  let today = 0;
+  let lifetime = 0;
+  for (const log of logs) {
+    const price = tierPrice.get(log.player.tier) ?? 0;
+    const cost = price * log.durationSec;
+    lifetime += cost;
+    if (log.playedAt >= todayJstMidnight) today += cost;
+  }
+  return { today, lifetime };
+}
+
 // チャート用: 過去 N 日を 0 埋めで返す (日付の歯抜けが無いように)
 export type DailyChartPoint = {
   date: string; // YYYY-MM-DD (JST)
