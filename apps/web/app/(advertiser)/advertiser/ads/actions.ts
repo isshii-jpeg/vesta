@@ -8,48 +8,71 @@ import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { inferMediaType, ALLOWED_MIME } from '@/lib/ads';
 
-const CreateSchema = z.object({
-  title: z.string().min(1).max(200),
-  durationSec: z.number().int().min(1).max(600),
+// 2段階アップロード:
+//   1. prepareAdUpload: サーバで署名付き Upload URL を発行 (ブラウザ宛てのトークン)
+//   2. ブラウザが直接 Supabase Storage に PUT (Vercel 関数を経由しないので
+//      ファイルサイズ上限 1MB / 4.5MB に引っかからない)
+//   3. finalizeAdUpload: metadata だけサーバに送って Ad レコード作成
+
+const PrepareSchema = z.object({
+  fileName: z.string().min(1).max(255),
+  mimeType: z.string(),
+  sizeBytes: z.number().int().nonnegative().max(200 * 1024 * 1024), // 200MB で防御
 });
 
-export async function uploadAd(formData: FormData) {
+export async function prepareAdUpload(
+  fileName: string,
+  mimeType: string,
+  sizeBytes: number,
+): Promise<{ objectPath: string; token: string }> {
   const user = await requireAdvertiser();
+  const parsed = PrepareSchema.safeParse({ fileName, mimeType, sizeBytes });
+  if (!parsed.success) throw new Error('ファイル情報が不正です');
 
-  const file = formData.get('file');
-  if (!(file instanceof File) || file.size === 0) {
-    throw new Error('ファイルを選択してください');
-  }
-  if (!ALLOWED_MIME.includes(file.type as (typeof ALLOWED_MIME)[number])) {
+  if (!ALLOWED_MIME.includes(mimeType as (typeof ALLOWED_MIME)[number])) {
     throw new Error('対応していないファイル形式です (mp4/webm/png/jpeg/webp のみ)');
   }
 
-  const parsed = CreateSchema.safeParse({
-    title: formData.get('title'),
-    durationSec: Number(formData.get('durationSec')),
-  });
-  if (!parsed.success) {
-    throw new Error('タイトルと再生秒数を確認してください');
-  }
-
-  // Storage に "<orgId>/<timestamp>_<filename>" で保存
-  const supabase = createAdminClient();
-  const safeName = file.name.replace(/[^\w.\-]+/g, '_');
+  const safeName = fileName.replace(/[^\w.\-]+/g, '_');
   const objectPath = `${user.orgId}/${Date.now()}_${safeName}`;
-  const { error: upErr } = await supabase.storage
+
+  const supabase = createAdminClient();
+  const { data, error } = await supabase.storage
     .from('ads')
-    .upload(objectPath, file, { contentType: file.type, upsert: false });
-  if (upErr) {
-    throw new Error(`アップロード失敗: ${upErr.message}`);
+    .createSignedUploadUrl(objectPath);
+  if (error || !data) throw new Error(`署名URL発行失敗: ${error?.message ?? 'unknown'}`);
+
+  return { objectPath: data.path, token: data.token };
+}
+
+const FinalizeSchema = z.object({
+  objectPath: z.string().min(1),
+  title: z.string().min(1).max(200),
+  durationSec: z.number().int().min(1).max(600),
+  mimeType: z.string(),
+});
+
+export async function finalizeAdUpload(input: {
+  objectPath: string;
+  title: string;
+  durationSec: number;
+  mimeType: string;
+}) {
+  const user = await requireAdvertiser();
+  const parsed = FinalizeSchema.safeParse(input);
+  if (!parsed.success) throw new Error('入稿情報に誤りがあります');
+
+  // path は必ず自分の orgId 配下 (他人のpath を詐称できないよう verify)
+  if (!parsed.data.objectPath.startsWith(`${user.orgId}/`)) {
+    throw new Error('不正な object path です');
   }
 
-  // PENDING 状態で登録 → 管理者の審査待ち
   await prisma.ad.create({
     data: {
       orgId: user.orgId,
       title: parsed.data.title,
-      mediaUrl: objectPath, // bucket 内パス。表示時に signed URL 生成
-      mediaType: inferMediaType(file.type),
+      mediaUrl: parsed.data.objectPath,
+      mediaType: inferMediaType(parsed.data.mimeType),
       durationSec: parsed.data.durationSec,
       status: 'PENDING',
     },
