@@ -6,7 +6,7 @@ export default function HomePage() {
       <header>
         <div className="flex items-baseline gap-3">
           <span className="inline-block h-8 w-8 rounded-md bg-brand-600" aria-hidden />
-          <h1 className="text-4xl font-bold tracking-tight">Vesta</h1>
+          <h1 className="text-4xl font-bold tracking-tight">MatchUp</h1>
         </div>
         <p className="mt-3 text-neutral-600">
           デジタルサイネージ広告配信プラットフォーム

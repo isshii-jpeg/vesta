@@ -87,7 +87,7 @@ export default function NewAdvertiserPage() {
               required
               minLength={8}
               maxLength={100}
-              placeholder="例: WelcomeVesta2026"
+              placeholder="例: WelcomeMatchUp2026"
               className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
             />
             <span className="mt-1 block text-xs text-neutral-500">

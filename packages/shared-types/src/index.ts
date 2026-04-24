@@ -1,4 +1,4 @@
-// Vesta - 共有型定義
+// MatchUp - 共有型定義
 //
 // API request/response の型と、Player ↔ Server で共有する Context / Selector 抽象を
 // Zod schema で定義する。Web/API/Player から import して使う。

@@ -19,7 +19,7 @@ export default async function AdvertiserLayout({ children }: { children: React.R
           <div className="flex items-center gap-6">
             <Link href="/advertiser" className="flex items-center gap-2">
               <BrandMark size={20} />
-              <span className="font-bold">Vesta 広告主</span>
+              <span className="font-bold">MatchUp 広告主</span>
             </Link>
             <nav className="flex gap-4 text-sm text-neutral-700">
               {NAV.map((item) => (

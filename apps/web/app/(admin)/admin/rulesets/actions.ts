@@ -40,7 +40,7 @@ export async function updateDsl(rulesetId: string, formData: FormData) {
   } catch {
     throw new Error('DSL は有効な JSON にしてください');
   }
-  // ざっくり構造チェック (本格的なバリデーションは @vesta/ruleset-dsl でやる予定)
+  // ざっくり構造チェック (本格的なバリデーションは @matchup/ruleset-dsl でやる予定)
   if (!parsed || typeof parsed !== 'object' || !('type' in parsed)) {
     throw new Error('DSL の最上位は { "type": "..." } 形式にしてください');
   }

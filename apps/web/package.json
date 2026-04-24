@@ -1,5 +1,5 @@
 {
-  "name": "@vesta/web",
+  "name": "@matchup/web",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -22,7 +22,7 @@
     "@prisma/client": "^5.22.0",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.47.10",
-    "@vesta/shared-types": "workspace:*",
+    "@matchup/shared-types": "workspace:*",
     "next": "^15.1.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

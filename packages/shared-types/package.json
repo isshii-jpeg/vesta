@@ -1,5 +1,5 @@
 {
-  "name": "@vesta/shared-types",
+  "name": "@matchup/shared-types",
   "version": "0.1.0",
   "private": true,
   "main": "./src/index.ts",

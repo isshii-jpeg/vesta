@@ -1,4 +1,4 @@
-// Vesta - ターゲティング DSL (最小実装)
+// MatchUp - ターゲティング DSL (最小実装)
 //
 // Dynamic Mode で AdSelector が使う条件評価エンジン。
 // Phase 1 では「常に true」のみ動作確認できるレベル。
@@ -6,7 +6,7 @@
 //
 // このパッケージは TS で書き、将来 Kotlin Player 用にも仕様レベルで移植する。
 
-import type { AggregatedContext } from '@vesta/shared-types';
+import type { AggregatedContext } from '@matchup/shared-types';
 
 export type Rule =
   | { type: 'always' }

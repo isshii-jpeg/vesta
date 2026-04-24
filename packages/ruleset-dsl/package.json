@@ -1,5 +1,5 @@
 {
-  "name": "@vesta/ruleset-dsl",
+  "name": "@matchup/ruleset-dsl",
   "version": "0.1.0",
   "private": true,
   "main": "./src/index.ts",
@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@vesta/shared-types": "workspace:*",
+    "@matchup/shared-types": "workspace:*",
     "zod": "^3.24.1"
   },
   "devDependencies": {

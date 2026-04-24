@@ -1,4 +1,4 @@
-// Vesta - Prisma schema
+// MatchUp - Prisma schema
 //
 // Phase 1 で使うテーブルと、Phase 4 (オーディエンス計測) 以降で使うテーブルを
 // 同時に定義している。書き込みは Phase 進行に応じて段階的に有効化する。

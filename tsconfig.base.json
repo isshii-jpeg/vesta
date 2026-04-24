@@ -15,10 +15,10 @@
     "emitDecoratorMetadata": true,
     "baseUrl": ".",
     "paths": {
-      "@vesta/shared-types": ["packages/shared-types/src"],
-      "@vesta/shared-types/*": ["packages/shared-types/src/*"],
-      "@vesta/ruleset-dsl": ["packages/ruleset-dsl/src"],
-      "@vesta/ruleset-dsl/*": ["packages/ruleset-dsl/src/*"]
+      "@matchup/shared-types": ["packages/shared-types/src"],
+      "@matchup/shared-types/*": ["packages/shared-types/src/*"],
+      "@matchup/ruleset-dsl": ["packages/ruleset-dsl/src"],
+      "@matchup/ruleset-dsl/*": ["packages/ruleset-dsl/src/*"]
     }
   }
 }

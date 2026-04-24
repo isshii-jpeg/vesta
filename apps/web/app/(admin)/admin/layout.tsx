@@ -22,7 +22,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <div className="flex items-center gap-6">
             <Link href="/admin" className="flex items-center gap-2">
               <BrandMark size={20} />
-              <span className="font-bold">Vesta 管理</span>
+              <span className="font-bold">MatchUp 管理</span>
             </Link>
             <nav className="flex gap-4 text-sm text-neutral-700">
               {NAV.map((item) => (

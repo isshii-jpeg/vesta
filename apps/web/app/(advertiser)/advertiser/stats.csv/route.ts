@@ -28,7 +28,7 @@ export async function GET() {
     status: 200,
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="vesta-stats-${today}.csv"`,
+      'Content-Disposition': `attachment; filename="matchup-stats-${today}.csv"`,
       'Cache-Control': 'no-store',
     },
   });

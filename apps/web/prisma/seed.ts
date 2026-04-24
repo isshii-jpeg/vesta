@@ -1,4 +1,4 @@
-// Vesta - 初期 seed
+// MatchUp - 初期 seed
 //
 // 1. 管理者組織と初期管理者ユーザー (bsbraveshine777@gmail.com) を作成
 //    - Supabase Auth に user を作成し、その uuid を Prisma の User.id として保存
@@ -13,7 +13,7 @@ const prisma = new PrismaClient();
 
 const ADMIN_EMAIL = 'bsbraveshine777@gmail.com';
 const ADMIN_INITIAL_PASSWORD = 'ChangeMe!2026'; // 初回ログイン後に変更してもらう
-const ADMIN_ORG_NAME = 'Vesta Operations';
+const ADMIN_ORG_NAME = 'MatchUp Operations';
 
 // 端末ティア別の 1秒あたり単価 (税抜き JPY)
 // 必要に応じて運用で変更

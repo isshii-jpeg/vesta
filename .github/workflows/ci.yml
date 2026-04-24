@@ -29,7 +29,7 @@ jobs:
       - name: Generate Prisma Client
         # Prisma client が無いと apps/web の typecheck が失敗するため事前生成
         # postinstall で走るが念のため
-        run: pnpm --filter @vesta/web exec prisma generate
+        run: pnpm --filter @matchup/web exec prisma generate
 
       - name: Typecheck (all packages)
         run: pnpm typecheck

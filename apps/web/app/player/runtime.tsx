@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PlayerConfig, PlayLogEntry } from '@vesta/shared-types';
+import type { PlayerConfig, PlayLogEntry } from '@matchup/shared-types';
 
 const KEY_STORAGE = 'vesta.player.apiKey';
 const CONFIG_REFRESH_MS = 5 * 60 * 1000; // 5 min
@@ -65,7 +65,7 @@ function KeyPrompt({ onSubmit }: { onSubmit: (k: string) => void }) {
         }}
         className="w-full max-w-md space-y-4 rounded-lg border border-neutral-700 bg-neutral-900 p-6"
       >
-        <h1 className="text-xl font-bold text-white">Vesta Player セットアップ</h1>
+        <h1 className="text-xl font-bold text-white">MatchUp Player セットアップ</h1>
         <p className="text-sm text-neutral-400">
           管理画面で発行した端末の APIキー (<code>vsk_...</code>) を貼り付けてください。
           ブラウザに保存され、次回以降は自動起動します。

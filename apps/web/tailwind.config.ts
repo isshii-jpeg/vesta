@@ -6,7 +6,7 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Vesta brand: red
+        // MatchUp brand: red
         brand: {
           50: colors.red[50],
           100: colors.red[100],

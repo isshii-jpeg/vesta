@@ -8,7 +8,7 @@ import type { Metadata } from 'next';
 import { PlayerRuntime } from './runtime';
 
 export const metadata: Metadata = {
-  title: 'Vesta Player',
+  title: 'MatchUp Player',
   robots: 'noindex, nofollow',
 };
 

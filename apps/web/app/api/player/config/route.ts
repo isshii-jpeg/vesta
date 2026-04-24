@@ -8,13 +8,13 @@
 //   - Ad.campaign が null か、または Campaign.status === ACTIVE かつ
 //     Campaign の startDate <= now <= endDate かつ schedule が現在時刻にマッチ
 //
-// レスポンス形式は @vesta/shared-types の PlayerConfig に準拠。
+// レスポンス形式は @matchup/shared-types の PlayerConfig に準拠。
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticatePlayer } from '@/lib/player-auth';
 import { isWithinSchedule, parseSchedule } from '@/lib/schedule';
-import type { PlayerConfig } from '@vesta/shared-types';
+import type { PlayerConfig } from '@matchup/shared-types';
 import type { Ad, Campaign } from '@prisma/client';
 
 const SIGNED_URL_TTL_SEC = 60 * 60; // 1h

@@ -11,7 +11,7 @@ export default async function LoginPage() {
       <div className="w-full max-w-sm space-y-6">
         <header className="text-center">
           <div className="mb-4 inline-block h-10 w-10 rounded-lg bg-brand-600" />
-          <h1 className="text-2xl font-bold">Vesta にログイン</h1>
+          <h1 className="text-2xl font-bold">MatchUp にログイン</h1>
         </header>
         <LoginForm />
       </div>

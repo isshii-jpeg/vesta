@@ -1,5 +1,5 @@
 {
-  "name": "vesta",
+  "name": "matchup",
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@10.30.2",
@@ -7,15 +7,15 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "pnpm --filter @vesta/web dev",
+    "dev": "pnpm --filter @matchup/web dev",
     "build": "pnpm -r run build",
     "lint": "pnpm -r run lint",
     "typecheck": "pnpm -r run typecheck",
-    "db:generate": "pnpm --filter @vesta/web db:generate",
-    "db:migrate": "pnpm --filter @vesta/web db:migrate",
-    "db:reset": "pnpm --filter @vesta/web db:reset",
-    "db:studio": "pnpm --filter @vesta/web db:studio",
-    "db:seed": "pnpm --filter @vesta/web db:seed",
+    "db:generate": "pnpm --filter @matchup/web db:generate",
+    "db:migrate": "pnpm --filter @matchup/web db:migrate",
+    "db:reset": "pnpm --filter @matchup/web db:reset",
+    "db:studio": "pnpm --filter @matchup/web db:studio",
+    "db:seed": "pnpm --filter @matchup/web db:seed",
     "supabase:start": "supabase start",
     "supabase:stop": "supabase stop",
     "supabase:status": "supabase status"

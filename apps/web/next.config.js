@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  transpilePackages: ['@vesta/shared-types'],
+  transpilePackages: ['@matchup/shared-types'],
 };
 
 module.exports = nextConfig;

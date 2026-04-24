@@ -14,7 +14,7 @@ export async function GET() {
 
   return NextResponse.json({
     status: db === 'up' ? 'ok' : 'degraded',
-    service: 'vesta-web',
+    service: 'matchup-web',
     db,
     timestamp: new Date().toISOString(),
   });

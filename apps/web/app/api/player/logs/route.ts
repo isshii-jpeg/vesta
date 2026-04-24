@@ -3,11 +3,11 @@
 // Player 端末から再生ログをバッチで受信。APIキーで認証 → 自 player のログか検証 →
 // 有効な Ad ID の entry のみ writeMany。広告主ダッシュボードの集計ソース。
 //
-// 契約は @vesta/shared-types の PlayLogBatch に準拠。
+// 契約は @matchup/shared-types の PlayLogBatch に準拠。
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { authenticatePlayer } from '@/lib/player-auth';
-import { PlayLogBatchSchema } from '@vesta/shared-types';
+import { PlayLogBatchSchema } from '@matchup/shared-types';
 
 export const dynamic = 'force-dynamic';
 
