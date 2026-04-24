@@ -11,7 +11,7 @@ jobs:
     steps:
       - name: Trigger budget-check
         env:
-          SITE: https://vesta-web-phi.vercel.app
+          SITE: https://matchup-yuki-ishibashis-projects.vercel.app
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$CRON_SECRET" ]; then
