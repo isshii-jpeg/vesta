@@ -104,12 +104,34 @@ export const PlayLogBatchSchema = z.object({
 export type PlayLogBatch = z.infer<typeof PlayLogBatchSchema>;
 
 // 匿名視聴ログ (Phase 4 から)
+//
+// 重要: estimatedAgeBucket/Gender はサーバから見ても個人特定できない粒度の集計値のみ。
+// 顔画像/特徴量は端末を出ない (端末上で集計→破棄→集計値のみPOST)。
+export const AGE_BUCKETS = [
+  'UNDER_18',
+  'AGE_18_24',
+  'AGE_25_34',
+  'AGE_35_44',
+  'AGE_45_54',
+  'AGE_55_64',
+  'AGE_65_PLUS',
+  'UNKNOWN',
+] as const;
+export type AgeBucket = (typeof AGE_BUCKETS)[number];
+export const AgeBucketSchema = z.enum(AGE_BUCKETS);
+
 export const AudienceEventEntrySchema = z.object({
   observedAt: z.string().datetime(),
-  estimatedAgeBucket: z.string().optional(),
+  estimatedAgeBucket: AgeBucketSchema.optional(),
   estimatedGender: z.enum(['MALE', 'FEMALE', 'UNKNOWN']).optional(),
   estimatedCount: z.number().int().nonnegative(),
   attentionSeconds: z.number().nonnegative(),
   impressionId: z.string().optional(),
 });
 export type AudienceEventEntry = z.infer<typeof AudienceEventEntrySchema>;
+
+export const AudienceEventBatchSchema = z.object({
+  playerId: z.string(),
+  entries: z.array(AudienceEventEntrySchema).max(1000),
+});
+export type AudienceEventBatch = z.infer<typeof AudienceEventBatchSchema>;

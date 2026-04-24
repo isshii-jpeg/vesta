@@ -121,6 +121,78 @@ export function formatYen(n: number): string {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Audience 集計 (Phase 4)
+// ─────────────────────────────────────────────────────────────
+//
+// k-匿名性: バケット観測総数が K_ANONYMITY 未満なら "* 少数のため非表示" として
+// 個別カウントは返さない (合計はOK)。法令以前にプロダクトとして個人特定リスクを下げる。
+const K_ANONYMITY = 5;
+
+import type { AgeBucket, Gender } from '@prisma/client';
+
+export type AudienceBuckets = {
+  byAge: Array<{ bucket: AgeBucket | 'UNKNOWN'; count: number; suppressed: boolean }>;
+  byGender: Array<{ gender: Gender | 'UNKNOWN'; count: number; suppressed: boolean }>;
+  totalObservations: number; // attentionSeconds の合計ではなく event count
+  totalAttentionSec: number;
+  windowHours: number;
+};
+
+export async function getAudienceForOrg(
+  orgId: string,
+  hours = 24,
+): Promise<AudienceBuckets> {
+  const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+
+  // この org の広告が再生された時の AudienceEvent を引く
+  // impressionId で紐付け: PlayLog.impressionId === AudienceEvent.impressionId かつ Ad.orgId === orgId
+  const events = await prisma.$queryRaw<
+    Array<{
+      estimatedAgeBucket: AgeBucket | null;
+      estimatedGender: Gender | null;
+      attentionSeconds: number;
+    }>
+  >`
+    SELECT ae."estimatedAgeBucket", ae."estimatedGender", ae."attentionSeconds"
+    FROM "AudienceEvent" ae
+    JOIN "PlayLog" pl ON pl."impressionId" = ae."impressionId"
+    JOIN "Ad" a ON a.id = pl."adId"
+    WHERE a."orgId" = ${orgId}
+      AND ae."observedAt" >= ${since}
+  `;
+
+  const ageMap = new Map<string, number>();
+  const genderMap = new Map<string, number>();
+  let totalAttention = 0;
+  for (const e of events) {
+    const age = e.estimatedAgeBucket ?? 'UNKNOWN';
+    const g = e.estimatedGender ?? 'UNKNOWN';
+    ageMap.set(age, (ageMap.get(age) ?? 0) + 1);
+    genderMap.set(g, (genderMap.get(g) ?? 0) + 1);
+    totalAttention += e.attentionSeconds;
+  }
+
+  const byAge = Array.from(ageMap.entries()).map(([bucket, count]) => ({
+    bucket: bucket as AgeBucket | 'UNKNOWN',
+    count,
+    suppressed: count < K_ANONYMITY,
+  }));
+  const byGender = Array.from(genderMap.entries()).map(([gender, count]) => ({
+    gender: gender as Gender | 'UNKNOWN',
+    count,
+    suppressed: count < K_ANONYMITY,
+  }));
+
+  return {
+    byAge,
+    byGender,
+    totalObservations: events.length,
+    totalAttentionSec: totalAttention,
+    windowHours: hours,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────
 // Campaign 別 / 広告別 集計
 // ─────────────────────────────────────────────────────────────
 

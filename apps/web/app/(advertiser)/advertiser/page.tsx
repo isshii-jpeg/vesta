@@ -5,18 +5,25 @@ import {
   getAdvertiserStats,
   getAdvertiserHourlyStats,
   getCampaignBreakdown,
+  getAudienceForOrg,
   fillDailyChart,
   formatYen,
 } from '@/lib/stats';
+import { audit } from '@/lib/audit';
 import { AutoRefresh } from '@/components/auto-refresh';
-import { HourlyPlaysChart, DailyPlaysAndCostChart } from '@/components/charts';
+import {
+  HourlyPlaysChart,
+  DailyPlaysAndCostChart,
+  AudienceAgeChart,
+  AudienceGenderChart,
+} from '@/components/charts';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdvertiserDashboardPage() {
   const user = await requireAdvertiser();
 
-  const [stats, hourly, adCounts, campaignBreakdown] = await Promise.all([
+  const [stats, hourly, adCounts, campaignBreakdown, audience] = await Promise.all([
     getAdvertiserStats(user.orgId),
     getAdvertiserHourlyStats(user.orgId, 24),
     prisma.ad.groupBy({
@@ -25,7 +32,16 @@ export default async function AdvertiserDashboardPage() {
       _count: { _all: true },
     }),
     getCampaignBreakdown(user.orgId),
+    getAudienceForOrg(user.orgId, 24),
   ]);
+
+  if (audience.totalObservations > 0) {
+    await audit({
+      user,
+      action: 'AUDIENCE_VIEWED',
+      meta: { windowHours: audience.windowHours, observations: audience.totalObservations },
+    });
+  }
 
   const dailyChart = fillDailyChart(stats.daily, 30);
 
@@ -100,6 +116,39 @@ export default async function AdvertiserDashboardPage() {
             </span>
           </div>
         </div>
+      </section>
+
+      {/* ── オーディエンス (直近24h) ── */}
+      <section className="space-y-3">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-sm font-semibold text-neutral-600">
+            オーディエンス (直近24時間)
+          </h2>
+          <span className="text-xs text-neutral-500">
+            観測 {audience.totalObservations.toLocaleString('ja-JP')} 回 / 注視{' '}
+            {audience.totalAttentionSec.toLocaleString('ja-JP')} 秒
+          </span>
+        </div>
+        {audience.totalObservations === 0 ? (
+          <p className="rounded-lg border border-dashed border-neutral-300 bg-white p-8 text-center text-sm text-neutral-500">
+            カメラ搭載端末でこの広告主の広告が再生されると、年齢層と性別の分布がここに表示されます (個人特定不能な集計値のみ)。
+          </p>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded-lg border border-neutral-200 bg-white p-4">
+              <div className="mb-2 text-xs font-medium text-neutral-600">年齢層</div>
+              <AudienceAgeChart data={audience.byAge} />
+            </div>
+            <div className="rounded-lg border border-neutral-200 bg-white p-4">
+              <div className="mb-2 text-xs font-medium text-neutral-600">性別</div>
+              <AudienceGenderChart data={audience.byGender} />
+            </div>
+          </div>
+        )}
+        <p className="text-xs text-neutral-500">
+          ※ 個人を特定可能なデータ (画像/特徴量) は端末を出ません。観測数が 5 未満のセグメントは
+          薄色 + 「少数のため目安」表記に切り替わります (k-匿名性)。
+        </p>
       </section>
 
       {/* ── キャンペーン別 ── */}

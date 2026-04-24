@@ -4,14 +4,38 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Line,
   LineChart,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import type { DailyChartPoint, HourlyStat } from '@/lib/stats';
+import type { DailyChartPoint, HourlyStat, AudienceBuckets } from '@/lib/stats';
+
+const AGE_LABEL: Record<string, string> = {
+  UNDER_18: '〜17',
+  AGE_18_24: '18-24',
+  AGE_25_34: '25-34',
+  AGE_35_44: '35-44',
+  AGE_45_54: '45-54',
+  AGE_55_64: '55-64',
+  AGE_65_PLUS: '65〜',
+  UNKNOWN: '不明',
+};
+const GENDER_LABEL: Record<string, string> = {
+  MALE: '男性',
+  FEMALE: '女性',
+  UNKNOWN: '不明',
+};
+const GENDER_COLOR: Record<string, string> = {
+  MALE: '#3b82f6',
+  FEMALE: '#dc2626',
+  UNKNOWN: '#9ca3af',
+};
 
 const BRAND = '#dc2626'; // tailwind red-600
 const BRAND_LIGHT = '#fca5a5'; // red-300
@@ -99,6 +123,84 @@ export function DailyPlaysAndCostChart({ data }: { data: DailyChartPoint[] }) {
             name="totalJpy"
           />
         </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function AudienceAgeChart({ data }: { data: AudienceBuckets['byAge'] }) {
+  // suppressed (k-匿名性違反) は表示時に "*" 扱いするが、Bar の高さは入れる
+  const sorted = [...data].sort(
+    (a, b) => Object.keys(AGE_LABEL).indexOf(a.bucket) - Object.keys(AGE_LABEL).indexOf(b.bucket),
+  );
+  const chart = sorted.map((d) => ({
+    label: AGE_LABEL[d.bucket] ?? d.bucket,
+    count: d.count,
+    suppressed: d.suppressed,
+  }));
+  return (
+    <div className="h-56 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={chart} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <CartesianGrid stroke="#f1f5f9" vertical={false} />
+          <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} />
+          <YAxis tick={{ fontSize: 11, fill: '#64748b' }} allowDecimals={false} width={32} />
+          <Tooltip
+            cursor={{ fill: '#fef2f2' }}
+            contentStyle={{ fontSize: 12, borderRadius: 6 }}
+            formatter={(v, _name, p) => {
+              const sup = (p?.payload as { suppressed?: boolean } | undefined)?.suppressed;
+              return [
+                sup ? `${Number(v)} (少数のため目安)` : `${Number(v)}`,
+                '観測回数',
+              ];
+            }}
+          />
+          <Bar dataKey="count" radius={[2, 2, 0, 0]}>
+            {chart.map((d, i) => (
+              <Cell key={i} fill={d.suppressed ? '#fca5a5' : '#dc2626'} />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function AudienceGenderChart({ data }: { data: AudienceBuckets['byGender'] }) {
+  const chart = data.map((d) => ({
+    name: GENDER_LABEL[d.gender] ?? d.gender,
+    value: d.count,
+    color: GENDER_COLOR[d.gender] ?? '#9ca3af',
+    suppressed: d.suppressed,
+  }));
+  return (
+    <div className="h-56 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <PieChart>
+          <Pie
+            data={chart}
+            dataKey="value"
+            nameKey="name"
+            cx="50%"
+            cy="50%"
+            innerRadius={40}
+            outerRadius={75}
+            label={({ name, value }) => `${name} ${value}`}
+            labelLine={false}
+          >
+            {chart.map((entry, i) => (
+              <Cell key={i} fill={entry.color} opacity={entry.suppressed ? 0.4 : 1} />
+            ))}
+          </Pie>
+          <Tooltip
+            contentStyle={{ fontSize: 12, borderRadius: 6 }}
+            formatter={(v, n, p) => {
+              const sup = (p?.payload as { suppressed?: boolean } | undefined)?.suppressed;
+              return [sup ? `${Number(v)} (少数のため目安)` : `${Number(v)}`, n as string];
+            }}
+          />
+        </PieChart>
       </ResponsiveContainer>
     </div>
   );

@@ -96,6 +96,25 @@ enum CampaignStatus {
   ENDED   // 終了 (期間終了 or 累計予算到達)
 }
 
+enum AuditAction {
+  // 認証
+  LOGIN
+  LOGOUT
+  // 管理者操作
+  AD_APPROVED
+  AD_REJECTED
+  ADVERTISER_INVITED
+  ADVERTISER_CREATED
+  ADMIN_CREATED
+  ADMIN_DELETED
+  PLAYER_CREATED
+  PLAYER_DELETED
+  PLAYER_API_KEY_ROTATED
+  // オーディエンスデータアクセス (Phase 4)
+  AUDIENCE_VIEWED
+  AUDIENCE_EXPORTED
+}
+
 enum PlayerTier {
   TIER_A // 駅前など高単価ロケーション
   TIER_B // 商業施設など中単価
@@ -364,6 +383,32 @@ model PricingRule {
 
   @@index([playerId])
   @@index([tier])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Audit log
+// ─────────────────────────────────────────────────────────────
+//
+// 重要: AUDIENCE_* 系は法令上「誰が個人属性データにアクセスしたか」の
+// 説明責任 (アカウンタビリティ) を満たすために必須。
+// 通常の管理者操作 (AD_APPROVED 等) も同テーブルに集約する。
+model AuditLog {
+  id        String      @id @default(cuid())
+  occurredAt DateTime   @default(now())
+  // 行為者 (システム自動なら null)
+  userId    String?
+  userEmail String?     // 監査時に user 削除済みでも追えるよう冗長化
+  orgId     String?
+  action    AuditAction
+  // 対象オブジェクト (例: ad:cmob..., player:cmob...)
+  targetKind String?
+  targetId   String?
+  // 追加 metadata (request ip, query params 等)
+  metaJson  Json        @default("{}")
+
+  @@index([occurredAt])
+  @@index([userId])
+  @@index([action])
 }
 
 // 内税 (10%) で請求書発行
