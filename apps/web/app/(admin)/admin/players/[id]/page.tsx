@@ -51,6 +51,10 @@ export default async function PlayerDetailPage({
         <form action={updatePlayerMode.bind(null, player.id)} className="mt-4 flex items-center gap-3">
           <select
             name="mode"
+            // key を server state に紐づけて save 後に <select> を remount。
+            // uncontrolled <select> の defaultValue は初回 mount 時のみ反映されるため、
+            // これが無いと「DBには保存されてるが UI が反映されない」状態になる。
+            key={`mode-${player.mode}`}
             defaultValue={player.mode}
             className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
           >
@@ -77,6 +81,7 @@ export default async function PlayerDetailPage({
             <span className="text-sm font-medium">プレイリスト (PLAYLIST モード用)</span>
             <select
               name="playlistId"
+              key={`playlist-${player.assignedPlaylistId ?? 'none'}`}
               defaultValue={player.assignedPlaylistId ?? ''}
               className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
             >
@@ -92,6 +97,7 @@ export default async function PlayerDetailPage({
             <span className="text-sm font-medium">ルールセット (DYNAMIC モード用)</span>
             <select
               name="rulesetId"
+              key={`ruleset-${player.assignedRulesetId ?? 'none'}`}
               defaultValue={player.assignedRulesetId ?? ''}
               className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
             >

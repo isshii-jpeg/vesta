@@ -111,7 +111,12 @@ export default async function CampaignDetailPage({
       {/* ── 編集 ── */}
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">設定</h2>
-        <form action={updateCampaign.bind(null, campaign.id)} className="mt-4 space-y-4">
+        <form
+          // updatedAt が変われば form 全体を remount し defaultValue を再適用
+          key={campaign.updatedAt.toISOString()}
+          action={updateCampaign.bind(null, campaign.id)}
+          className="mt-4 space-y-4"
+        >
           <label className="block">
             <span className="text-sm font-medium">名前</span>
             <input

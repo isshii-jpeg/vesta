@@ -67,7 +67,11 @@ export default async function RulesetDetailPage({
           <summary className="cursor-pointer text-neutral-600">サンプル</summary>
           <pre className="mt-1 overflow-x-auto rounded bg-neutral-50 p-3 text-xs">{SAMPLE_DSL}</pre>
         </details>
-        <form action={updateDsl.bind(null, ruleset.id)} className="mt-4 space-y-3">
+        <form
+          key={ruleset.updatedAt.toISOString()}
+          action={updateDsl.bind(null, ruleset.id)}
+          className="mt-4 space-y-3"
+        >
           <textarea
             name="dsl"
             defaultValue={dslText}
