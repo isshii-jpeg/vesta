@@ -60,7 +60,7 @@ export async function POST(request: Request) {
 
   await prisma.player.update({
     where: { id: player.id },
-    data: { lastSeenAt: new Date(), status: 'ONLINE' },
+    data: { lastSeenAt: new Date() },
   });
 
   return NextResponse.json({ accepted: valid.length, skipped: entries.length - valid.length });

@@ -38,9 +38,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
+  // 状態は lib/player-status.ts の deriveStatus が lastSeenAt から計算するので、
+  // ここでは lastSeenAt のみ更新 (status 列は使わない)
   await prisma.player.update({
     where: { id: player.id },
-    data: { lastSeenAt: new Date(), status: 'ONLINE' },
+    data: { lastSeenAt: new Date() },
   });
 
   const now = new Date();

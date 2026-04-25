@@ -1,11 +1,14 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
+import { deriveStatus, formatLastSeen } from '@/lib/player-status';
+import { AutoRefresh } from '@/components/auto-refresh';
+
+export const dynamic = 'force-dynamic';
 
 const TIER_LABEL: Record<string, string> = { TIER_A: 'A', TIER_B: 'B', TIER_C: 'C' };
 const STATUS_COLOR: Record<string, string> = {
   ONLINE: 'bg-emerald-100 text-emerald-700',
   OFFLINE: 'bg-neutral-100 text-neutral-700',
-  ERROR: 'bg-brand-100 text-brand-700',
 };
 
 export default async function PlayersListPage() {
@@ -15,8 +18,13 @@ export default async function PlayersListPage() {
 
   return (
     <div className="space-y-6">
+      <AutoRefresh intervalMs={30_000} />
+
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">端末</h1>
+        <div>
+          <h1 className="text-2xl font-bold">端末</h1>
+          <p className="mt-1 text-xs text-neutral-500">30秒ごとに自動更新</p>
+        </div>
         <Link
           href="/admin/players/new"
           className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
@@ -40,29 +48,38 @@ export default async function PlayersListPage() {
                 <th className="px-4 py-3 font-medium">ティア</th>
                 <th className="px-4 py-3 font-medium">モード</th>
                 <th className="px-4 py-3 font-medium">状態</th>
+                <th className="px-4 py-3 font-medium">最終接続</th>
                 <th className="px-4 py-3"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {players.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-3 font-medium">{p.name}</td>
-                  <td className="px-4 py-3 text-neutral-600">{p.location ?? '—'}</td>
-                  <td className="px-4 py-3">{p.type}</td>
-                  <td className="px-4 py-3">{TIER_LABEL[p.tier]}</td>
-                  <td className="px-4 py-3">{p.mode === 'PLAYLIST' ? 'プレイリスト' : 'ダイナミック'}</td>
-                  <td className="px-4 py-3">
-                    <span className={`rounded px-2 py-0.5 text-xs ${STATUS_COLOR[p.status]}`}>
-                      {p.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <Link href={`/admin/players/${p.id}`} className="text-brand-700 hover:underline">
-                      詳細
-                    </Link>
-                  </td>
-                </tr>
-              ))}
+              {players.map((p) => {
+                const status = deriveStatus(p.lastSeenAt);
+                return (
+                  <tr key={p.id}>
+                    <td className="px-4 py-3 font-medium">{p.name}</td>
+                    <td className="px-4 py-3 text-neutral-600">{p.location ?? '—'}</td>
+                    <td className="px-4 py-3">{p.type}</td>
+                    <td className="px-4 py-3">{TIER_LABEL[p.tier]}</td>
+                    <td className="px-4 py-3">
+                      {p.mode === 'PLAYLIST' ? 'プレイリスト' : 'ダイナミック'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`rounded px-2 py-0.5 text-xs ${STATUS_COLOR[status]}`}>
+                        {status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-neutral-500">
+                      {formatLastSeen(p.lastSeenAt)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Link href={`/admin/players/${p.id}`} className="text-brand-700 hover:underline">
+                        詳細
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
