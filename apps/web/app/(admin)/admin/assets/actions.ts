@@ -54,6 +54,7 @@ const FinalizeSchema = z.object({
   durationSec: z.number().int().min(1).max(600),
   mimeType: z.string(),
   addToPlaylistId: z.string().optional().nullable(),
+  folderId: z.string().optional().nullable(),
 });
 
 export async function finalizeAssetUpload(input: {
@@ -62,6 +63,7 @@ export async function finalizeAssetUpload(input: {
   durationSec: number;
   mimeType: string;
   addToPlaylistId?: string | null;
+  folderId?: string | null;
 }): Promise<{ adId: string }> {
   const admin = await requireAdmin();
   const parsed = FinalizeSchema.safeParse(input);
@@ -70,6 +72,10 @@ export async function finalizeAssetUpload(input: {
   const opsOrgId = await getOpsOrgId();
   if (!parsed.data.objectPath.startsWith(`${opsOrgId}/`)) {
     throw new Error('不正な object path です');
+  }
+  if (parsed.data.folderId) {
+    const f = await prisma.assetFolder.findUnique({ where: { id: parsed.data.folderId } });
+    if (!f) throw new Error('指定フォルダが見つかりません');
   }
 
   const ad = await prisma.ad.create({
@@ -82,6 +88,7 @@ export async function finalizeAssetUpload(input: {
       status: 'APPROVED',
       reviewedById: admin.id,
       reviewedAt: new Date(),
+      folderId: parsed.data.folderId ?? null,
     },
   });
 
@@ -146,5 +153,101 @@ export async function deleteAsset(adId: string) {
   const supabase = createAdminClient();
   await supabase.storage.from('ads').remove([ad.mediaUrl]);
   await prisma.ad.delete({ where: { id: adId } });
+  revalidatePath('/admin/assets');
+}
+
+// ── フォルダ操作 ────────────────────────────────────────────────
+
+const FolderNameSchema = z.string().min(1).max(100);
+
+export async function createFolder(input: { parentId: string | null; name: string }) {
+  await requireAdmin();
+  const name = FolderNameSchema.safeParse(input.name);
+  if (!name.success) throw new Error('フォルダ名を入力してください');
+
+  if (input.parentId) {
+    const parent = await prisma.assetFolder.findUnique({ where: { id: input.parentId } });
+    if (!parent) throw new Error('親フォルダが見つかりません');
+  }
+  await prisma.assetFolder.create({
+    data: { name: name.data, parentId: input.parentId ?? null },
+  });
+  revalidatePath('/admin/assets');
+}
+
+export async function renameFolder(folderId: string, name: string) {
+  await requireAdmin();
+  const parsed = FolderNameSchema.safeParse(name);
+  if (!parsed.success) throw new Error('フォルダ名を入力してください');
+  await prisma.assetFolder.update({
+    where: { id: folderId },
+    data: { name: parsed.data },
+  });
+  revalidatePath('/admin/assets');
+}
+
+export async function deleteFolder(folderId: string) {
+  await requireAdmin();
+  const [childCount, adCount] = await Promise.all([
+    prisma.assetFolder.count({ where: { parentId: folderId } }),
+    prisma.ad.count({ where: { folderId } }),
+  ]);
+  if (childCount + adCount > 0) {
+    throw new Error('空のフォルダのみ削除できます (中のアセット/フォルダを先に移動してください)');
+  }
+  await prisma.assetFolder.delete({ where: { id: folderId } });
+  revalidatePath('/admin/assets');
+}
+
+// 子孫 (再帰) を含むフォルダIDセットを取得 — 自分自身を含む
+async function collectDescendantFolderIds(folderId: string): Promise<Set<string>> {
+  const result = new Set<string>([folderId]);
+  const queue: string[] = [folderId];
+  while (queue.length > 0) {
+    const batch = queue.splice(0, queue.length);
+    const children = await prisma.assetFolder.findMany({
+      where: { parentId: { in: batch } },
+      select: { id: true },
+    });
+    for (const c of children) {
+      if (!result.has(c.id)) {
+        result.add(c.id);
+        queue.push(c.id);
+      }
+    }
+  }
+  return result;
+}
+
+export async function moveAdToFolder(adId: string, folderId: string | null) {
+  await requireAdmin();
+  const opsOrgId = await getOpsOrgId();
+  const ad = await prisma.ad.findUnique({ where: { id: adId } });
+  if (!ad) throw new Error('アセットが見つかりません');
+  if (ad.orgId !== opsOrgId) {
+    throw new Error('広告主入稿アセットはフォルダ移動できません');
+  }
+  if (folderId) {
+    const f = await prisma.assetFolder.findUnique({ where: { id: folderId } });
+    if (!f) throw new Error('移動先フォルダが見つかりません');
+  }
+  await prisma.ad.update({ where: { id: adId }, data: { folderId } });
+  revalidatePath('/admin/assets');
+}
+
+// 将来のフォルダ移動 (ドラッグ) 用に予約: ループ防止チェック付き
+export async function moveFolder(folderId: string, newParentId: string | null) {
+  await requireAdmin();
+  if (folderId === newParentId) throw new Error('自分自身は親にできません');
+  if (newParentId) {
+    const descendants = await collectDescendantFolderIds(folderId);
+    if (descendants.has(newParentId)) {
+      throw new Error('子孫フォルダを親にすることはできません');
+    }
+  }
+  await prisma.assetFolder.update({
+    where: { id: folderId },
+    data: { parentId: newParentId },
+  });
   revalidatePath('/admin/assets');
 }

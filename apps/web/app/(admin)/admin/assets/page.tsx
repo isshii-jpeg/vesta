@@ -1,217 +1,211 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { STATUS_LABEL, STATUS_COLOR } from '@/lib/ads';
+import { loadAssetsData, adsForNode } from './tree';
+import type { AssetCard, FolderTreeNode, ViewMode } from './types';
+import { Sidebar } from './sidebar';
+import { ViewSwitcher } from './view-switcher';
+import { NewFolderButton } from './folder-menu';
 import { AssetUploadForm } from './upload-form';
-import { addAssetToPlaylist, deleteAsset } from './actions';
+import { IconView } from './view-icon';
+import { ListView } from './view-list';
+import { ColumnView, type ColumnData } from './view-column';
+import type { MoveTarget } from './move-menu';
 
-type Source = 'all' | 'house' | 'advertiser';
+function parseView(raw: string | undefined): ViewMode {
+  return raw === 'list' || raw === 'column' ? raw : 'icon';
+}
 
-async function signedUrl(path: string): Promise<string | null> {
-  const supabase = createAdminClient();
-  const { data, error } = await supabase.storage.from('ads').createSignedUrl(path, 60 * 10);
-  if (error) return null;
-  return data.signedUrl;
+// 全 house フォルダをフラットに「親 / 子 / 孫」表記で吐く (移動先選択用)
+function flattenHouseFolders(houseNode: FolderTreeNode): MoveTarget[] {
+  const result: MoveTarget[] = [{ id: null, label: '未分類 (フォルダなし)' }];
+  function walk(node: FolderTreeNode, ancestors: string[]) {
+    if (node.isVirtual) return;
+    if (node.segment.kind === 'folder') {
+      const path = [...ancestors, node.label];
+      result.push({ id: node.segment.folderId, label: path.join(' / ') });
+      for (const c of node.children) walk(c, path);
+    }
+  }
+  for (const c of houseNode.children) walk(c, []);
+  return result;
 }
 
 export default async function AssetsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ source?: string }>;
+  searchParams: Promise<{ path?: string; view?: string }>;
 }) {
   const sp = await searchParams;
-  const source: Source = sp.source === 'house' || sp.source === 'advertiser' ? sp.source : 'all';
+  const view = parseView(sp.view);
+  const pathParam = sp.path ?? '';
 
-  const opsOrg = await prisma.organization.findFirst({ where: { type: 'ADMIN' } });
-  const opsOrgId = opsOrg?.id ?? null;
+  const data = await loadAssetsData(pathParam);
+  const playlists = await prisma.playlist.findMany({
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, name: true },
+  });
 
-  const where = (() => {
-    if (source === 'house' && opsOrgId) return { orgId: opsOrgId };
-    if (source === 'advertiser' && opsOrgId) return { orgId: { not: opsOrgId } };
-    return {};
-  })();
+  const currentNode = data.pathNodes[data.pathNodes.length - 1] ?? null;
+  const houseRoot = data.tree.find((n) => n.segment.kind === 'house')!;
+  const moveTargets = flattenHouseFolders(houseRoot);
 
-  const [ads, playlists] = await Promise.all([
-    prisma.ad.findMany({
-      where,
-      include: { org: true, playlistItems: { select: { playlistId: true } } },
-      orderBy: { createdAt: 'desc' },
-    }),
-    prisma.playlist.findMany({ orderBy: { createdAt: 'desc' } }),
-  ]);
+  // ── breadcrumb 用ノード列 ──────────────────────────────────────
+  const crumbs = [
+    { pathKey: '', label: 'アセット' },
+    ...data.pathNodes.map((n) => ({ pathKey: n.pathKey, label: n.label })),
+  ];
 
-  const adsWithUrls = await Promise.all(
-    ads.map(async (ad) => ({
-      ...ad,
-      signedUrl: await signedUrl(ad.mediaUrl),
-      isHouse: opsOrgId !== null && ad.orgId === opsOrgId,
-      playlistCount: new Set(ad.playlistItems.map((i) => i.playlistId)).size,
-    })),
-  );
+  // ── サイドバー用 currentPathKey ────────────────────────────────
+  const currentPathKey = currentNode?.pathKey ?? '';
 
-  const counts = {
-    all: ads.length,
-    house: opsOrgId ? ads.filter((a) => a.orgId === opsOrgId).length : 0,
-    advertiser: opsOrgId ? ads.filter((a) => a.orgId !== opsOrgId).length : ads.length,
-  };
+  // ── 中央表示用: サブフォルダ + ads ─────────────────────────────
+  const subFolders = currentNode ? currentNode.children : data.tree;
+  const assets = currentNode ? adsForNode(currentNode, data.adsByNodeKey) : [];
+
+  // ── カラムビュー用データ ──────────────────────────────────────
+  const columns: ColumnData[] = buildColumns(data.tree, data.pathNodes, data.adsByNodeKey);
+
+  // アップロード可能か (アップロード先フォルダの判定)
+  // ルート/広告主系 ノードでは folderId なし、house 系では実フォルダに保存
+  const isHouseRealFolder =
+    currentNode?.segment.kind === 'folder' && !currentNode.isVirtual;
+  const uploadFolderId =
+    currentNode?.segment.kind === 'folder' ? currentNode.segment.folderId : null;
+  const uploadFolderLabel = isHouseRealFolder
+    ? currentNode!.label
+    : '未分類';
+  const isAdvertiserContext =
+    currentNode?.segment.kind === 'advertiser' || currentNode?.segment.kind === 'org';
+
+  // 新規フォルダ作成の parentId 決定
+  // - house ルート → null (top-level)
+  // - house 実フォルダ → そのフォルダIDを親に
+  // - その他 (広告主側など) → 作成ボタン非表示
+  const canCreateFolder =
+    currentNode === null ||
+    currentNode.segment.kind === 'house' ||
+    (currentNode.segment.kind === 'folder' && !currentNode.isVirtual);
+  const newFolderParentId =
+    currentNode?.segment.kind === 'folder' ? currentNode.segment.folderId : null;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">アセット</h1>
-          <p className="mt-1 text-sm text-neutral-600">
-            広告主入稿の素材と、管理者がアップロードした素材を一覧できます
-          </p>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Breadcrumb crumbs={crumbs} view={view} />
+        <div className="flex items-center gap-2">
+          {canCreateFolder && <NewFolderButton parentId={newFolderParentId} />}
+          <ViewSwitcher current={view} pathParam={pathParam} />
         </div>
       </div>
 
-      <AssetUploadForm playlists={playlists.map((p) => ({ id: p.id, name: p.name }))} />
-
-      <div className="flex gap-2 text-sm">
-        <FilterTab href="/admin/assets" current={source} value="all" label={`すべて (${counts.all})`} />
-        <FilterTab
-          href="/admin/assets?source=house"
-          current={source}
-          value="house"
-          label={`管理者アップロード (${counts.house})`}
-        />
-        <FilterTab
-          href="/admin/assets?source=advertiser"
-          current={source}
-          value="advertiser"
-          label={`広告主入稿 (${counts.advertiser})`}
-        />
-      </div>
-
-      {adsWithUrls.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-neutral-300 bg-white p-10 text-center text-sm text-neutral-500">
-          該当するアセットはありません。
-        </p>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {adsWithUrls.map((ad) => (
-            <article
-              key={ad.id}
-              className="overflow-hidden rounded-lg border border-neutral-200 bg-white"
-            >
-              <div className="relative aspect-video bg-neutral-100">
-                {ad.signedUrl ? (
-                  ad.mediaType === 'VIDEO' ? (
-                    <video
-                      src={ad.signedUrl}
-                      controls
-                      muted
-                      className="h-full w-full bg-black object-contain"
-                    />
-                  ) : (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={ad.signedUrl}
-                      alt={ad.title}
-                      className="h-full w-full object-contain"
-                    />
-                  )
-                ) : (
-                  <div className="flex h-full items-center justify-center text-xs text-neutral-500">
-                    プレビュー取得失敗
-                  </div>
-                )}
-                <span
-                  className={`absolute left-2 top-2 rounded px-2 py-0.5 text-[10px] font-medium ${
-                    ad.isHouse
-                      ? 'bg-brand-600 text-white'
-                      : 'bg-neutral-700/80 text-white'
-                  }`}
-                >
-                  {ad.isHouse ? '管理者' : '広告主'}
-                </span>
-              </div>
-              <div className="space-y-2 p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-sm font-semibold leading-tight">{ad.title}</h3>
-                  <span className={`shrink-0 rounded px-2 py-0.5 text-[10px] ${STATUS_COLOR[ad.status]}`}>
-                    {STATUS_LABEL[ad.status]}
-                  </span>
-                </div>
-                <dl className="space-y-0.5 text-xs text-neutral-600">
-                  <div>
-                    {ad.mediaType} · {ad.durationSec}秒
-                  </div>
-                  <div>{ad.org.name}</div>
-                  <div>
-                    使用中 {ad.playlistCount} プレイリスト · {ad.createdAt.toLocaleDateString('ja-JP')}
-                  </div>
-                </dl>
-
-                {ad.status === 'APPROVED' && playlists.length > 0 && (
-                  <form action={addAssetToPlaylist} className="flex gap-1 pt-1">
-                    <input type="hidden" name="adId" value={ad.id} />
-                    <select
-                      name="playlistId"
-                      required
-                      defaultValue=""
-                      className="flex-1 rounded border border-neutral-300 px-2 py-1 text-xs"
-                    >
-                      <option value="" disabled>
-                        プレイリスト選択...
-                      </option>
-                      {playlists.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="submit"
-                      className="rounded bg-brand-600 px-2 py-1 text-xs font-medium text-white hover:bg-brand-700"
-                    >
-                      追加
-                    </button>
-                  </form>
-                )}
-
-                {ad.isHouse && (
-                  <form action={deleteAsset.bind(null, ad.id)} className="pt-1">
-                    <button
-                      type="submit"
-                      className="text-xs text-neutral-500 hover:text-brand-700"
-                    >
-                      削除
-                    </button>
-                  </form>
-                )}
-              </div>
-            </article>
-          ))}
-        </div>
+      {!isAdvertiserContext && (
+        <details className="rounded-lg border border-neutral-200 bg-white">
+          <summary className="cursor-pointer px-4 py-2 text-sm font-medium hover:bg-neutral-50">
+            + 新規アセットをアップロード
+          </summary>
+          <div className="border-t border-neutral-200 p-4">
+            <AssetUploadForm
+              playlists={playlists}
+              defaultFolderId={uploadFolderId}
+              folderLabel={uploadFolderLabel}
+            />
+          </div>
+        </details>
       )}
+
+      <div className="flex gap-4">
+        <Sidebar tree={data.tree} currentPathKey={currentPathKey} view={view} />
+        <main className="flex-1 min-w-0">
+          {view === 'icon' && (
+            <IconView
+              subFolders={subFolders}
+              assets={assets}
+              moveTargets={moveTargets}
+              playlists={playlists}
+            />
+          )}
+          {view === 'list' && (
+            <ListView
+              subFolders={subFolders}
+              assets={assets}
+              moveTargets={moveTargets}
+              playlists={playlists}
+            />
+          )}
+          {view === 'column' && (
+            <ColumnView
+              columns={columns}
+              moveTargets={moveTargets}
+              playlists={playlists}
+              pathPrefix={pathParam}
+            />
+          )}
+        </main>
+      </div>
     </div>
   );
 }
 
-function FilterTab({
-  href,
-  current,
-  value,
-  label,
+function Breadcrumb({
+  crumbs,
+  view,
 }: {
-  href: string;
-  current: Source;
-  value: Source;
-  label: string;
+  crumbs: { pathKey: string; label: string }[];
+  view: ViewMode;
 }) {
-  const active = current === value;
   return (
-    <Link
-      href={href}
-      className={
-        active
-          ? 'rounded-full bg-brand-600 px-3 py-1 text-xs font-medium text-white'
-          : 'rounded-full border border-neutral-300 bg-white px-3 py-1 text-xs text-neutral-700 hover:border-neutral-400'
-      }
-    >
-      {label}
-    </Link>
+    <nav className="flex items-center gap-1 text-sm">
+      {crumbs.map((c, i) => {
+        const params = new URLSearchParams();
+        if (c.pathKey) params.set('path', c.pathKey);
+        if (view !== 'icon') params.set('view', view);
+        const q = params.toString();
+        const href = q ? `/admin/assets?${q}` : '/admin/assets';
+        const isLast = i === crumbs.length - 1;
+        return (
+          <span key={c.pathKey || 'root'} className="flex items-center gap-1">
+            {i > 0 && <span className="text-neutral-400">›</span>}
+            {isLast ? (
+              <span className="font-semibold">{c.label}</span>
+            ) : (
+              <Link href={href} className="text-neutral-600 hover:text-brand-700">
+                {c.label}
+              </Link>
+            )}
+          </span>
+        );
+      })}
+    </nav>
   );
+}
+
+// path 上の各ノードについて、その「子の一覧」を1列として並べる。
+// e.g. path=[house, folderA] → columns = [{parent: root, children: [house, advertiser]},
+//                                          {parent: house, children: house.children},
+//                                          {parent: folderA, children + assets of folderA}]
+function buildColumns(
+  rootChildren: FolderTreeNode[],
+  pathNodes: FolderTreeNode[],
+  adsByNodeKey: Map<string, AssetCard[]>,
+): ColumnData[] {
+  const columns: ColumnData[] = [];
+  // 第1列 (ルート)
+  columns.push({
+    parentPathKey: '',
+    parentLabel: 'アセット',
+    subFolders: rootChildren,
+    assets: [],
+    activeChildPathKey: pathNodes[0]?.pathKey ?? null,
+  });
+  // path 上の各ノードについて、そのノードの「子」を1列として追加
+  pathNodes.forEach((node, i) => {
+    columns.push({
+      parentPathKey: node.pathKey,
+      parentLabel: node.label,
+      subFolders: node.children,
+      assets: adsForNode(node, adsByNodeKey),
+      activeChildPathKey: pathNodes[i + 1]?.pathKey ?? null,
+    });
+  });
+  return columns;
 }

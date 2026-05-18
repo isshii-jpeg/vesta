@@ -190,6 +190,9 @@ model Ad {
   orgId              String
   // 所属 Campaign。null なら独立 (常時配信扱い)
   campaignId         String?
+  // 管理者素材のみが使う AssetFolder。広告主入稿 Ad は null のまま
+  // (UI 側で orgId をもとに「広告主入稿」仮想フォルダに集約する)
+  folderId           String?
   title              String
   mediaUrl           String
   mediaType          MediaType
@@ -206,6 +209,7 @@ model Ad {
 
   org           Organization   @relation(fields: [orgId], references: [id])
   campaign      Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  folder        AssetFolder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
   reviewedBy    User?          @relation("AdReviewedBy", fields: [reviewedById], references: [id])
   playlistItems PlaylistItem[]
   rulesetAds    RulesetAd[]
@@ -213,7 +217,24 @@ model Ad {
 
   @@index([orgId])
   @@index([campaignId])
+  @@index([folderId])
   @@index([status])
+}
+
+// 管理者素材を整理するフォルダ。自己参照で階層化。
+// 広告主入稿アセットは folderId を持たず、UI 側で orgId をもとに仮想フォルダに振り分ける。
+model AssetFolder {
+  id        String   @id @default(cuid())
+  name      String
+  parentId  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  parent   AssetFolder?  @relation("AssetFolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children AssetFolder[] @relation("AssetFolderTree")
+  ads      Ad[]
+
+  @@index([parentId])
 }
 
 model Campaign {

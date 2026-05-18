@@ -19,11 +19,15 @@ type Status =
 export function AssetUploadForm({
   playlists,
   defaultPlaylistId,
+  defaultFolderId,
+  folderLabel,
   compact = false,
   onUploaded,
 }: {
   playlists: PlaylistOption[];
   defaultPlaylistId?: string | null;
+  defaultFolderId?: string | null;
+  folderLabel?: string | null;
   compact?: boolean;
   onUploaded?: (adId: string) => void;
 }) {
@@ -77,6 +81,7 @@ export function AssetUploadForm({
         durationSec,
         mimeType: file.type,
         addToPlaylistId: defaultPlaylistId ?? addToPlaylistId,
+        folderId: defaultFolderId ?? null,
       });
       setStatus({ kind: 'done' });
       onUploaded?.(adId);
@@ -107,7 +112,16 @@ export function AssetUploadForm({
           : 'space-y-4 rounded-lg border border-neutral-200 bg-white p-6'
       }
     >
-      {!compact && <h2 className="text-lg font-semibold">新規アセットをアップロード</h2>}
+      {!compact && (
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-lg font-semibold">新規アセットをアップロード</h2>
+          {folderLabel && (
+            <span className="text-xs text-neutral-500">
+              保存先: <span className="font-medium text-neutral-700">{folderLabel}</span>
+            </span>
+          )}
+        </div>
+      )}
       <label className="block">
         <span className="text-sm font-medium">タイトル</span>
         <input
