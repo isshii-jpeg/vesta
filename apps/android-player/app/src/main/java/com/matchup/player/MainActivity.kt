@@ -1,80 +1,82 @@
 package com.matchup.player
 
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.graphics.Color
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.View
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import com.matchup.player.data.Settings
-import com.matchup.player.ui.PlayerScreen
-import com.matchup.player.ui.SetupScreen
-import kotlinx.coroutines.launch
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 
-class MainActivity : ComponentActivity() {
+private const val PLAYER_URL = "https://matchup-yuki-ishibashis-projects.vercel.app/player"
+private const val ERROR_RELOAD_DELAY_MS = 5_000L
+
+class MainActivity : Activity() {
+    private lateinit var webView: WebView
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applyImmersiveMode()
 
-        setContent {
-            MatchUpTheme {
-                AppRoot()
+        webView = WebView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                loadWithOverviewMode = true
+                useWideViewPort = true
+                cacheMode = WebSettings.LOAD_DEFAULT
+                userAgentString = "$userAgentString MatchUpAndroidShell/0.1"
             }
-        }
-    }
-}
-
-@Composable
-fun MatchUpTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Color(0xFFDC2626), // brand red-600
-            background = Color.Black,
-            surface = Color(0xFF111111),
-        ),
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxSize().background(Color.Black),
-            color = Color.Black,
-            content = content,
-        )
-    }
-}
-
-@Composable
-fun AppRoot() {
-    val ctx = LocalContext.current
-    val settings = remember { Settings(ctx) }
-    val scope = rememberCoroutineScope()
-    val state by settings.data.collectAsState(initial = null)
-    val snap = state ?: return
-
-    if (snap.apiKey.isNullOrBlank()) {
-        SetupScreen(
-            currentServerUrl = snap.serverUrl,
-            onSubmit = { url, key ->
-                scope.launch {
-                    if (url != snap.serverUrl) settings.setServerUrl(url)
-                    settings.setApiKey(key)
+            webViewClient = object : WebViewClient() {
+                override fun onReceivedError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    error: WebResourceError,
+                ) {
+                    if (request.isForMainFrame) {
+                        view.postDelayed({ view.loadUrl(PLAYER_URL) }, ERROR_RELOAD_DELAY_MS)
+                    }
                 }
-            },
-        )
-    } else {
-        PlayerScreen(
-            serverUrl = snap.serverUrl,
-            apiKey = snap.apiKey,
-            onResetKey = { scope.launch { settings.clearApiKey() } },
-        )
+            }
+            loadUrl(PLAYER_URL)
+        }
+        setContentView(webView)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveMode()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // 誤操作でサイネージが終了しないよう、戻るキーを握り潰す
+        if (keyCode == KeyEvent.KEYCODE_BACK) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyImmersiveMode() {
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            )
+    }
+
+    override fun onDestroy() {
+        webView.destroy()
+        super.onDestroy()
     }
 }

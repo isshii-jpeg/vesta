@@ -30,27 +30,63 @@ export function PlayerRuntime() {
     setBooted(true);
   }, []);
 
-  if (!booted) return <FullscreenMessage>初期化中...</FullscreenMessage>;
+  return (
+    <SignageRotationWrap>
+      {!booted ? (
+        <FullscreenMessage>初期化中...</FullscreenMessage>
+      ) : !apiKey ? (
+        <KeyPrompt
+          onSubmit={(k) => {
+            localStorage.setItem(KEY_STORAGE, k);
+            setApiKey(k);
+          }}
+        />
+      ) : (
+        <PlaybackLoop
+          apiKey={apiKey}
+          onReset={() => {
+            localStorage.removeItem(KEY_STORAGE);
+            setApiKey(null);
+          }}
+        />
+      )}
+    </SignageRotationWrap>
+  );
+}
 
-  if (!apiKey) {
-    return (
-      <KeyPrompt
-        onSubmit={(k) => {
-          localStorage.setItem(KEY_STORAGE, k);
-          setApiKey(k);
-        }}
-      />
-    );
-  }
+// Android シェル APK は screenOrientation=landscape ロックなのに
+// サイネージは縦設置されているため、横長ビューポートを 90 度回転して
+// 縦表示に補正する。シェルの UA を検知することで PC ブラウザでの
+// /player 表示には影響させない。逆向きなら rotate(-90deg) に変える。
+function SignageRotationWrap({ children }: { children: React.ReactNode }) {
+  const [rotate, setRotate] = useState(false);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined') return;
+    const isShell = navigator.userAgent.includes('MatchUpAndroidShell');
+    if (!isShell) return;
+    const check = () => setRotate(window.innerWidth > window.innerHeight);
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
+
+  if (!rotate) return <>{children}</>;
 
   return (
-    <PlaybackLoop
-      apiKey={apiKey}
-      onReset={() => {
-        localStorage.removeItem(KEY_STORAGE);
-        setApiKey(null);
+    <div
+      style={{
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        width: '100vh',
+        height: '100vw',
+        transform: 'translate(-50%, -50%) rotate(90deg)',
+        transformOrigin: 'center center',
       }}
-    />
+    >
+      {children}
+    </div>
   );
 }
 
