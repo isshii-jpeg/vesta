@@ -121,6 +121,11 @@ enum PlayerTier {
   TIER_C // その他
 }
 
+enum Transition {
+  NONE
+  FADE
+}
+
 // ─────────────────────────────────────────────────────────────
 // Org / User
 // ─────────────────────────────────────────────────────────────
@@ -283,11 +288,12 @@ model Playlist {
 }
 
 model PlaylistItem {
-  id               String @id @default(cuid())
+  id               String     @id @default(cuid())
   playlistId       String
   adId             String
   orderIndex       Int
   durationOverride Int?
+  transition       Transition @default(NONE)
 
   playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
   ad       Ad       @relation(fields: [adId], references: [id])

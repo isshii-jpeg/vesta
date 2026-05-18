@@ -237,11 +237,23 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
   // 画像はタイマーで次へ、動画は ended イベントで次へ
   useEffect(() => {
     if (!current || !started) return;
-    const isVideo = /\.(mp4|webm)(\?|$)/i.test(current.mediaUrl);
-    if (isVideo) return; // <video> の onEnded に任せる
+    if (current.mediaType === 'VIDEO') return; // <video> の onEnded に任せる
     const t = setTimeout(() => onItemComplete(true), current.durationSec * 1000);
     return () => clearTimeout(t);
   }, [current, started, step, onItemComplete]);
+
+  // FADE 遷移用: 各アイテム冒頭で opacity を 0→1 にアニメーション
+  const [fadeIn, setFadeIn] = useState(false);
+  useEffect(() => {
+    if (!current || !started) return;
+    if (current.transition !== 'FADE') {
+      setFadeIn(true);
+      return;
+    }
+    setFadeIn(false);
+    const t = requestAnimationFrame(() => setFadeIn(true));
+    return () => cancelAnimationFrame(t);
+  }, [current, started, step]);
 
   // ページを閉じるときに pending log を送る
   useEffect(() => {
@@ -315,27 +327,36 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
             </p>
           </div>
         </div>
-      ) : /\.(mp4|webm)(\?|$)/i.test(current.mediaUrl) ? (
-        <video
-          // step を含めることで items.length=1 でも毎回 remount し autoplay が再発火
-          key={`${current.adId}-${step}`}
-          src={current.mediaUrl}
-          autoPlay
-          playsInline
-          // 開始ボタンを踏んだので unmuted で OK
-          onEnded={() => onItemComplete(true)}
-          onError={() => onItemComplete(false)}
-          className="h-full w-full object-contain"
-        />
       ) : (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          key={`${current.adId}-${step}`}
-          src={current.mediaUrl}
-          alt=""
-          className="h-full w-full object-contain"
-          onError={() => onItemComplete(false)}
-        />
+        (() => {
+          const opacity = current.transition === 'FADE' ? (fadeIn ? 1 : 0) : 1;
+          const transitionStyle =
+            current.transition === 'FADE' ? 'opacity 400ms ease-in-out' : 'none';
+          const style = { opacity, transition: transitionStyle };
+          return current.mediaType === 'VIDEO' ? (
+            <video
+              // step を含めることで items.length=1 でも毎回 remount し autoplay が再発火
+              key={`${current.adId}-${step}`}
+              src={current.mediaUrl}
+              autoPlay
+              playsInline
+              onEnded={() => onItemComplete(true)}
+              onError={() => onItemComplete(false)}
+              style={style}
+              className="h-full w-full object-contain"
+            />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={`${current.adId}-${step}`}
+              src={current.mediaUrl}
+              alt=""
+              style={style}
+              className="h-full w-full object-contain"
+              onError={() => onItemComplete(false)}
+            />
+          );
+        })()
       )}
 
       {showOverlay && (

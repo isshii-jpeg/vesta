@@ -52,6 +52,12 @@ export type AggregatedContext = z.infer<typeof AggregatedContextSchema>;
 // Player ↔ Server API
 // ─────────────────────────────────────────────────────────────
 
+export const MediaTypeSchema = z.enum(['VIDEO', 'IMAGE', 'HTML']);
+export type MediaType = z.infer<typeof MediaTypeSchema>;
+
+export const TransitionSchema = z.enum(['NONE', 'FADE']);
+export type Transition = z.infer<typeof TransitionSchema>;
+
 // Player が起動時に取得する設定
 export const PlayerConfigSchema = z.object({
   playerId: z.string(),
@@ -63,8 +69,10 @@ export const PlayerConfigSchema = z.object({
         z.object({
           adId: z.string(),
           mediaUrl: z.string().url(),
+          mediaType: MediaTypeSchema,
           durationSec: z.number().int().positive(),
           orderIndex: z.number().int().nonnegative(),
+          transition: TransitionSchema,
         }),
       ),
     })

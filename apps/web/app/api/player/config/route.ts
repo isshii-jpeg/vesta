@@ -77,8 +77,10 @@ export async function GET(request: Request) {
               ? {
                   adId: it.ad.id,
                   mediaUrl: url,
+                  mediaType: it.ad.mediaType,
                   durationSec: it.durationOverride ?? it.ad.durationSec,
                   orderIndex: it.orderIndex,
+                  transition: it.transition,
                 }
               : null;
           }),
