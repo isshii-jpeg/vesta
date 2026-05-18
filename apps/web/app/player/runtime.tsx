@@ -54,34 +54,29 @@ export function PlayerRuntime() {
   );
 }
 
-// Android シェル APK は screenOrientation=landscape ロックなのに
-// サイネージは縦設置されているため、横長ビューポートを 90 度回転して
-// 縦表示に補正する。シェルの UA を検知することで PC ブラウザでの
-// /player 表示には影響させない。逆向きなら rotate(-90deg) に変える。
+// Android シェル APK が動くサイネージで、物理的な取付向きにより
+// コンテンツが反転表示される問題を CSS 回転で補正する。
+// シェルの UA を検知することで PC ブラウザの /player には影響させない。
 function SignageRotationWrap({ children }: { children: React.ReactNode }) {
-  const [rotate, setRotate] = useState(false);
+  const [active, setActive] = useState(false);
 
   useEffect(() => {
     if (typeof navigator === 'undefined') return;
     const isShell = navigator.userAgent.includes('MatchUpAndroidShell');
-    if (!isShell) return;
-    const check = () => setRotate(window.innerWidth > window.innerHeight);
-    check();
-    window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
+    setActive(isShell);
   }, []);
 
-  if (!rotate) return <>{children}</>;
+  if (!active) return <>{children}</>;
 
   return (
     <div
       style={{
         position: 'fixed',
-        top: '50%',
-        left: '50%',
-        width: '100vh',
-        height: '100vw',
-        transform: 'translate(-50%, -50%) rotate(-90deg)',
+        top: 0,
+        left: 0,
+        width: '100vw',
+        height: '100vh',
+        transform: 'rotate(180deg)',
         transformOrigin: 'center center',
       }}
     >
