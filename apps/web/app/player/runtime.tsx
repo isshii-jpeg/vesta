@@ -81,7 +81,7 @@ function SignageRotationWrap({ children }: { children: React.ReactNode }) {
         left: '50%',
         width: '100vh',
         height: '100vw',
-        transform: 'translate(-50%, -50%) rotate(90deg)',
+        transform: 'translate(-50%, -50%) rotate(-90deg)',
         transformOrigin: 'center center',
       }}
     >
