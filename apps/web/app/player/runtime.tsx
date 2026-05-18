@@ -4,12 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlayerConfig, PlayLogEntry } from '@matchup/shared-types';
 
 const KEY_STORAGE = 'vesta.player.apiKey';
-const ROTATION_STORAGE = 'matchup.player.rotation';
 const CONFIG_REFRESH_MS = 5 * 60 * 1000; // 5 min
 const LOG_FLUSH_MS = 30 * 1000; // 30s
 const LOG_FLUSH_THRESHOLD = 10;
-const ROTATION_VALUES = [0, 90, 180, 270] as const;
-type Rotation = (typeof ROTATION_VALUES)[number];
 
 type PlaylistItem = NonNullable<PlayerConfig['playlist']>['items'][number];
 
@@ -26,37 +23,27 @@ type RuntimeStatus = {
 export function PlayerRuntime() {
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [booted, setBooted] = useState(false);
-  const [isShell, setIsShell] = useState(false);
-  const [rotation, setRotation] = useState<Rotation>(0);
 
   useEffect(() => {
     const stored = localStorage.getItem(KEY_STORAGE);
     if (stored) setApiKey(stored);
     setBooted(true);
-    if (typeof navigator !== 'undefined') {
-      setIsShell(navigator.userAgent.includes('MatchUpAndroidShell'));
-    }
-    const r = parseInt(localStorage.getItem(ROTATION_STORAGE) ?? '0', 10);
-    if (ROTATION_VALUES.includes(r as Rotation)) setRotation(r as Rotation);
   }, []);
 
-  const cycleRotation = () => {
-    const idx = ROTATION_VALUES.indexOf(rotation);
-    const next = ROTATION_VALUES[(idx + 1) % ROTATION_VALUES.length]!;
-    setRotation(next);
-    localStorage.setItem(ROTATION_STORAGE, String(next));
-  };
+  if (!booted) return <FullscreenMessage>初期化中...</FullscreenMessage>;
 
-  const content = !booted ? (
-    <FullscreenMessage>初期化中...</FullscreenMessage>
-  ) : !apiKey ? (
-    <KeyPrompt
-      onSubmit={(k) => {
-        localStorage.setItem(KEY_STORAGE, k);
-        setApiKey(k);
-      }}
-    />
-  ) : (
+  if (!apiKey) {
+    return (
+      <KeyPrompt
+        onSubmit={(k) => {
+          localStorage.setItem(KEY_STORAGE, k);
+          setApiKey(k);
+        }}
+      />
+    );
+  }
+
+  return (
     <PlaybackLoop
       apiKey={apiKey}
       onReset={() => {
@@ -64,76 +51,6 @@ export function PlayerRuntime() {
         setApiKey(null);
       }}
     />
-  );
-
-  return (
-    <>
-      <SignageRotationWrap rotation={isShell ? rotation : 0}>
-        {content}
-      </SignageRotationWrap>
-      {isShell && <RotationCycler rotation={rotation} onCycle={cycleRotation} />}
-    </>
-  );
-}
-
-// Android シェル APK が動くサイネージで、物理的な取付向きにより
-// コンテンツが回転表示される問題を CSS 回転で補正する。
-// rotation 値は LocalStorage で永続化され、画面右下のボタンで現場調整できる。
-function SignageRotationWrap({
-  children,
-  rotation,
-}: {
-  children: React.ReactNode;
-  rotation: Rotation;
-}) {
-  if (rotation === 0) return <>{children}</>;
-  const portraitOrientation = rotation === 90 || rotation === 270;
-  return (
-    <div
-      style={{
-        position: 'fixed',
-        top: '50%',
-        left: '50%',
-        width: portraitOrientation ? '100vh' : '100vw',
-        height: portraitOrientation ? '100vw' : '100vh',
-        transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-        transformOrigin: 'center center',
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-// 回転ボタン: シェル APK のときだけ表示。SignageRotationWrap の外側にあるので
-// 自身は回転の影響を受けず、フレームバッファ視点で常に右下に出る
-function RotationCycler({
-  rotation,
-  onCycle,
-}: {
-  rotation: Rotation;
-  onCycle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onCycle}
-      style={{
-        position: 'fixed',
-        bottom: 8,
-        right: 8,
-        zIndex: 99999,
-        padding: '6px 10px',
-        background: 'rgba(0,0,0,0.6)',
-        color: 'white',
-        border: '1px solid rgba(255,255,255,0.3)',
-        borderRadius: 6,
-        fontSize: 12,
-        fontFamily: 'monospace',
-      }}
-    >
-      🔄 {rotation}°
-    </button>
   );
 }
 
