@@ -211,9 +211,10 @@ model Ad {
   campaign      Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   folder        AssetFolder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
   reviewedBy    User?          @relation("AdReviewedBy", fields: [reviewedById], references: [id])
-  playlistItems PlaylistItem[]
-  rulesetAds    RulesetAd[]
-  playLogs      PlayLog[]
+  playlistItems     PlaylistItem[]
+  rulesetAds        RulesetAd[]
+  playLogs          PlayLog[]
+  currentOnPlayers  Player[]       @relation("PlayerCurrentAd")
 
   @@index([orgId])
   @@index([campaignId])
@@ -282,11 +283,16 @@ model Player {
   apiKeyHash         String       @unique
   lastSeenAt         DateTime?
   status             PlayerStatus @default(OFFLINE)
+  // heartbeat で更新される実行時状態 (Realtime 化時もここを source of truth に)
+  currentAdId        String?
+  currentAdStartedAt DateTime?
+  lastError          String?
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 
   assignedPlaylist Playlist?       @relation(fields: [assignedPlaylistId], references: [id])
   assignedRuleset  Ruleset?        @relation(fields: [assignedRulesetId], references: [id])
+  currentAd        Ad?             @relation("PlayerCurrentAd", fields: [currentAdId], references: [id], onDelete: SetNull)
   playLogs         PlayLog[]
   audienceEvents   AudienceEvent[]
   pricingRules     PricingRule[]

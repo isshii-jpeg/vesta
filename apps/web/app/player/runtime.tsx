@@ -7,6 +7,7 @@ const KEY_STORAGE = 'vesta.player.apiKey';
 const CONFIG_REFRESH_MS = 5 * 60 * 1000; // 5 min
 const LOG_FLUSH_MS = 30 * 1000; // 30s
 const LOG_FLUSH_THRESHOLD = 10;
+const HEARTBEAT_MS = 60 * 1000; // 60s — lib/player-status.ts の 3min しきい値とセット
 
 type PlaylistItem = NonNullable<PlayerConfig['playlist']>['items'][number];
 
@@ -110,6 +111,8 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
 
   const pendingLogsRef = useRef<PlayLogEntry[]>([]);
   const playStartRef = useRef<{ impressionId: string; adId: string; startedAt: Date } | null>(null);
+  // heartbeat 用: status を deps に入れると interval が毎回作り直されるので ref で参照
+  const lastErrorRef = useRef<string | null>(null);
 
   // ── config 取得 ──
   const fetchConfig = useCallback(async () => {
@@ -188,6 +191,36 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     const t = setInterval(flushLogs, LOG_FLUSH_MS);
     return () => clearInterval(t);
   }, [flushLogs]);
+
+  // ── heartbeat (60s ごとに lastSeenAt + 再生中の adId を送る) ──
+  useEffect(() => {
+    lastErrorRef.current = status.lastError;
+  }, [status.lastError]);
+
+  const sendHeartbeat = useCallback(async () => {
+    const playing = playStartRef.current;
+    try {
+      await fetch('/api/player/heartbeat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          currentAdId: playing?.adId ?? null,
+          lastError: lastErrorRef.current,
+        }),
+      });
+    } catch {
+      // 失敗は次の heartbeat に任せる (再試行不要)
+    }
+  }, [apiKey]);
+
+  useEffect(() => {
+    void sendHeartbeat();
+    const t = setInterval(sendHeartbeat, HEARTBEAT_MS);
+    return () => clearInterval(t);
+  }, [sendHeartbeat]);
 
   // 再生が終わったときに呼ぶ → ログ記録 + 次へ
   const onItemComplete = useCallback(

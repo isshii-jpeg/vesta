@@ -14,6 +14,7 @@ const STATUS_COLOR: Record<string, string> = {
 export default async function PlayersListPage() {
   const players = await prisma.player.findMany({
     orderBy: { createdAt: 'desc' },
+    include: { currentAd: { select: { id: true, title: true } } },
   });
 
   return (
@@ -48,6 +49,7 @@ export default async function PlayersListPage() {
                 <th className="px-4 py-3 font-medium">ティア</th>
                 <th className="px-4 py-3 font-medium">モード</th>
                 <th className="px-4 py-3 font-medium">状態</th>
+                <th className="px-4 py-3 font-medium">再生中</th>
                 <th className="px-4 py-3 font-medium">最終接続</th>
                 <th className="px-4 py-3"></th>
               </tr>
@@ -68,6 +70,15 @@ export default async function PlayersListPage() {
                       <span className={`rounded px-2 py-0.5 text-xs ${STATUS_COLOR[status]}`}>
                         {status}
                       </span>
+                    </td>
+                    <td className="px-4 py-3 text-neutral-600">
+                      {status === 'ONLINE' && p.currentAd ? (
+                        <span className="line-clamp-1" title={p.currentAd.title}>
+                          {p.currentAd.title}
+                        </span>
+                      ) : (
+                        <span className="text-neutral-400">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-neutral-500">
                       {formatLastSeen(p.lastSeenAt)}
