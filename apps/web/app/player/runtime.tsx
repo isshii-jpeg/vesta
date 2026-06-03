@@ -310,8 +310,20 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
         }),
       });
       if (res.ok) {
-        const data = (await res.json()) as { sleep?: boolean };
+        const data = (await res.json()) as { sleep?: boolean; schedule?: unknown };
         setSleeping(!!data.sleep);
+        // MatchUp Android shell が居れば JS bridge で schedule を渡し、
+        // 端末側で AlarmManager + 画面輝度制御を作動させる
+        const bridge = (window as unknown as {
+          MatchUpBridge?: { applySchedule?: (json: string) => void };
+        }).MatchUpBridge;
+        if (bridge?.applySchedule && data.schedule !== undefined) {
+          try {
+            bridge.applySchedule(JSON.stringify(data.schedule));
+          } catch {
+            // bridge 呼出失敗時もアプリ側 sleep フラグは別経路で効く
+          }
+        }
       }
     } catch {
       // 失敗は次の heartbeat に任せる (再試行不要)

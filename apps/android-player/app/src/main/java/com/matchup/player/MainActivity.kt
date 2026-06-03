@@ -2,15 +2,24 @@ package com.matchup.player
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -18,11 +27,15 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
+import java.time.ZonedDateTime
 
 private const val PLAYER_URL = "https://matchup-yuki-ishibashis-projects.vercel.app/player"
 private const val ERROR_RELOAD_DELAY_MS = 5_000L
 private const val PREFS_NAME = "matchup_player"
 private const val PREFS_ORIENTATION = "orientation"
+private const val ACTION_SCHEDULE_FIRE = "com.matchup.player.ACTION_SCHEDULE_FIRE"
+private const val ALARM_REQUEST_CODE = 1001
+private const val TAG = "MatchUpPlayer"
 
 private val ORIENTATIONS = listOf(
     ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
@@ -42,6 +55,18 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var prefs: SharedPreferences
     private lateinit var rotateBtn: Button
+    private var currentSchedule: Schedule = Schedule(null, null)
+
+    // 既存スケジュールに従って次の境界を AlarmManager に予約し、
+    // 現在時刻の状態 (awake / sleep) を即時に画面輝度に反映する。
+    private val scheduleReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != ACTION_SCHEDULE_FIRE) return
+            Log.i(TAG, "AlarmManager fired schedule transition")
+            applyCurrentScheduleState()
+            scheduleNextAlarm()
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +79,14 @@ class MainActivity : Activity() {
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         applyImmersiveMode()
+
+        val filter = IntentFilter(ACTION_SCHEDULE_FIRE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(scheduleReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(scheduleReceiver, filter)
+        }
 
         if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true)
@@ -81,6 +114,8 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            // JS から MatchUpBridge.applySchedule(jsonString) で schedule を渡せる
+            addJavascriptInterface(MatchUpBridge(), "MatchUpBridge")
             loadUrl(PLAYER_URL)
         }
 
@@ -151,7 +186,84 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        try {
+            unregisterReceiver(scheduleReceiver)
+        } catch (_: IllegalArgumentException) {
+            // 未登録なら無視
+        }
+        cancelExistingAlarm()
         webView.destroy()
         super.onDestroy()
+    }
+
+    // ── JS から呼ばれる ──
+    private inner class MatchUpBridge {
+        @JavascriptInterface
+        fun applySchedule(scheduleJson: String) {
+            Log.i(TAG, "applySchedule from JS: $scheduleJson")
+            val parsed = parseSchedule(scheduleJson)
+            runOnUiThread {
+                currentSchedule = parsed
+                applyCurrentScheduleState()
+                scheduleNextAlarm()
+            }
+        }
+    }
+
+    private fun applyCurrentScheduleState() {
+        val awake = isAwakeAt(currentSchedule, ZonedDateTime.now())
+        setScreenSleeping(!awake)
+    }
+
+    // 画面を真っ黒 + KEEP_SCREEN_ON 解除で system のスリープ機構に任せる。
+    // バックライト完全 off は KEYCODE_POWER を投げないと不確実だが、
+    // 商用 root なし運用での最大値はここ (TV 機種によっては実際に off になる)。
+    private fun setScreenSleeping(sleeping: Boolean) {
+        Log.i(TAG, "setScreenSleeping($sleeping)")
+        val attrs = window.attributes
+        attrs.screenBrightness = if (sleeping) 0f else -1f
+        window.attributes = attrs
+        if (sleeping) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun scheduleNextAlarm() {
+        val next = nextTransitionAt(currentSchedule, ZonedDateTime.now())
+        if (next == null) {
+            cancelExistingAlarm()
+            Log.i(TAG, "no next transition (schedule empty)")
+            return
+        }
+        val triggerAtMillis = next.toInstant().toEpochMilli()
+        Log.i(TAG, "next transition at $next (epoch=$triggerAtMillis)")
+        val alarmMgr = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = buildAlarmIntent()
+        // exact alarm にして Doze 中も発火させる。
+        // Android 11 (this app's minSdk=26 で常時利用可、API 31+ も signage 用途で許可される想定)。
+        try {
+            alarmMgr.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+        } catch (e: SecurityException) {
+            // SCHEDULE_EXACT_ALARM 拒否時は inexact にフォールバック (端末によっては数分の誤差)
+            Log.w(TAG, "setExactAndAllowWhileIdle denied, falling back to setAndAllowWhileIdle", e)
+            alarmMgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+        }
+    }
+
+    private fun cancelExistingAlarm() {
+        val alarmMgr = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarmMgr.cancel(buildAlarmIntent())
+    }
+
+    private fun buildAlarmIntent(): PendingIntent {
+        val intent = Intent(ACTION_SCHEDULE_FIRE).setPackage(packageName)
+        return PendingIntent.getBroadcast(
+            this,
+            ALARM_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 }

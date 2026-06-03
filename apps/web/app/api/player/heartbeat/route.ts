@@ -63,5 +63,7 @@ export async function POST(request: Request) {
     ok: true,
     serverTime: new Date().toISOString(),
     sleep: !awake,
+    // Android shell が AlarmManager で次の境界を予約するために生スケジュールを渡す
+    schedule,
   });
 }
