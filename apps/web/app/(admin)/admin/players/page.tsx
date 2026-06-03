@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
+import { parseSchedule, isWithinSchedule } from '@/lib/schedule';
 import { AutoRefresh } from '@/components/auto-refresh';
 
 export const dynamic = 'force-dynamic';
@@ -57,6 +58,7 @@ export default async function PlayersListPage() {
             <tbody className="divide-y divide-neutral-100">
               {players.map((p) => {
                 const status = deriveStatus(p.lastSeenAt);
+                const awake = isWithinSchedule(parseSchedule(p.activeScheduleJson));
                 return (
                   <tr key={p.id}>
                     <td className="px-4 py-3 font-medium">{p.name}</td>
@@ -67,12 +69,19 @@ export default async function PlayersListPage() {
                       {p.mode === 'PLAYLIST' ? 'プレイリスト' : 'ダイナミック'}
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`rounded px-2 py-0.5 text-xs ${STATUS_COLOR[status]}`}>
-                        {status}
-                      </span>
+                      <div className="flex flex-col gap-1">
+                        <span className={`inline-flex w-fit rounded px-2 py-0.5 text-xs ${STATUS_COLOR[status]}`}>
+                          {status}
+                        </span>
+                        {!awake && (
+                          <span className="inline-flex w-fit rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
+                            休止中
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-neutral-600">
-                      {status === 'ONLINE' && p.currentAd ? (
+                      {status === 'ONLINE' && awake && p.currentAd ? (
                         <span className="line-clamp-1" title={p.currentAd.title}>
                           {p.currentAd.title}
                         </span>

@@ -2,12 +2,14 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
+import { parseSchedule, isWithinSchedule, describeSchedule } from '@/lib/schedule';
 import { AutoRefresh } from '@/components/auto-refresh';
 import {
   updatePlayerMode,
   rotateApiKey,
   deletePlayer,
   updatePlayerAssignment,
+  updatePlayerSchedule,
 } from '../actions';
 import { ApiKeyReveal } from './api-key-reveal';
 
@@ -40,6 +42,17 @@ export default async function PlayerDetailPage({
     player.currentAdStartedAt && liveStatus === 'ONLINE'
       ? Math.max(0, Math.floor((Date.now() - player.currentAdStartedAt.getTime()) / 1000))
       : null;
+
+  const schedule = parseSchedule(player.activeScheduleJson);
+  const awake = isWithinSchedule(schedule);
+  const isAlwaysOn =
+    (!schedule.daysOfWeek || schedule.daysOfWeek.length === 0) &&
+    (!schedule.timeRanges || schedule.timeRanges.length === 0);
+  const currentTimeRange = schedule.timeRanges?.[0];
+  const fromHour = currentTimeRange?.fromHour ?? 9;
+  const toHour = currentTimeRange?.toHour ?? 22;
+  const selectedDows = new Set(schedule.daysOfWeek ?? [0, 1, 2, 3, 4, 5, 6]);
+  const dayLabels = ['日', '月', '火', '水', '木', '金', '土'];
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -76,9 +89,22 @@ export default async function PlayerDetailPage({
               ({formatLastSeen(player.lastSeenAt)})
             </span>
           </dd>
+          <dt className="text-neutral-500">営業</dt>
+          <dd>
+            <span
+              className={`rounded px-2 py-0.5 text-xs ${
+                awake
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : 'bg-amber-100 text-amber-700'
+              }`}
+            >
+              {awake ? '稼働中' : '休止中'}
+            </span>
+            <span className="ml-2 text-xs text-neutral-500">{describeSchedule(schedule)}</span>
+          </dd>
           <dt className="text-neutral-500">再生中</dt>
           <dd>
-            {liveStatus === 'ONLINE' && player.currentAd ? (
+            {liveStatus === 'ONLINE' && awake && player.currentAd ? (
               <>
                 <span className="font-medium">{player.currentAd.title}</span>
                 {playingFor !== null && (
@@ -169,6 +195,78 @@ export default async function PlayerDetailPage({
             className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
           >
             割当を保存
+          </button>
+        </form>
+      </section>
+
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">営業スケジュール</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          稼働させる曜日と時間帯を指定します。範囲外は端末側で黒画面に切替 (= 休止)。
+          時間は JST、終了時刻は exclusive (例: 22 = 21:59:59 まで)。
+        </p>
+        <form action={updatePlayerSchedule.bind(null, player.id)} className="mt-4 space-y-4">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              name="alwaysOn"
+              key={`alwaysOn-${isAlwaysOn}`}
+              defaultChecked={isAlwaysOn}
+              className="h-4 w-4 rounded border-neutral-300"
+            />
+            <span className="text-sm font-medium">常時稼働 (休止しない)</span>
+          </label>
+          <div className="space-y-3 rounded-md border border-neutral-200 bg-neutral-50 p-4">
+            <div>
+              <span className="text-sm font-medium">曜日</span>
+              <div className="mt-2 flex flex-wrap gap-3">
+                {dayLabels.map((label, i) => (
+                  <label key={i} className="flex items-center gap-1 text-sm">
+                    <input
+                      type="checkbox"
+                      name="daysOfWeek"
+                      value={i}
+                      key={`dow-${i}-${selectedDows.has(i)}`}
+                      defaultChecked={selectedDows.has(i)}
+                      className="h-4 w-4 rounded border-neutral-300"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-sm">
+              <span className="font-medium">時間帯</span>
+              <input
+                type="number"
+                name="fromHour"
+                min={0}
+                max={24}
+                key={`from-${fromHour}`}
+                defaultValue={fromHour}
+                className="w-16 rounded border border-neutral-300 px-2 py-1 text-right"
+              />
+              <span>:00 〜</span>
+              <input
+                type="number"
+                name="toHour"
+                min={0}
+                max={24}
+                key={`to-${toHour}`}
+                defaultValue={toHour}
+                className="w-16 rounded border border-neutral-300 px-2 py-1 text-right"
+              />
+              <span>:00</span>
+              <span className="ml-2 text-xs text-neutral-500">
+                ※ from &gt; to なら overnight (例 22→6 = 22:00-翌6:00)
+              </span>
+            </div>
+          </div>
+          <button
+            type="submit"
+            className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+          >
+            スケジュールを保存
           </button>
         </form>
       </section>

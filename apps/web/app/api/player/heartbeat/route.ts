@@ -1,11 +1,13 @@
 // POST /api/player/heartbeat
 // Player から定期的に呼ばれて生存報告 + 現在の再生状態を更新。
 // body は任意: { currentAdId?, lastError? } を受け取って Player レコードを更新する。
+// レスポンスに sleep フラグを含めることで、営業時間外は端末側で黒画面オーバーレイを出す。
 // (将来 Realtime に置き換える時もここを source of truth に)
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { authenticatePlayer } from '@/lib/player-auth';
+import { parseSchedule, isWithinSchedule } from '@/lib/schedule';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,5 +55,13 @@ export async function POST(request: Request) {
     where: { id: player.id },
     data,
   });
-  return NextResponse.json({ ok: true, serverTime: new Date().toISOString() });
+
+  // 営業時間スケジュール判定 (空 schedule = 常時稼働 = sleep=false)
+  const schedule = parseSchedule(player.activeScheduleJson);
+  const awake = isWithinSchedule(schedule);
+  return NextResponse.json({
+    ok: true,
+    serverTime: new Date().toISOString(),
+    sleep: !awake,
+  });
 }

@@ -85,3 +85,52 @@ export async function updatePlayerAssignment(playerId: string, formData: FormDat
   });
   revalidatePath(`/admin/players/${playerId}`);
 }
+
+// 営業スケジュール (lib/schedule.ts 形式) を保存。
+// 「常時稼働」= 空 schema。それ以外は曜日 (0-6) と時間帯 (fromHour-toHour) を指定。
+const HourSchema = z.coerce.number().int().min(0).max(24);
+const ScheduleFormSchema = z.object({
+  alwaysOn: z.string().optional(),
+  daysOfWeek: z.array(z.coerce.number().int().min(0).max(6)).optional(),
+  fromHour: HourSchema.optional(),
+  toHour: HourSchema.optional(),
+});
+
+export async function updatePlayerSchedule(playerId: string, formData: FormData) {
+  await requireAdmin();
+  const parsed = ScheduleFormSchema.safeParse({
+    alwaysOn: formData.get('alwaysOn') ?? undefined,
+    daysOfWeek: formData.getAll('daysOfWeek').map((v) => v as string),
+    fromHour: formData.get('fromHour') ?? undefined,
+    toHour: formData.get('toHour') ?? undefined,
+  });
+  if (!parsed.success) throw new Error('スケジュール入力に誤りがあります');
+
+  // 「常時稼働」チェック時は空 JSON で保存 (= sleep 無し)
+  if (parsed.data.alwaysOn === 'on') {
+    await prisma.player.update({
+      where: { id: playerId },
+      data: { activeScheduleJson: {} },
+    });
+    revalidatePath(`/admin/players/${playerId}`);
+    return;
+  }
+
+  const { daysOfWeek, fromHour, toHour } = parsed.data;
+  const schedule: {
+    daysOfWeek?: number[];
+    timeRanges?: { fromHour: number; toHour: number }[];
+  } = {};
+  if (daysOfWeek && daysOfWeek.length > 0 && daysOfWeek.length < 7) {
+    schedule.daysOfWeek = daysOfWeek;
+  }
+  if (fromHour !== undefined && toHour !== undefined && (fromHour !== 0 || toHour !== 24)) {
+    schedule.timeRanges = [{ fromHour, toHour }];
+  }
+
+  await prisma.player.update({
+    where: { id: playerId },
+    data: { activeScheduleJson: schedule },
+  });
+  revalidatePath(`/admin/players/${playerId}`);
+}

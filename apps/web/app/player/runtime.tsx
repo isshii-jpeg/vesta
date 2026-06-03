@@ -67,29 +67,30 @@ export function PlayerRuntime() {
 function MediaSlot({
   item,
   active,
+  sleeping,
   fadeIn,
   onEnded,
   onError,
 }: {
   item: PlaylistItem | undefined;
   active: boolean;
+  sleeping: boolean;
   fadeIn: boolean;
   onEnded: () => void;
   onError: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  // active 切替・active 時の item 変化で再生制御
+  // active 切替・active 時の item 変化・sleep 切替で再生制御
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
     if (!item || item.mediaType !== 'VIDEO') return;
-    if (active) {
-      // 末尾で止まってる可能性があるので頭出し
+    if (active && !sleeping) {
+      // 末尾で止まってる可能性があるので頭出し (sleep からの復帰でも頭から)
       try {
         v.currentTime = 0;
       } catch {
-        // ロード前は currentTime 設定不可 → load() でリセット
         v.load();
       }
       v.muted = true;
@@ -97,7 +98,7 @@ function MediaSlot({
     } else {
       v.pause();
     }
-  }, [active, item?.adId, item?.mediaType, onError]);
+  }, [active, sleeping, item?.adId, item?.mediaType, onError]);
 
   if (!item) return null;
 
@@ -293,10 +294,11 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     lastErrorRef.current = status.lastError;
   }, [status.lastError]);
 
+  const [sleeping, setSleeping] = useState(false);
   const sendHeartbeat = useCallback(async () => {
     const playing = playStartRef.current;
     try {
-      await fetch('/api/player/heartbeat', {
+      const res = await fetch('/api/player/heartbeat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -307,6 +309,10 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
           lastError: lastErrorRef.current,
         }),
       });
+      if (res.ok) {
+        const data = (await res.json()) as { sleep?: boolean };
+        setSleeping(!!data.sleep);
+      }
     } catch {
       // 失敗は次の heartbeat に任せる (再試行不要)
     }
@@ -472,6 +478,7 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
           <MediaSlot
             item={slot0Item}
             active={activeSlotIdx === 0}
+            sleeping={sleeping}
             fadeIn={activeSlotIdx === 0 ? fadeIn : false}
             onEnded={() => onItemComplete(true)}
             onError={() => onItemComplete(false)}
@@ -479,6 +486,7 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
           <MediaSlot
             item={slot1Item}
             active={activeSlotIdx === 1}
+            sleeping={sleeping}
             fadeIn={activeSlotIdx === 1 ? fadeIn : false}
             onEnded={() => onItemComplete(true)}
             onError={() => onItemComplete(false)}
@@ -486,9 +494,18 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
         </>
       )}
 
+      {sleeping && (
+        <div
+          className="fixed inset-0 bg-black"
+          style={{ zIndex: 50 }}
+          aria-hidden="true"
+        />
+      )}
+
       {showOverlay && (
         <StatusOverlay
           status={status}
+          sleeping={sleeping}
           onClose={() => setShowOverlay(false)}
           onReset={onReset}
           onRefresh={fetchConfig}
@@ -509,17 +526,22 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
 
 function StatusOverlay({
   status,
+  sleeping,
   onClose,
   onReset,
   onRefresh,
 }: {
   status: RuntimeStatus;
+  sleeping: boolean;
   onClose: () => void;
   onReset: () => void;
   onRefresh: () => void;
 }) {
   return (
-    <div className="fixed bottom-3 right-3 w-80 space-y-2 rounded-lg border border-neutral-700 bg-neutral-900/90 p-3 text-xs text-white">
+    <div
+      className="fixed bottom-3 right-3 w-80 space-y-2 rounded-lg border border-neutral-700 bg-neutral-900/90 p-3 text-xs text-white"
+      style={{ zIndex: 60 }}
+    >
       <div className="flex items-center justify-between">
         <span className="font-semibold">Player 状態</span>
         <button onClick={onClose} className="text-neutral-400 hover:text-white">
@@ -533,6 +555,12 @@ function StatusOverlay({
             className={status.connected ? 'text-emerald-400' : 'text-brand-400'}
           >
             {status.connected ? 'ONLINE' : 'OFFLINE'}
+          </span>
+        </dd>
+        <dt>営業</dt>
+        <dd>
+          <span className={sleeping ? 'text-amber-400' : 'text-emerald-400'}>
+            {sleeping ? '休止中' : '稼働中'}
           </span>
         </dd>
         <dt>再生中</dt>
