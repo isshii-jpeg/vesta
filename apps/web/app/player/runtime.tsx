@@ -60,6 +60,97 @@ export function PlayerRuntime() {
   );
 }
 
+// 同じ <video>/<img> 要素を保持したまま src を更新して、片方が再生中に裏でもう片方が
+// 次のアイテムを preload する dual-slot 構成。アクティブでないスロットは opacity 0 で
+// 隠れているが、ブラウザは preload="auto" のおかげで src のフェッチ + decoder の初期化を
+// 進めるため、切替時の「Chromium デフォルト ▶ オーバーレイ + 黒画面」がほぼ消える。
+function MediaSlot({
+  item,
+  active,
+  fadeIn,
+  onEnded,
+  onError,
+}: {
+  item: PlaylistItem | undefined;
+  active: boolean;
+  fadeIn: boolean;
+  onEnded: () => void;
+  onError: () => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  // active 切替・active 時の item 変化で再生制御
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (!item || item.mediaType !== 'VIDEO') return;
+    if (active) {
+      // 末尾で止まってる可能性があるので頭出し
+      try {
+        v.currentTime = 0;
+      } catch {
+        // ロード前は currentTime 設定不可 → load() でリセット
+        v.load();
+      }
+      v.muted = true;
+      void v.play().catch(() => onError());
+    } else {
+      v.pause();
+    }
+  }, [active, item?.adId, item?.mediaType, onError]);
+
+  if (!item) return null;
+
+  const useFade = active && item.transition === 'FADE';
+  const opacity = active ? (useFade ? (fadeIn ? 1 : 0) : 1) : 0;
+  const transitionStyle = useFade ? 'opacity 400ms ease-in-out' : 'none';
+  const wrapperStyle: React.CSSProperties = {
+    position: 'absolute',
+    inset: 0,
+    opacity,
+    transition: transitionStyle,
+    pointerEvents: active ? 'auto' : 'none',
+  };
+
+  if (item.mediaType === 'VIDEO') {
+    return (
+      <div style={wrapperStyle}>
+        <video
+          ref={videoRef}
+          src={item.mediaUrl}
+          muted
+          playsInline
+          preload="auto"
+          poster={EMPTY_POSTER}
+          onCanPlay={(e) => {
+            if (!active) return;
+            const v = e.currentTarget;
+            if (!v.muted) return;
+            v.muted = false;
+            void v.play().catch(() => {
+              v.muted = true;
+            });
+          }}
+          onEnded={active ? onEnded : undefined}
+          onError={active ? onError : undefined}
+          className="h-full w-full object-contain"
+        />
+      </div>
+    );
+  }
+  return (
+    <div style={wrapperStyle}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={item.mediaUrl}
+        alt=""
+        className="h-full w-full object-contain"
+        onError={active ? onError : undefined}
+      />
+    </div>
+  );
+}
+
 function KeyPrompt({ onSubmit }: { onSubmit: (k: string) => void }) {
   const [value, setValue] = useState('');
   return (
@@ -254,6 +345,17 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
   const items = config?.playlist?.items ?? [];
   const currentIndex = items.length === 0 ? 0 : step % items.length;
   const current: PlaylistItem | undefined = items[currentIndex];
+  // dual-slot: slot0 は偶数 step、slot1 は奇数 step を担当。
+  // active 側は現在の item、非 active 側は次の item を src に持たせて preload する。
+  const activeSlotIdx = step % 2;
+  const slot0Item =
+    items.length === 0
+      ? undefined
+      : items[(activeSlotIdx === 0 ? step : step + 1) % items.length];
+  const slot1Item =
+    items.length === 0
+      ? undefined
+      : items[(activeSlotIdx === 1 ? step : step + 1) % items.length];
 
   // 再生開始時に impressionId を発行して記録
   useEffect(() => {
@@ -366,49 +468,22 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
           </div>
         </div>
       ) : (
-        (() => {
-          const opacity = current.transition === 'FADE' ? (fadeIn ? 1 : 0) : 1;
-          const transitionStyle =
-            current.transition === 'FADE' ? 'opacity 400ms ease-in-out' : 'none';
-          const style = { opacity, transition: transitionStyle };
-          return current.mediaType === 'VIDEO' ? (
-            <video
-              // step を含めることで items.length=1 でも毎回 remount し autoplay が再発火
-              key={`${current.adId}-${step}`}
-              src={current.mediaUrl}
-              autoPlay
-              // muted で起動 → autoplay policy をかわして即再生
-              // (canplay で unmute するので最終的には音声付き再生)
-              muted
-              playsInline
-              preload="auto"
-              poster={EMPTY_POSTER}
-              onCanPlay={(e) => {
-                const v = e.currentTarget;
-                if (!v.muted) return;
-                v.muted = false;
-                // unmute 後に autoplay 拒否されたら muted のまま継続 (画面停止より優先)
-                void v.play().catch(() => {
-                  v.muted = true;
-                });
-              }}
-              onEnded={() => onItemComplete(true)}
-              onError={() => onItemComplete(false)}
-              style={style}
-              className="h-full w-full object-contain"
-            />
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              key={`${current.adId}-${step}`}
-              src={current.mediaUrl}
-              alt=""
-              style={style}
-              className="h-full w-full object-contain"
-              onError={() => onItemComplete(false)}
-            />
-          );
-        })()
+        <>
+          <MediaSlot
+            item={slot0Item}
+            active={activeSlotIdx === 0}
+            fadeIn={activeSlotIdx === 0 ? fadeIn : false}
+            onEnded={() => onItemComplete(true)}
+            onError={() => onItemComplete(false)}
+          />
+          <MediaSlot
+            item={slot1Item}
+            active={activeSlotIdx === 1}
+            fadeIn={activeSlotIdx === 1 ? fadeIn : false}
+            onEnded={() => onItemComplete(true)}
+            onError={() => onItemComplete(false)}
+          />
+        </>
       )}
 
       {showOverlay && (
