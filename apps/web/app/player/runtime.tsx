@@ -9,6 +9,11 @@ const LOG_FLUSH_MS = 30 * 1000; // 30s
 const LOG_FLUSH_THRESHOLD = 10;
 const HEARTBEAT_MS = 60 * 1000; // 60s — lib/player-status.ts の 3min しきい値とセット
 
+// 動画ロード/codec init 中に Chromium が描画するデフォルト ▶ オーバーレイを抑える
+// ための「空 poster」。1x1 透明 SVG。
+const EMPTY_POSTER =
+  'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>';
+
 type PlaylistItem = NonNullable<PlayerConfig['playlist']>['items'][number];
 
 type RuntimeStatus = {
@@ -372,7 +377,21 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
               key={`${current.adId}-${step}`}
               src={current.mediaUrl}
               autoPlay
+              // muted で起動 → autoplay policy をかわして即再生
+              // (canplay で unmute するので最終的には音声付き再生)
+              muted
               playsInline
+              preload="auto"
+              poster={EMPTY_POSTER}
+              onCanPlay={(e) => {
+                const v = e.currentTarget;
+                if (!v.muted) return;
+                v.muted = false;
+                // unmute 後に autoplay 拒否されたら muted のまま継続 (画面停止より優先)
+                void v.play().catch(() => {
+                  v.muted = true;
+                });
+              }}
               onEnded={() => onItemComplete(true)}
               onError={() => onItemComplete(false)}
               style={style}
