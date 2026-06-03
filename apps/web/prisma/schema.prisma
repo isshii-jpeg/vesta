@@ -290,6 +290,9 @@ model Player {
   // 営業時間スケジュール (lib/schedule.ts の Schema)。
   // 空 ({}) = 常時稼働 (= スリープ無し)。外れる時間帯は Player が黒画面オーバーレイで休止。
   activeScheduleJson Json         @default("{}")
+  // 時間帯別プレイリスト ([{fromHour,toHour,playlistId}, ...])。
+  // 空 [] なら assignedPlaylistId をそのまま使う。マッチする時間帯があれば優先。
+  playlistSlotsJson  Json         @default("[]")
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 

@@ -14,6 +14,7 @@ import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticatePlayer } from '@/lib/player-auth';
 import { isWithinSchedule, parseSchedule } from '@/lib/schedule';
+import { parsePlaylistSlots, currentSlot } from '@/lib/playlist-slots';
 import type { PlayerConfig } from '@matchup/shared-types';
 import type { Ad, Campaign } from '@prisma/client';
 
@@ -55,10 +56,14 @@ export async function GET(request: Request) {
   };
 
   // ── PLAYLIST モード ──
+  // 時間帯別スロットがマッチすればそれを優先、なければ default の assignedPlaylistId
+  const slots = parsePlaylistSlots(player.playlistSlotsJson);
+  const matchedSlot = currentSlot(slots, now);
+  const playlistIdToUse = matchedSlot?.playlistId ?? player.assignedPlaylistId;
   let playlistOut: PlayerConfig['playlist'] = null;
-  if (player.assignedPlaylistId) {
+  if (playlistIdToUse) {
     const pl = await prisma.playlist.findUnique({
-      where: { id: player.assignedPlaylistId },
+      where: { id: playlistIdToUse },
       include: {
         items: {
           include: { ad: { include: { campaign: true } } },

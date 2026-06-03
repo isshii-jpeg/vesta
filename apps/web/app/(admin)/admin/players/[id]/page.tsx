@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
 import { parseSchedule, isWithinSchedule, describeSchedule } from '@/lib/schedule';
+import { parsePlaylistSlots, currentSlot, describeSlot } from '@/lib/playlist-slots';
 import { AutoRefresh } from '@/components/auto-refresh';
 import {
   updatePlayerMode,
@@ -12,6 +13,7 @@ import {
   updatePlayerSchedule,
 } from '../actions';
 import { ApiKeyReveal } from './api-key-reveal';
+import { PlaylistSlotsEditor } from './playlist-slots-editor';
 
 export default async function PlayerDetailPage({
   params,
@@ -45,6 +47,11 @@ export default async function PlayerDetailPage({
 
   const schedule = parseSchedule(player.activeScheduleJson);
   const awake = isWithinSchedule(schedule);
+  const playlistSlots = parsePlaylistSlots(player.playlistSlotsJson);
+  const activeSlot = currentSlot(playlistSlots);
+  const activeSlotPlaylistName = activeSlot
+    ? playlists.find((p) => p.id === activeSlot.playlistId)?.name ?? '(削除済み)'
+    : null;
   const isAlwaysOn =
     (!schedule.daysOfWeek || schedule.daysOfWeek.length === 0) &&
     (!schedule.timeRanges || schedule.timeRanges.length === 0);
@@ -102,6 +109,21 @@ export default async function PlayerDetailPage({
             </span>
             <span className="ml-2 text-xs text-neutral-500">{describeSchedule(schedule)}</span>
           </dd>
+          <dt className="text-neutral-500">時間帯スロット</dt>
+          <dd>
+            {activeSlot ? (
+              <>
+                <span className="font-medium">{activeSlotPlaylistName}</span>
+                <span className="ml-2 text-xs text-neutral-500">
+                  ({describeSlot(activeSlot)})
+                </span>
+              </>
+            ) : playlistSlots.length === 0 ? (
+              <span className="text-neutral-400">未設定 (デフォルト割当を使用)</span>
+            ) : (
+              <span className="text-neutral-400">マッチなし (デフォルト割当にフォールバック)</span>
+            )}
+          </dd>
           <dt className="text-neutral-500">再生中</dt>
           <dd>
             {liveStatus === 'ONLINE' && awake && player.currentAd ? (
@@ -152,10 +174,25 @@ export default async function PlayerDetailPage({
       </section>
 
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
-        <h2 className="text-lg font-semibold">割当</h2>
+        <h2 className="text-lg font-semibold">時間帯別プレイリスト</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          時間帯ごとに別のプレイリストを再生できます (例: 朝/昼/夜)。
+          現在時刻にマッチする行が優先され、どれにもマッチしない時は下の「割当 (デフォルト)」が再生されます。
+        </p>
+        <div className="mt-4">
+          <PlaylistSlotsEditor
+            playerId={player.id}
+            initialSlots={playlistSlots}
+            playlists={playlists.map((p) => ({ id: p.id, name: p.name }))}
+          />
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">割当 (デフォルト)</h2>
         <p className="mt-1 text-sm text-neutral-600">
           PLAYLIST モード時はプレイリスト、DYNAMIC モード時はルールセットが使われます
-          (両方同時に割り当てておいてもOK)。
+          (両方同時に割り当てておいてもOK)。時間帯スロットでマッチしない時のフォールバックです。
         </p>
         <form action={updatePlayerAssignment.bind(null, player.id)} className="mt-4 space-y-3">
           <label className="block">

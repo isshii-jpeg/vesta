@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { generateApiKey } from '@/lib/api-key';
+import { PlaylistSlotsSchema } from '@/lib/playlist-slots';
 
 const CreateSchema = z.object({
   name: z.string().min(1).max(100),
@@ -131,6 +132,34 @@ export async function updatePlayerSchedule(playerId: string, formData: FormData)
   await prisma.player.update({
     where: { id: playerId },
     data: { activeScheduleJson: schedule },
+  });
+  revalidatePath(`/admin/players/${playerId}`);
+}
+
+// 時間帯別プレイリスト (playlistSlotsJson) を保存。
+// クライアント側で配列を編集して JSON 文字列で hidden field "slots" に詰めて送る。
+export async function updatePlayerPlaylistSlots(playerId: string, formData: FormData) {
+  await requireAdmin();
+  const raw = formData.get('slots');
+  if (typeof raw !== 'string') throw new Error('slots field missing');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('slots JSON が不正です');
+  }
+  const slots = PlaylistSlotsSchema.parse(parsed);
+
+  // 参照先 playlist が存在するか念のためチェック (自前 join なので serial で OK、数は少ない)
+  for (const s of slots) {
+    const exists = await prisma.playlist.findUnique({ where: { id: s.playlistId } });
+    if (!exists) throw new Error(`プレイリストが見つかりません: ${s.playlistId}`);
+    if (s.fromHour === s.toHour) throw new Error('from と to が同じ時刻のスロットは保存できません');
+  }
+
+  await prisma.player.update({
+    where: { id: playerId },
+    data: { playlistSlotsJson: slots },
   });
   revalidatePath(`/admin/players/${playerId}`);
 }
