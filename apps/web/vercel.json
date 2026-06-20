@@ -3,6 +3,10 @@
     {
       "path": "/api/cron/wbgt",
       "schedule": "*/30 * * * *"
+    },
+    {
+      "path": "/api/cron/wbgt-spots",
+      "schedule": "0 3 * * 1"
     }
   ]
 }

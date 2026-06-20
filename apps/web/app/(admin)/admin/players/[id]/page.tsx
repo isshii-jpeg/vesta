@@ -22,6 +22,7 @@ import {
 } from '../actions';
 import { ApiKeyReveal } from './api-key-reveal';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
+import { WbgtPrefSpotSelector } from './wbgt-selector';
 
 export default async function PlayerDetailPage({
   params,
@@ -62,25 +63,47 @@ export default async function PlayerDetailPage({
     : null;
 
   const wbgtConfig = parseWbgtConfig(player.wbgtConfigJson);
-  // 現在の表示プレビュー用 (選択中の都道府県の最新 WBGT)。
-  let wbgtPreview: { wbgtC: number; level: number; measuredAt: Date } | null = null;
+  // 選択候補となる観測点 (全件をクライアントに渡してフィルタする)。
+  const wbgtSpots = await prisma.wbgtSpot.findMany({
+    select: { wbgtNo: true, prefectureName: true, subregionName: true, spotName: true },
+    orderBy: [{ prefectureName: 'asc' }, { subregionName: 'asc' }, { spotName: 'asc' }],
+  });
+  // 現在の表示プレビュー用 (選択中の都道府県/観測点の最新 WBGT)。
+  let wbgtPreview: { wbgtC: number; level: number; measuredAt: Date; label: string } | null = null;
   if (wbgtConfig.prefecture) {
-    const prefCds = PREFECTURE_TO_PREF_CDS[wbgtConfig.prefecture];
     const cutoff = new Date(Date.now() - 3 * 60 * 60 * 1000);
-    const samples = await prisma.wbgtSample.findMany({
-      where: { prefCd: { in: prefCds }, measuredAt: { gte: cutoff } },
-      orderBy: { measuredAt: 'desc' },
-      take: 200,
-    });
-    if (samples.length > 0) {
-      const latestAt = samples[0]!.measuredAt;
-      const latestBatch = samples.filter((s) => s.measuredAt.getTime() === latestAt.getTime());
-      const maxC = Math.max(...latestBatch.map((s) => s.wbgtC));
-      wbgtPreview = {
-        wbgtC: Math.round(maxC * 10) / 10,
-        level: levelFromC(maxC),
-        measuredAt: latestAt,
-      };
+    if (wbgtConfig.spotCode) {
+      const sample = await prisma.wbgtSample.findFirst({
+        where: { wbgtNo: wbgtConfig.spotCode, measuredAt: { gte: cutoff } },
+        orderBy: { measuredAt: 'desc' },
+      });
+      const spot = wbgtSpots.find((s) => s.wbgtNo === wbgtConfig.spotCode);
+      if (sample) {
+        wbgtPreview = {
+          wbgtC: Math.round(sample.wbgtC * 10) / 10,
+          level: levelFromC(sample.wbgtC),
+          measuredAt: sample.measuredAt,
+          label: spot ? `${spot.spotName} 観測点` : `観測点 #${wbgtConfig.spotCode}`,
+        };
+      }
+    } else {
+      const prefCds = PREFECTURE_TO_PREF_CDS[wbgtConfig.prefecture];
+      const samples = await prisma.wbgtSample.findMany({
+        where: { prefCd: { in: prefCds }, measuredAt: { gte: cutoff } },
+        orderBy: { measuredAt: 'desc' },
+        take: 200,
+      });
+      if (samples.length > 0) {
+        const latestAt = samples[0]!.measuredAt;
+        const latestBatch = samples.filter((s) => s.measuredAt.getTime() === latestAt.getTime());
+        const maxC = Math.max(...latestBatch.map((s) => s.wbgtC));
+        wbgtPreview = {
+          wbgtC: Math.round(maxC * 10) / 10,
+          level: levelFromC(maxC),
+          measuredAt: latestAt,
+          label: `${wbgtConfig.prefecture} 内最大値`,
+        };
+      }
     }
   }
   const isAlwaysOn =
@@ -285,20 +308,14 @@ export default async function PlayerDetailPage({
             <span className="text-sm font-medium">この端末で表示する</span>
           </label>
 
-          <label className="block">
-            <span className="text-sm font-medium">対象の都道府県</span>
-            <select
-              name="prefecture"
-              key={`wbgt-pref-${wbgtConfig.prefecture ?? 'none'}`}
-              defaultValue={wbgtConfig.prefecture ?? ''}
-              className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
-            >
-              <option value="">— 未選択 —</option>
-              {PREFECTURES.map((p) => (
-                <option key={p} value={p}>{p}</option>
-              ))}
-            </select>
-          </label>
+          <WbgtPrefSpotSelector
+            // 保存後に key を変えて remount → 新しい defaultValue を反映
+            key={`wbgt-selector-${wbgtConfig.prefecture ?? 'none'}-${wbgtConfig.spotCode ?? 'pref'}`}
+            prefectures={PREFECTURES}
+            initialPrefecture={wbgtConfig.prefecture ?? null}
+            initialSpotCode={wbgtConfig.spotCode ?? null}
+            allSpots={wbgtSpots}
+          />
 
           <div className="grid grid-cols-2 gap-4">
             <label className="block">
@@ -332,7 +349,7 @@ export default async function PlayerDetailPage({
 
           {wbgtPreview && wbgtConfig.prefecture && (
             <div className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm">
-              <span className="font-medium">{wbgtConfig.prefecture}</span> の最新値: {' '}
+              <span className="font-medium">{wbgtPreview.label}</span> の最新値: {' '}
               <span className="font-mono">{wbgtPreview.wbgtC.toFixed(1)}℃</span> · {' '}
               <span>{LEVEL_LABEL[wbgtPreview.level as 1|2|3|4|5]}</span>
               <span className="ml-2 text-xs text-neutral-500">

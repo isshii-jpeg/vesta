@@ -325,6 +325,22 @@ model WbgtSample {
   @@index([prefCd, measuredAt(sort: Desc)])
 }
 
+// 観測点マスタ。環境省 wbgt_point_master CSV から週次で upsert する。
+// 都道府県内の選択候補と、ダッシュボードでの観測点名表示に使う。
+model WbgtSpot {
+  wbgtNo         Int    @id           // 環境省地点番号 (5桁、wbgt_no)
+  prefectureName String                // 47 都道府県名 (例: "東京都", "北海道")
+  regionName     String                // 地方 (例: "関東", "北海道")
+  subregionName  String                // 振興局/府県 (例: "東京", "宗谷")
+  spotName       String                // 観測所名 (例: "東京", "宗谷岬")
+  location       String                // 所在地 (例: "新宿区百人町")
+  latitude       Float?                // 緯度 (10進)
+  longitude      Float?                // 経度 (10進)
+  prefCds        Int[]                 // 環境省 pref_cd (通常 1 つだが将来複数対応)
+
+  @@index([prefectureName])
+}
+
 model Playlist {
   id          String   @id @default(cuid())
   name        String

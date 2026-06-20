@@ -165,10 +165,11 @@ export async function updatePlayerPlaylistSlots(playerId: string, formData: Form
   revalidatePath(`/admin/players/${playerId}`);
 }
 
-// WBGT 表示設定。Phase 1 は enabled / prefecture / position / size のみ。
+// WBGT 表示設定。Phase 2 から spotCode を任意で受ける。
 const WbgtFormSchema = z.object({
   enabled: z.string().optional(),
   prefecture: z.string().optional(),
+  spotCode: z.string().optional(),
   position: z.enum(['TOP_RIGHT', 'BOTTOM_RIGHT', 'TOP_LEFT', 'BOTTOM_LEFT']).optional(),
   size: z.enum(['S', 'M', 'L']).optional(),
 });
@@ -178,6 +179,7 @@ export async function updatePlayerWbgtConfig(playerId: string, formData: FormDat
   const parsed = WbgtFormSchema.safeParse({
     enabled: formData.get('enabled') ?? undefined,
     prefecture: formData.get('prefecture') ?? undefined,
+    spotCode: formData.get('spotCode') ?? undefined,
     position: formData.get('position') ?? undefined,
     size: formData.get('size') ?? undefined,
   });
@@ -193,9 +195,24 @@ export async function updatePlayerWbgtConfig(playerId: string, formData: FormDat
     throw new Error('表示するには都道府県を選択してください');
   }
 
+  // spotCode が指定されていれば、その観測点が選択中の都道府県内に存在することを確認する
+  let spotCode: number | null = null;
+  if (parsed.data.spotCode && parsed.data.spotCode !== '') {
+    const parsedCode = parseInt(parsed.data.spotCode, 10);
+    if (!Number.isFinite(parsedCode)) throw new Error('観測点コードが不正です');
+    if (prefecture) {
+      const spot = await prisma.wbgtSpot.findUnique({ where: { wbgtNo: parsedCode } });
+      if (!spot || spot.prefectureName !== prefecture) {
+        throw new Error('選択された観測点はその都道府県に属していません');
+      }
+    }
+    spotCode = parsedCode;
+  }
+
   const config = WbgtConfigSchema.parse({
     enabled,
     prefecture,
+    spotCode,
     position: parsed.data.position ?? 'TOP_RIGHT',
     size: parsed.data.size ?? 'M',
     mode: 'ALWAYS',

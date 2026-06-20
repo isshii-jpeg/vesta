@@ -194,7 +194,9 @@ function WbgtOverlay({ payload }: { payload: WbgtPayload }) {
       aria-label={`暑さ指数 ${payload.wbgtC}度 ${payload.levelLabel}`}
     >
       <div style={{ fontSize: `${1.0 * scale}vmin`, opacity: 0.85 }}>
-        {payload.prefecture} 暑さ指数
+        {payload.spotName
+          ? `${payload.prefecture} ${payload.spotName} 暑さ指数`
+          : `${payload.prefecture} 暑さ指数`}
       </div>
       <div style={{ fontSize: `${3.6 * scale}vmin`, fontWeight: 700, letterSpacing: '0.02em' }}>
         {payload.wbgtC.toFixed(1)}

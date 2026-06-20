@@ -27,6 +27,33 @@ export const PREFECTURES = [
 ] as const;
 export type Prefecture = (typeof PREFECTURES)[number];
 
+// 環境省 pref_cd → 47 都道府県名 (北海道 14 office をすべて "北海道" にまとめる)
+export const PREF_CD_TO_PREFECTURE: Record<number, Prefecture> = {
+  // 北海道 14 office
+  11: '北海道', 12: '北海道', 13: '北海道', 14: '北海道', 15: '北海道', 16: '北海道', 17: '北海道',
+  18: '北海道', 19: '北海道', 20: '北海道', 21: '北海道', 22: '北海道', 23: '北海道', 24: '北海道',
+  // 東北
+  31: '青森県', 32: '秋田県', 33: '岩手県', 34: '宮城県', 35: '山形県', 36: '福島県',
+  // 関東
+  40: '茨城県', 41: '栃木県', 42: '群馬県', 43: '埼玉県', 44: '東京都', 45: '千葉県', 46: '神奈川県',
+  // 甲信
+  48: '長野県', 49: '山梨県',
+  // 東海
+  50: '静岡県', 51: '愛知県', 52: '岐阜県', 53: '三重県',
+  // 北陸
+  54: '新潟県', 55: '富山県', 56: '石川県', 57: '福井県',
+  // 近畿
+  60: '滋賀県', 61: '京都府', 62: '大阪府', 63: '兵庫県', 64: '奈良県', 65: '和歌山県',
+  // 中国
+  66: '岡山県', 67: '広島県', 68: '島根県', 69: '鳥取県',
+  // 四国
+  71: '徳島県', 72: '香川県', 73: '愛媛県', 74: '高知県',
+  // 中国 (山口) + 九州
+  81: '山口県', 82: '福岡県', 83: '大分県', 84: '長崎県', 85: '佐賀県', 86: '熊本県', 87: '宮崎県', 88: '鹿児島県',
+  // 沖縄 (4桁)
+  9194: '沖縄県',
+};
+
 // 都道府県 → 環境省 pref_cds (複数)
 export const PREFECTURE_TO_PREF_CDS: Record<Prefecture, number[]> = {
   '北海道': [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
@@ -86,6 +113,9 @@ export const LEVEL_FG: Record<WbgtLevel, string> = {
 export const WbgtConfigSchema = z.object({
   enabled: z.boolean().default(false),
   prefecture: z.enum(PREFECTURES).optional(),
+  // 観測点コード。指定があれば、その地点の値を使う。
+  // null/undefined なら都道府県内全観測点の最大値 (安全側) を使う。
+  spotCode: z.number().int().nullable().optional(),
   position: z.enum(['TOP_RIGHT', 'BOTTOM_RIGHT', 'TOP_LEFT', 'BOTTOM_LEFT']).default('TOP_RIGHT'),
   size: z.enum(['S', 'M', 'L']).default('M'),
   // Phase 1 は ALWAYS のみ。BETWEEN_ADS / INTERVAL / ALERT_ONLY は Phase 2。
@@ -103,6 +133,7 @@ export function parseWbgtConfig(raw: unknown): WbgtConfig {
 export type WbgtPlayerPayload = {
   enabled: boolean;
   prefecture: Prefecture;
+  spotName?: string; // spotCode が指定されていれば観測所名 (UI 表示用)
   wbgtC: number;
   level: WbgtLevel;
   levelLabel: string;
@@ -127,6 +158,83 @@ const SurveyResponseSchema = z.object({
 });
 
 export type WbgtSurveyRow = z.infer<typeof SurveyRowSchema>;
+
+// マスタ CSV の "振興局" を 47 都道府県名に正規化する。
+// 北海道の振興局 (宗谷/上川/...) はすべて "北海道" にまとめる。
+const SPECIAL_PREFECTURE_SUFFIX: Record<string, Prefecture> = {
+  東京: '東京都',
+  大阪: '大阪府',
+  京都: '京都府',
+  沖縄: '沖縄県',
+};
+const HOKKAIDO_SUBREGIONS = new Set([
+  '宗谷', '上川', '留萌', '石狩', '空知', '後志', '根室', '釧路', '十勝',
+  '胆振', '日高', '渡島', '檜山', 'オホーツク',
+]);
+export function subregionToPrefecture(region: string, subregion: string): Prefecture | null {
+  const r = region.trim();
+  const s = subregion.trim().replace(/ｵﾎｰﾂｸ/, 'オホーツク');
+  if (r === '北海道' || HOKKAIDO_SUBREGIONS.has(s)) return '北海道';
+  const special = SPECIAL_PREFECTURE_SUFFIX[s];
+  if (special) return special;
+  const candidate = (s + '県') as Prefecture;
+  if ((PREFECTURES as readonly string[]).includes(candidate)) return candidate;
+  return null;
+}
+
+// マスタ CSV の緯度 "45, 31.2" 形式 (度,分) → 10進緯度
+export function dmsToDecimal(deg: number, min: number): number {
+  return deg + min / 60;
+}
+
+// マスタ CSV をパースする。1 行 = 1 観測点。
+// 列: 地方, 振興局, 地点番号, 観測所名, よみがな, ローマ字, 所在地, Lat, Lat_3, Lng, Lng_4, ...
+export type ParsedSpot = {
+  wbgtNo: number;
+  prefectureName: Prefecture;
+  regionName: string;
+  subregionName: string;
+  spotName: string;
+  location: string;
+  latitude: number | null;
+  longitude: number | null;
+};
+
+export function parseSpotMasterCsv(text: string): ParsedSpot[] {
+  // BOM 除去
+  const cleaned = text.replace(/^﻿/, '');
+  const lines = cleaned.split(/\r?\n/);
+  const out: ParsedSpot[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line?.trim()) continue;
+    const cells = line.split(',').map((c) => c.trim());
+    if (cells.length < 11) continue;
+    const region = cells[0]!;
+    const subregion = cells[1]!;
+    const wbgtNo = parseInt(cells[2]!, 10);
+    const spotName = cells[3]!;
+    const location = cells[6] ?? '';
+    const latDeg = parseFloat(cells[7] ?? '');
+    const latMin = parseFloat(cells[8] ?? '');
+    const lngDeg = parseFloat(cells[9] ?? '');
+    const lngMin = parseFloat(cells[10] ?? '');
+    if (!Number.isFinite(wbgtNo)) continue;
+    const pref = subregionToPrefecture(region, subregion);
+    if (!pref) continue;
+    out.push({
+      wbgtNo,
+      prefectureName: pref,
+      regionName: region,
+      subregionName: subregion.replace(/ｵﾎｰﾂｸ/, 'オホーツク'),
+      spotName,
+      location,
+      latitude: Number.isFinite(latDeg) && Number.isFinite(latMin) ? dmsToDecimal(latDeg, latMin) : null,
+      longitude: Number.isFinite(lngDeg) && Number.isFinite(lngMin) ? dmsToDecimal(lngDeg, lngMin) : null,
+    });
+  }
+  return out;
+}
 
 // 環境省 API を叩いて全地点最新値を取得 (cron で使う)。
 export async function fetchAllWbgtSamples(

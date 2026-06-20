@@ -142,32 +142,55 @@ export async function GET(request: Request) {
   }
 
   // ── WBGT オーバーレイ ──
-  // 端末設定で enabled かつ prefecture 指定があれば、該当 prefecture の最新値を返す。
-  // 1 prefecture が複数 pref_cd を持つ場合 (北海道) は全 pref_cd の中で最も高い WBGT を採用 (安全側)。
+  // 端末設定で enabled かつ prefecture 指定があれば最新値を返す。
+  // spotCode が指定されていればその観測点の値を、無ければ都道府県内最大値 (安全側) を使う。
   let wbgtOut: PlayerConfig['wbgt'] = null;
   const wbgtCfg = parseWbgtConfig(player.wbgtConfigJson);
   if (wbgtCfg.enabled && wbgtCfg.prefecture) {
-    const prefCds = PREFECTURE_TO_PREF_CDS[wbgtCfg.prefecture];
-    // 過去 3 時間以内のサンプルから最新の measuredAt のものだけを採用
     const cutoff = new Date(now.getTime() - 3 * 60 * 60 * 1000);
-    const samples = await prisma.wbgtSample.findMany({
-      where: { prefCd: { in: prefCds }, measuredAt: { gte: cutoff } },
-      orderBy: { measuredAt: 'desc' },
-      take: 200,
-    });
-    if (samples.length > 0) {
-      const latestAt = samples[0]!.measuredAt;
-      const latestBatch = samples.filter(
-        (s) => s.measuredAt.getTime() === latestAt.getTime(),
-      );
-      const maxC = Math.max(...latestBatch.map((s) => s.wbgtC));
-      const level = levelFromC(maxC);
+    let resolved: { wbgtC: number; measuredAt: Date; spotName?: string } | null = null;
+
+    if (wbgtCfg.spotCode) {
+      // 観測点指定モード
+      const sample = await prisma.wbgtSample.findFirst({
+        where: { wbgtNo: wbgtCfg.spotCode, measuredAt: { gte: cutoff } },
+        orderBy: { measuredAt: 'desc' },
+      });
+      if (sample) {
+        const spot = await prisma.wbgtSpot.findUnique({ where: { wbgtNo: wbgtCfg.spotCode } });
+        resolved = {
+          wbgtC: sample.wbgtC,
+          measuredAt: sample.measuredAt,
+          spotName: spot?.spotName,
+        };
+      }
+    } else {
+      // 都道府県最大値モード
+      const prefCds = PREFECTURE_TO_PREF_CDS[wbgtCfg.prefecture];
+      const samples = await prisma.wbgtSample.findMany({
+        where: { prefCd: { in: prefCds }, measuredAt: { gte: cutoff } },
+        orderBy: { measuredAt: 'desc' },
+        take: 200,
+      });
+      if (samples.length > 0) {
+        const latestAt = samples[0]!.measuredAt;
+        const latestBatch = samples.filter(
+          (s) => s.measuredAt.getTime() === latestAt.getTime(),
+        );
+        const maxC = Math.max(...latestBatch.map((s) => s.wbgtC));
+        resolved = { wbgtC: maxC, measuredAt: latestAt };
+      }
+    }
+
+    if (resolved) {
+      const level = levelFromC(resolved.wbgtC);
       wbgtOut = {
         prefecture: wbgtCfg.prefecture,
-        wbgtC: Math.round(maxC * 10) / 10,
+        spotName: resolved.spotName,
+        wbgtC: Math.round(resolved.wbgtC * 10) / 10,
         level,
         levelLabel: LEVEL_LABEL[level],
-        measuredAt: latestAt.toISOString(),
+        measuredAt: resolved.measuredAt.toISOString(),
         position: wbgtCfg.position,
         size: wbgtCfg.size,
         mode: wbgtCfg.mode,

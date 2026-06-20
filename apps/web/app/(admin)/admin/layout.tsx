@@ -11,6 +11,7 @@ const NAV = [
   { href: '/admin/rulesets', label: 'ルールセット' },
   { href: '/admin/ads', label: '広告審査' },
   { href: '/admin/advertisers', label: '広告主' },
+  { href: '/admin/wbgt', label: '熱中症指数' },
   { href: '/admin/admins', label: '管理者' },
 ];
 

@@ -96,6 +96,7 @@ export const PlayerConfigSchema = z.object({
   wbgt: z
     .object({
       prefecture: z.string(),
+      spotName: z.string().optional(),
       wbgtC: z.number(),
       level: z.number().int().min(1).max(5),
       levelLabel: z.string(),
