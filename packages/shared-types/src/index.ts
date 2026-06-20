@@ -103,7 +103,11 @@ export const PlayerConfigSchema = z.object({
       measuredAt: z.string().datetime(),
       position: z.enum(['TOP_RIGHT', 'BOTTOM_RIGHT', 'TOP_LEFT', 'BOTTOM_LEFT']),
       size: z.enum(['S', 'M', 'L']),
-      mode: z.enum(['ALWAYS']),
+      mode: z.enum(['ALWAYS', 'BETWEEN_ADS', 'INTERVAL', 'ALERT_ONLY']),
+      betweenAdsSec: z.number().int().min(1).max(60),
+      intervalMinutes: z.number().int().min(1).max(180),
+      intervalShowSec: z.number().int().min(1).max(300),
+      alertThreshold: z.number().int().min(1).max(5),
     })
     .nullable()
     .optional(),

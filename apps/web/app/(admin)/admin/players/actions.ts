@@ -166,12 +166,18 @@ export async function updatePlayerPlaylistSlots(playerId: string, formData: Form
 }
 
 // WBGT 表示設定。Phase 2 から spotCode を任意で受ける。
+// Phase 3 で mode (ALWAYS/BETWEEN_ADS/INTERVAL/ALERT_ONLY) + 各サブ設定を追加。
 const WbgtFormSchema = z.object({
   enabled: z.string().optional(),
   prefecture: z.string().optional(),
   spotCode: z.string().optional(),
   position: z.enum(['TOP_RIGHT', 'BOTTOM_RIGHT', 'TOP_LEFT', 'BOTTOM_LEFT']).optional(),
   size: z.enum(['S', 'M', 'L']).optional(),
+  mode: z.enum(['ALWAYS', 'BETWEEN_ADS', 'INTERVAL', 'ALERT_ONLY']).optional(),
+  betweenAdsSec: z.coerce.number().int().min(1).max(60).optional(),
+  intervalMinutes: z.coerce.number().int().min(1).max(180).optional(),
+  intervalShowSec: z.coerce.number().int().min(1).max(300).optional(),
+  alertThreshold: z.coerce.number().int().min(1).max(5).optional(),
 });
 
 export async function updatePlayerWbgtConfig(playerId: string, formData: FormData) {
@@ -182,6 +188,11 @@ export async function updatePlayerWbgtConfig(playerId: string, formData: FormDat
     spotCode: formData.get('spotCode') ?? undefined,
     position: formData.get('position') ?? undefined,
     size: formData.get('size') ?? undefined,
+    mode: formData.get('mode') ?? undefined,
+    betweenAdsSec: formData.get('betweenAdsSec') ?? undefined,
+    intervalMinutes: formData.get('intervalMinutes') ?? undefined,
+    intervalShowSec: formData.get('intervalShowSec') ?? undefined,
+    alertThreshold: formData.get('alertThreshold') ?? undefined,
   });
   if (!parsed.success) throw new Error('WBGT 設定の入力に誤りがあります');
 
@@ -215,7 +226,11 @@ export async function updatePlayerWbgtConfig(playerId: string, formData: FormDat
     spotCode,
     position: parsed.data.position ?? 'TOP_RIGHT',
     size: parsed.data.size ?? 'M',
-    mode: 'ALWAYS',
+    mode: parsed.data.mode ?? 'ALWAYS',
+    betweenAdsSec: parsed.data.betweenAdsSec ?? 5,
+    intervalMinutes: parsed.data.intervalMinutes ?? 10,
+    intervalShowSec: parsed.data.intervalShowSec ?? 30,
+    alertThreshold: parsed.data.alertThreshold ?? 3,
   });
 
   await prisma.player.update({

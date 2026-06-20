@@ -164,8 +164,55 @@ const WBGT_LEVEL_COLORS: Record<number, { bg: string; fg: string }> = {
 
 type WbgtPayload = NonNullable<PlayerConfig['wbgt']>;
 
-function WbgtOverlay({ payload }: { payload: WbgtPayload }) {
+// 表示タイミング判定: mode に応じて現在表示すべきかを返す。
+// 引数 step: 広告 step (BETWEEN_ADS で transition 検出に使う)
+function useWbgtVisible(payload: WbgtPayload, step: number): boolean {
+  const [visible, setVisible] = useState(payload.mode === 'ALWAYS' || payload.mode === 'ALERT_ONLY');
+
+  // BETWEEN_ADS: step (= 広告切替) で表示開始、N 秒後に非表示。
+  useEffect(() => {
+    if (payload.mode !== 'BETWEEN_ADS') return;
+    setVisible(true);
+    const t = setTimeout(() => setVisible(false), payload.betweenAdsSec * 1000);
+    return () => clearTimeout(t);
+  }, [payload.mode, payload.betweenAdsSec, step]);
+
+  // INTERVAL: M 分ごとに N 秒だけ表示。
+  useEffect(() => {
+    if (payload.mode !== 'INTERVAL') return;
+    setVisible(false);
+    const showMs = payload.intervalShowSec * 1000;
+    const cycleMs = payload.intervalMinutes * 60 * 1000;
+    let hideT: ReturnType<typeof setTimeout> | null = null;
+    const show = () => {
+      setVisible(true);
+      hideT = setTimeout(() => setVisible(false), showMs);
+    };
+    // 初回は即発火 (端末を見ている人にすぐ見せたい)
+    show();
+    const interval = setInterval(show, cycleMs);
+    return () => {
+      clearInterval(interval);
+      if (hideT) clearTimeout(hideT);
+    };
+  }, [payload.mode, payload.intervalMinutes, payload.intervalShowSec]);
+
+  // ALWAYS と ALERT_ONLY は再評価
+  useEffect(() => {
+    if (payload.mode === 'ALWAYS') {
+      setVisible(true);
+    } else if (payload.mode === 'ALERT_ONLY') {
+      setVisible(payload.level >= payload.alertThreshold);
+    }
+  }, [payload.mode, payload.level, payload.alertThreshold]);
+
+  return visible;
+}
+
+function WbgtOverlay({ payload, step }: { payload: WbgtPayload; step: number }) {
+  const visible = useWbgtVisible(payload, step);
   const colors = WBGT_LEVEL_COLORS[payload.level] ?? WBGT_LEVEL_COLORS[1]!;
+  if (!visible) return null;
   const posStyle: React.CSSProperties = (() => {
     const m = '1.5vmin';
     switch (payload.position) {
@@ -567,7 +614,7 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
       )}
 
       {/* WBGT オーバーレイ (sleep より下のレイヤ。sleep 中は黒画面に隠される) */}
-      {!sleeping && config?.wbgt && <WbgtOverlay payload={config.wbgt} />}
+      {!sleeping && config?.wbgt && <WbgtOverlay payload={config.wbgt} step={step} />}
 
       {sleeping && (
         <div

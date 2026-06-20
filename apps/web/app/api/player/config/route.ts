@@ -194,6 +194,10 @@ export async function GET(request: Request) {
         position: wbgtCfg.position,
         size: wbgtCfg.size,
         mode: wbgtCfg.mode,
+        betweenAdsSec: wbgtCfg.betweenAdsSec,
+        intervalMinutes: wbgtCfg.intervalMinutes,
+        intervalShowSec: wbgtCfg.intervalShowSec,
+        alertThreshold: wbgtCfg.alertThreshold,
       };
     }
   }

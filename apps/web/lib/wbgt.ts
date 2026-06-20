@@ -109,6 +109,14 @@ export const LEVEL_FG: Record<WbgtLevel, string> = {
   5: '#FFFFFF',
 };
 
+// 表示タイミング (mode):
+//   ALWAYS       … 常時オーバーレイ表示
+//   BETWEEN_ADS  … 広告 (playlist item) の切替時のみ N 秒表示
+//   INTERVAL     … M 分ごとに N 秒だけ表示
+//   ALERT_ONLY   … 警戒レベル >= threshold の時だけ常時表示
+export const WbgtModeSchema = z.enum(['ALWAYS', 'BETWEEN_ADS', 'INTERVAL', 'ALERT_ONLY']);
+export type WbgtMode = z.infer<typeof WbgtModeSchema>;
+
 // 端末ごとの表示設定 (Player.wbgtConfigJson)
 export const WbgtConfigSchema = z.object({
   enabled: z.boolean().default(false),
@@ -118,15 +126,31 @@ export const WbgtConfigSchema = z.object({
   spotCode: z.number().int().nullable().optional(),
   position: z.enum(['TOP_RIGHT', 'BOTTOM_RIGHT', 'TOP_LEFT', 'BOTTOM_LEFT']).default('TOP_RIGHT'),
   size: z.enum(['S', 'M', 'L']).default('M'),
-  // Phase 1 は ALWAYS のみ。BETWEEN_ADS / INTERVAL / ALERT_ONLY は Phase 2。
-  mode: z.enum(['ALWAYS']).default('ALWAYS'),
+  mode: WbgtModeSchema.default('ALWAYS'),
+  // BETWEEN_ADS: 広告切替後に何秒間表示するか (デフォルト 5 秒)
+  betweenAdsSec: z.number().int().min(1).max(60).default(5),
+  // INTERVAL: M 分ごとに表示
+  intervalMinutes: z.number().int().min(1).max(180).default(10),
+  // INTERVAL: 表示しっぱなしの秒数
+  intervalShowSec: z.number().int().min(1).max(300).default(30),
+  // ALERT_ONLY: この警戒レベル以上で表示 (3=警戒, 4=厳重警戒, 5=危険)
+  alertThreshold: z.number().int().min(1).max(5).default(3),
 });
 export type WbgtConfig = z.infer<typeof WbgtConfigSchema>;
 
 export function parseWbgtConfig(raw: unknown): WbgtConfig {
   const r = WbgtConfigSchema.safeParse(raw ?? {});
   if (r.success) return r.data;
-  return { enabled: false, position: 'TOP_RIGHT', size: 'M', mode: 'ALWAYS' };
+  return {
+    enabled: false,
+    position: 'TOP_RIGHT',
+    size: 'M',
+    mode: 'ALWAYS',
+    betweenAdsSec: 5,
+    intervalMinutes: 10,
+    intervalShowSec: 30,
+    alertThreshold: 3,
+  };
 }
 
 // /api/player/config が返すブロック
@@ -140,7 +164,11 @@ export type WbgtPlayerPayload = {
   measuredAt: string; // ISO
   position: WbgtConfig['position'];
   size: WbgtConfig['size'];
-  mode: WbgtConfig['mode'];
+  mode: WbgtMode;
+  betweenAdsSec: number;
+  intervalMinutes: number;
+  intervalShowSec: number;
+  alertThreshold: number;
 };
 
 // MOE API レスポンス1行

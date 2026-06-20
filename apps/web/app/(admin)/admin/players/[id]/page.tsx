@@ -310,10 +310,15 @@ export default async function PlayerDetailPage({
 
           <WbgtPrefSpotSelector
             // 保存後に key を変えて remount → 新しい defaultValue を反映
-            key={`wbgt-selector-${wbgtConfig.prefecture ?? 'none'}-${wbgtConfig.spotCode ?? 'pref'}`}
+            key={`wbgt-selector-${wbgtConfig.prefecture ?? 'none'}-${wbgtConfig.spotCode ?? 'pref'}-${wbgtConfig.mode}`}
             prefectures={PREFECTURES}
             initialPrefecture={wbgtConfig.prefecture ?? null}
             initialSpotCode={wbgtConfig.spotCode ?? null}
+            initialMode={wbgtConfig.mode}
+            initialBetweenAdsSec={wbgtConfig.betweenAdsSec}
+            initialIntervalMinutes={wbgtConfig.intervalMinutes}
+            initialIntervalShowSec={wbgtConfig.intervalShowSec}
+            initialAlertThreshold={wbgtConfig.alertThreshold}
             allSpots={wbgtSpots}
           />
 
@@ -357,10 +362,6 @@ export default async function PlayerDetailPage({
               </span>
             </div>
           )}
-
-          <p className="text-xs text-neutral-500">
-            ※ 表示タイミングは Phase 1 では「常時」のみ。広告と広告の間 / 警戒レベル以上のみ表示 などは今後追加予定。
-          </p>
 
           <button
             type="submit"
