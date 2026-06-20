@@ -20,34 +20,47 @@ export const maxDuration = 60;
 
 async function ingest() {
   const rows = await fetchAllWbgtSamples();
-  let written = 0;
   let skipped = 0;
 
-  // 同じ wbgt_no で複数時刻 (現在時刻と1時間前等) が返るので、最新だけ残す。
+  // 同じ wbgt_no で複数時刻 (現在時刻と1時間前等) が返るので、
+  // **値が入っている** 最新の行だけを残す (未来側の行は wbgt_WO=null で来る)。
   const byWbgtNo = new Map<number, typeof rows[number]>();
   for (const r of rows) {
+    if (r.wbgt_WO === null) continue;
     const existing = byWbgtNo.get(r.wbgt_no);
     if (!existing || r.wbgt_date > existing.wbgt_date) {
       byWbgtNo.set(r.wbgt_no, r);
     }
   }
 
+  const data: { wbgtNo: number; measuredAt: Date; prefCd: number; wbgtC: number }[] = [];
   for (const r of byWbgtNo.values()) {
+    if (r.wbgt_WO === null) {
+      skipped++;
+      continue; // 未来の時間帯は null になる
+    }
     const wbgtC = parseFloat(r.wbgt_WO);
     if (!Number.isFinite(wbgtC)) {
       skipped++;
       continue;
     }
-    const measuredAt = parseWbgtDate(r.wbgt_date);
-    await prisma.wbgtSample.upsert({
-      where: { wbgtNo_measuredAt: { wbgtNo: r.wbgt_no, measuredAt } },
-      create: { wbgtNo: r.wbgt_no, measuredAt, prefCd: r.pref_cd, wbgtC },
-      update: { wbgtC, prefCd: r.pref_cd },
+    data.push({
+      wbgtNo: r.wbgt_no,
+      measuredAt: parseWbgtDate(r.wbgt_date),
+      prefCd: r.pref_cd,
+      wbgtC,
     });
-    written++;
   }
 
-  return { written, skipped, totalRows: rows.length };
+  // 個別 upsert 794 回 = タイムアウト確実 → 一括 createMany(skipDuplicates) で済ます。
+  // 同じ measuredAt の値は変わらないという前提 (環境省の確定値) なので skipDuplicates で
+  // 既存行を無視しても問題ない。新しい measuredAt は新行として挿入される。
+  const result = await prisma.wbgtSample.createMany({
+    data,
+    skipDuplicates: true,
+  });
+
+  return { written: result.count, skipped, totalRows: rows.length };
 }
 
 export async function POST(request: Request) {

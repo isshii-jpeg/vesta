@@ -33,37 +33,27 @@ async function ingest() {
   const csv = await fetchMaster();
   const spots = parseSpotMasterCsv(csv);
 
-  let written = 0;
-  for (const s of spots) {
-    // prefCds: 都道府県の office code をすべて入れる (検索しやすさのため)
-    const prefCds = PREFECTURE_TO_PREF_CDS[s.prefectureName] ?? [];
-    await prisma.wbgtSpot.upsert({
-      where: { wbgtNo: s.wbgtNo },
-      create: {
-        wbgtNo: s.wbgtNo,
-        prefectureName: s.prefectureName,
-        regionName: s.regionName,
-        subregionName: s.subregionName,
-        spotName: s.spotName,
-        location: s.location,
-        latitude: s.latitude,
-        longitude: s.longitude,
-        prefCds,
-      },
-      update: {
-        prefectureName: s.prefectureName,
-        regionName: s.regionName,
-        subregionName: s.subregionName,
-        spotName: s.spotName,
-        location: s.location,
-        latitude: s.latitude,
-        longitude: s.longitude,
-        prefCds,
-      },
-    });
-    written++;
-  }
-  return { written, totalRows: spots.length };
+  // 全削除 + createMany で一気に書き直す。
+  // マスタは月次更新なので一旦消して入れ直しても運用上問題ない。
+  // (個別 upsert を 865 回回すと serverless 関数のタイムアウトに当たる)
+  const data = spots.map((s) => ({
+    wbgtNo: s.wbgtNo,
+    prefectureName: s.prefectureName,
+    regionName: s.regionName,
+    subregionName: s.subregionName,
+    spotName: s.spotName,
+    location: s.location,
+    latitude: s.latitude,
+    longitude: s.longitude,
+    prefCds: PREFECTURE_TO_PREF_CDS[s.prefectureName] ?? [],
+  }));
+
+  await prisma.$transaction([
+    prisma.wbgtSpot.deleteMany({}),
+    prisma.wbgtSpot.createMany({ data }),
+  ]);
+
+  return { written: data.length, totalRows: spots.length };
 }
 
 export async function POST(request: Request) {

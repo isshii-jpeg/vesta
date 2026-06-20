@@ -172,11 +172,12 @@ export type WbgtPlayerPayload = {
 };
 
 // MOE API レスポンス1行
+// 注: wbgt_WO はまだ確定値の出ていない時間帯 (近未来) は null になる。
 const SurveyRowSchema = z.object({
   wbgt_no: z.number(),
   wbgt_date: z.string(),
   pref_cd: z.number(),
-  wbgt_WO: z.string(),
+  wbgt_WO: z.string().nullable(),
 });
 
 const SurveyResponseSchema = z.object({
