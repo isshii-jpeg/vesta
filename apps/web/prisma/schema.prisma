@@ -293,6 +293,9 @@ model Player {
   // 時間帯別プレイリスト ([{fromHour,toHour,playlistId}, ...])。
   // 空 [] なら assignedPlaylistId をそのまま使う。マッチする時間帯があれば優先。
   playlistSlotsJson  Json         @default("[]")
+  // WBGT (熱中症指数) オーバーレイ設定。lib/wbgt.ts の WbgtConfig 形式。
+  // {} なら表示無し (デフォルト)。
+  wbgtConfigJson     Json         @default("{}")
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 
@@ -306,6 +309,20 @@ model Player {
   @@index([status])
   @@index([mode])
   @@index([tier])
+}
+
+// 環境省 熱中症予防情報サイトから取り込んだ暑さ指数 (WBGT) 観測値。
+// cron で /api/v1/getSurveyData?location_type=3 を 30 分ごとに upsert する。
+model WbgtSample {
+  // wbgt_no (環境省地点番号, 5桁) + wbgt_date (観測日時) で一意
+  wbgtNo     Int
+  measuredAt DateTime
+  prefCd     Int      // 環境省 pref_cd (1-2桁 mainland, 9194 for Okinawa)
+  wbgtC      Float    // 暑さ指数 (°C)
+  fetchedAt  DateTime @default(now())
+
+  @@id([wbgtNo, measuredAt])
+  @@index([prefCd, measuredAt(sort: Desc)])
 }
 
 model Playlist {

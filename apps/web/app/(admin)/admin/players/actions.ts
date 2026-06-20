@@ -7,6 +7,7 @@ import { requireAdmin } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { generateApiKey } from '@/lib/api-key';
 import { PlaylistSlotsSchema } from '@/lib/playlist-slots';
+import { WbgtConfigSchema, PREFECTURES } from '@/lib/wbgt';
 
 const CreateSchema = z.object({
   name: z.string().min(1).max(100),
@@ -160,6 +161,49 @@ export async function updatePlayerPlaylistSlots(playerId: string, formData: Form
   await prisma.player.update({
     where: { id: playerId },
     data: { playlistSlotsJson: slots },
+  });
+  revalidatePath(`/admin/players/${playerId}`);
+}
+
+// WBGT 表示設定。Phase 1 は enabled / prefecture / position / size のみ。
+const WbgtFormSchema = z.object({
+  enabled: z.string().optional(),
+  prefecture: z.string().optional(),
+  position: z.enum(['TOP_RIGHT', 'BOTTOM_RIGHT', 'TOP_LEFT', 'BOTTOM_LEFT']).optional(),
+  size: z.enum(['S', 'M', 'L']).optional(),
+});
+
+export async function updatePlayerWbgtConfig(playerId: string, formData: FormData) {
+  await requireAdmin();
+  const parsed = WbgtFormSchema.safeParse({
+    enabled: formData.get('enabled') ?? undefined,
+    prefecture: formData.get('prefecture') ?? undefined,
+    position: formData.get('position') ?? undefined,
+    size: formData.get('size') ?? undefined,
+  });
+  if (!parsed.success) throw new Error('WBGT 設定の入力に誤りがあります');
+
+  const enabled = parsed.data.enabled === 'on';
+  const prefRaw = parsed.data.prefecture;
+  const prefecture =
+    prefRaw && (PREFECTURES as readonly string[]).includes(prefRaw) ? prefRaw : undefined;
+
+  // 有効なのに都道府県未選択は弾く (config エンドポイントが何も返せなくなるため)
+  if (enabled && !prefecture) {
+    throw new Error('表示するには都道府県を選択してください');
+  }
+
+  const config = WbgtConfigSchema.parse({
+    enabled,
+    prefecture,
+    position: parsed.data.position ?? 'TOP_RIGHT',
+    size: parsed.data.size ?? 'M',
+    mode: 'ALWAYS',
+  });
+
+  await prisma.player.update({
+    where: { id: playerId },
+    data: { wbgtConfigJson: config },
   });
   revalidatePath(`/admin/players/${playerId}`);
 }

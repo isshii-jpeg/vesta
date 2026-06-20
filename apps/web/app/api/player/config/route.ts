@@ -15,6 +15,12 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticatePlayer } from '@/lib/player-auth';
 import { isWithinSchedule, parseSchedule } from '@/lib/schedule';
 import { parsePlaylistSlots, currentSlot } from '@/lib/playlist-slots';
+import {
+  PREFECTURE_TO_PREF_CDS,
+  parseWbgtConfig,
+  levelFromC,
+  LEVEL_LABEL,
+} from '@/lib/wbgt';
 import type { PlayerConfig } from '@matchup/shared-types';
 import type { Ad, Campaign } from '@prisma/client';
 
@@ -135,11 +141,46 @@ export async function GET(request: Request) {
     }
   }
 
+  // ── WBGT オーバーレイ ──
+  // 端末設定で enabled かつ prefecture 指定があれば、該当 prefecture の最新値を返す。
+  // 1 prefecture が複数 pref_cd を持つ場合 (北海道) は全 pref_cd の中で最も高い WBGT を採用 (安全側)。
+  let wbgtOut: PlayerConfig['wbgt'] = null;
+  const wbgtCfg = parseWbgtConfig(player.wbgtConfigJson);
+  if (wbgtCfg.enabled && wbgtCfg.prefecture) {
+    const prefCds = PREFECTURE_TO_PREF_CDS[wbgtCfg.prefecture];
+    // 過去 3 時間以内のサンプルから最新の measuredAt のものだけを採用
+    const cutoff = new Date(now.getTime() - 3 * 60 * 60 * 1000);
+    const samples = await prisma.wbgtSample.findMany({
+      where: { prefCd: { in: prefCds }, measuredAt: { gte: cutoff } },
+      orderBy: { measuredAt: 'desc' },
+      take: 200,
+    });
+    if (samples.length > 0) {
+      const latestAt = samples[0]!.measuredAt;
+      const latestBatch = samples.filter(
+        (s) => s.measuredAt.getTime() === latestAt.getTime(),
+      );
+      const maxC = Math.max(...latestBatch.map((s) => s.wbgtC));
+      const level = levelFromC(maxC);
+      wbgtOut = {
+        prefecture: wbgtCfg.prefecture,
+        wbgtC: Math.round(maxC * 10) / 10,
+        level,
+        levelLabel: LEVEL_LABEL[level],
+        measuredAt: latestAt.toISOString(),
+        position: wbgtCfg.position,
+        size: wbgtCfg.size,
+        mode: wbgtCfg.mode,
+      };
+    }
+  }
+
   const response: PlayerConfig = {
     playerId: player.id,
     mode: player.mode,
     playlist: playlistOut,
     ruleset: rulesetOut,
+    wbgt: wbgtOut,
   };
 
   return NextResponse.json(response, {

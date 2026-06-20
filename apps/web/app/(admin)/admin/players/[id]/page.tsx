@@ -4,6 +4,13 @@ import { prisma } from '@/lib/prisma';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
 import { parseSchedule, isWithinSchedule, describeSchedule } from '@/lib/schedule';
 import { parsePlaylistSlots, currentSlot, describeSlot } from '@/lib/playlist-slots';
+import {
+  PREFECTURES,
+  PREFECTURE_TO_PREF_CDS,
+  parseWbgtConfig,
+  levelFromC,
+  LEVEL_LABEL,
+} from '@/lib/wbgt';
 import { AutoRefresh } from '@/components/auto-refresh';
 import {
   updatePlayerMode,
@@ -11,6 +18,7 @@ import {
   deletePlayer,
   updatePlayerAssignment,
   updatePlayerSchedule,
+  updatePlayerWbgtConfig,
 } from '../actions';
 import { ApiKeyReveal } from './api-key-reveal';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
@@ -52,6 +60,29 @@ export default async function PlayerDetailPage({
   const activeSlotPlaylistName = activeSlot
     ? playlists.find((p) => p.id === activeSlot.playlistId)?.name ?? '(削除済み)'
     : null;
+
+  const wbgtConfig = parseWbgtConfig(player.wbgtConfigJson);
+  // 現在の表示プレビュー用 (選択中の都道府県の最新 WBGT)。
+  let wbgtPreview: { wbgtC: number; level: number; measuredAt: Date } | null = null;
+  if (wbgtConfig.prefecture) {
+    const prefCds = PREFECTURE_TO_PREF_CDS[wbgtConfig.prefecture];
+    const cutoff = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    const samples = await prisma.wbgtSample.findMany({
+      where: { prefCd: { in: prefCds }, measuredAt: { gte: cutoff } },
+      orderBy: { measuredAt: 'desc' },
+      take: 200,
+    });
+    if (samples.length > 0) {
+      const latestAt = samples[0]!.measuredAt;
+      const latestBatch = samples.filter((s) => s.measuredAt.getTime() === latestAt.getTime());
+      const maxC = Math.max(...latestBatch.map((s) => s.wbgtC));
+      wbgtPreview = {
+        wbgtC: Math.round(maxC * 10) / 10,
+        level: levelFromC(maxC),
+        measuredAt: latestAt,
+      };
+    }
+  }
   const isAlwaysOn =
     (!schedule.daysOfWeek || schedule.daysOfWeek.length === 0) &&
     (!schedule.timeRanges || schedule.timeRanges.length === 0);
@@ -232,6 +263,93 @@ export default async function PlayerDetailPage({
             className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
           >
             割当を保存
+          </button>
+        </form>
+      </section>
+
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">熱中症指数 (WBGT) オーバーレイ</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          環境省「熱中症予防情報サイト」の暑さ指数を画面隅に常時表示します。
+          データは 30 分間隔で取り込み。表示時はクレジット (「データ提供: 環境省 熱中症予防情報サイト」) も自動的に下部に表示されます。
+        </p>
+        <form action={updatePlayerWbgtConfig.bind(null, player.id)} className="mt-4 space-y-4">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              name="enabled"
+              key={`wbgt-enabled-${wbgtConfig.enabled}`}
+              defaultChecked={wbgtConfig.enabled}
+              className="h-4 w-4 rounded border-neutral-300"
+            />
+            <span className="text-sm font-medium">この端末で表示する</span>
+          </label>
+
+          <label className="block">
+            <span className="text-sm font-medium">対象の都道府県</span>
+            <select
+              name="prefecture"
+              key={`wbgt-pref-${wbgtConfig.prefecture ?? 'none'}`}
+              defaultValue={wbgtConfig.prefecture ?? ''}
+              className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            >
+              <option value="">— 未選択 —</option>
+              {PREFECTURES.map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          </label>
+
+          <div className="grid grid-cols-2 gap-4">
+            <label className="block">
+              <span className="text-sm font-medium">表示位置</span>
+              <select
+                name="position"
+                key={`wbgt-pos-${wbgtConfig.position}`}
+                defaultValue={wbgtConfig.position}
+                className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              >
+                <option value="TOP_RIGHT">右上</option>
+                <option value="BOTTOM_RIGHT">右下</option>
+                <option value="TOP_LEFT">左上</option>
+                <option value="BOTTOM_LEFT">左下</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">サイズ</span>
+              <select
+                name="size"
+                key={`wbgt-size-${wbgtConfig.size}`}
+                defaultValue={wbgtConfig.size}
+                className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              >
+                <option value="S">小</option>
+                <option value="M">中</option>
+                <option value="L">大</option>
+              </select>
+            </label>
+          </div>
+
+          {wbgtPreview && wbgtConfig.prefecture && (
+            <div className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm">
+              <span className="font-medium">{wbgtConfig.prefecture}</span> の最新値: {' '}
+              <span className="font-mono">{wbgtPreview.wbgtC.toFixed(1)}℃</span> · {' '}
+              <span>{LEVEL_LABEL[wbgtPreview.level as 1|2|3|4|5]}</span>
+              <span className="ml-2 text-xs text-neutral-500">
+                ({wbgtPreview.measuredAt.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })})
+              </span>
+            </div>
+          )}
+
+          <p className="text-xs text-neutral-500">
+            ※ 表示タイミングは Phase 1 では「常時」のみ。広告と広告の間 / 警戒レベル以上のみ表示 などは今後追加予定。
+          </p>
+
+          <button
+            type="submit"
+            className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+          >
+            保存
           </button>
         </form>
       </section>

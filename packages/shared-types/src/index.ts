@@ -92,6 +92,20 @@ export const PlayerConfigSchema = z.object({
       ),
     })
     .nullable(),
+  // WBGT (熱中症指数) オーバーレイ。null なら表示無し。
+  wbgt: z
+    .object({
+      prefecture: z.string(),
+      wbgtC: z.number(),
+      level: z.number().int().min(1).max(5),
+      levelLabel: z.string(),
+      measuredAt: z.string().datetime(),
+      position: z.enum(['TOP_RIGHT', 'BOTTOM_RIGHT', 'TOP_LEFT', 'BOTTOM_LEFT']),
+      size: z.enum(['S', 'M', 'L']),
+      mode: z.enum(['ALWAYS']),
+    })
+    .nullable()
+    .optional(),
 });
 export type PlayerConfig = z.infer<typeof PlayerConfigSchema>;
 
