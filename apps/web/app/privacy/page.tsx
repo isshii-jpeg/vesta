@@ -13,9 +13,8 @@ export default function PrivacyPage() {
   return (
     <main className="mx-auto max-w-3xl space-y-8 px-6 py-12">
       <header className="border-b border-neutral-200 pb-6">
-        <Link href="/" className="flex items-center gap-2">
-          <BrandMark size={20} />
-          <span className="font-bold">MatchUp</span>
+        <Link href="/" className="inline-block">
+          <BrandMark size={32} variant="wordmark" />
         </Link>
         <h1 className="mt-4 text-3xl font-bold">プライバシーに関するお知らせ</h1>
         <p className="mt-2 text-sm text-neutral-600">

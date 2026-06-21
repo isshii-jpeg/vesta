@@ -21,6 +21,8 @@
 
     <application
         android:label="MatchUp Player"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"
         android:supportsRtl="true"
         android:theme="@style/Theme.MatchUp"

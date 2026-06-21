@@ -59,9 +59,9 @@ export function AdminSidebar({
 
   return (
     <aside className="flex h-screen w-60 shrink-0 flex-col border-r border-neutral-200 bg-white">
-      <Link href="/admin" className="flex items-center gap-2 border-b border-neutral-200 px-5 py-4">
-        <BrandMark size={22} />
-        <span className="font-bold">MatchUp 管理</span>
+      <Link href="/admin" className="flex items-center gap-3 border-b border-neutral-200 px-5 py-4">
+        <BrandMark size={28} variant="icon" />
+        <span className="text-sm font-bold text-neutral-700">管理コンソール</span>
       </Link>
 
       <nav className="flex-1 overflow-y-auto px-3 py-4">
