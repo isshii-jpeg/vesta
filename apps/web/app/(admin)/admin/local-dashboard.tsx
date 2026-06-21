@@ -1,7 +1,11 @@
 // ローカル管理者専用のダッシュボード。
-// クイック公開カード + 直近の公開リストの 2 セクションだけ。
+// クイック公開カード + 直近の公開リストの 2 セクション。
 //
-// /admin/page.tsx から requireAdmin() 済みの user を受け取って表示する。
+// per-device 自動プレイリストモデル:
+// - 「直近の公開」= ローカル管理者が createdById で作った Ad の中で
+//   現在何らかのプレイリストに残っているもの。各 Ad について「どの端末に
+//   配信中か」を PlaylistItem → Playlist → Player.assignedPlaylistId で逆引き。
+// - 「公開停止」は Ad を全プレイリストから外して Ad ごと削除する。
 
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
@@ -10,11 +14,13 @@ import { deriveStatus } from '@/lib/player-status';
 import { QuickPublishCard, type QuickPublishDevice } from './quick-publish';
 import { UnpublishButton } from './unpublish-button';
 
+const RECENT_LIMIT = 10;
+
 export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
   // 担当端末
   const devicesRaw = await prisma.player.findMany({
     where: { createdById: user.id },
-    select: { id: true, name: true, location: true, lastSeenAt: true },
+    select: { id: true, name: true, location: true, lastSeenAt: true, assignedPlaylistId: true },
     orderBy: { name: 'asc' },
   });
   const devices: QuickPublishDevice[] = devicesRaw.map((d) => ({
@@ -24,22 +30,57 @@ export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
     online: deriveStatus(d.lastSeenAt) === 'ONLINE',
   }));
 
-  // 自動プレイリスト + 最新 10 件のクイック公開
-  const autoPlaylist = await prisma.playlist.findFirst({
-    where: { createdById: user.id, name: `自動公開: ${user.email}` },
-    select: {
-      id: true,
-      items: {
-        orderBy: { orderIndex: 'desc' },
-        take: 10,
-        include: {
-          ad: { select: { id: true, title: true, mediaType: true, createdAt: true } },
-        },
-      },
-      players: { select: { id: true, name: true } },
-    },
+  // 自動プレイリスト (= このローカル管理者が作ったプレイリストの集合) の id 一覧
+  const adminPlaylists = await prisma.playlist.findMany({
+    where: { createdById: user.id },
+    select: { id: true },
   });
-  const attachedPlayers = autoPlaylist?.players ?? [];
+  const adminPlaylistIds = adminPlaylists.map((p) => p.id);
+
+  // 自分の Ad の中で何らかのプレイリストアイテムとして残っているもの (最新順)
+  const recentAds = await prisma.ad.findMany({
+    where: { createdById: user.id, playlistItems: { some: {} } },
+    include: {
+      playlistItems: {
+        where: { playlistId: { in: adminPlaylistIds } },
+        select: { playlistId: true },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: RECENT_LIMIT,
+  });
+
+  // Ad → 配信中の端末名リスト を作るための逆引きテーブル
+  // playlistId → 端末名 のマップ
+  const attachedDevicesByPlaylist = new Map<string, { id: string; name: string }[]>();
+  for (const d of devicesRaw) {
+    if (!d.assignedPlaylistId) continue;
+    const arr = attachedDevicesByPlaylist.get(d.assignedPlaylistId) ?? [];
+    arr.push({ id: d.id, name: d.name });
+    attachedDevicesByPlaylist.set(d.assignedPlaylistId, arr);
+  }
+
+  const recentEntries = recentAds.map((ad) => {
+    const playlistIds = new Set(ad.playlistItems.map((pi) => pi.playlistId));
+    const targetDevices = Array.from(playlistIds).flatMap(
+      (pid) => attachedDevicesByPlaylist.get(pid) ?? [],
+    );
+    // 重複端末 (1端末が複数プレイリストにいる病的なケース) は id でユニーク化
+    const uniq = new Map<string, { id: string; name: string }>();
+    for (const d of targetDevices) uniq.set(d.id, d);
+    return {
+      id: ad.id,
+      title: ad.title,
+      mediaType: ad.mediaType,
+      createdAt: ad.createdAt,
+      targetDevices: Array.from(uniq.values()),
+    };
+  });
+
+  const totalLiveAds = recentEntries.length;
+  const totalAttachedDevices = new Set(
+    recentEntries.flatMap((e) => e.targetDevices.map((d) => d.id)),
+  ).size;
 
   return (
     <div className="space-y-8">
@@ -47,6 +88,7 @@ export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
         <h1 className="text-2xl font-bold">ダッシュボード</h1>
         <p className="mt-1 text-sm text-neutral-600">
           動画 / 画像をアップロードして、選択した端末に即座に公開できます。
+          公開先は端末ごとに独立して管理されるので、A だけに出す/A&B に出す が混在しても安全です。
         </p>
       </div>
 
@@ -69,11 +111,11 @@ export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
               </div>
               <div className="flex justify-between">
                 <dt className="text-neutral-600">公開中の素材</dt>
-                <dd className="font-mono">{autoPlaylist?.items.length ?? 0}</dd>
+                <dd className="font-mono">{totalLiveAds}</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-neutral-600">配信中の端末</dt>
-                <dd className="font-mono">{attachedPlayers.length}</dd>
+                <dd className="font-mono">{totalAttachedDevices}</dd>
               </div>
             </dl>
             <div className="mt-3 border-t border-neutral-100 pt-3 text-xs text-neutral-500">
@@ -93,42 +135,55 @@ export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
       <section className="rounded-xl border border-neutral-200 bg-white p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">直近の公開</h2>
-          {attachedPlayers.length > 0 && (
-            <span className="text-xs text-neutral-500">
-              現在 {attachedPlayers.length} 台に配信中:{' '}
-              {attachedPlayers
-                .slice(0, 3)
-                .map((p) => p.name)
-                .join(', ')}
-              {attachedPlayers.length > 3 && ` 他 ${attachedPlayers.length - 3} 台`}
-            </span>
-          )}
+          <span className="text-xs text-neutral-500">
+            素材ごとに配信先端末を表示します
+          </span>
         </div>
-        {!autoPlaylist || autoPlaylist.items.length === 0 ? (
+        {recentEntries.length === 0 ? (
           <p className="mt-6 rounded-md border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500">
             まだ公開した素材はありません
           </p>
         ) : (
           <ul className="mt-4 divide-y divide-neutral-100">
-            {autoPlaylist.items.map((it) => (
+            {recentEntries.map((it) => (
               <li
                 key={it.id}
-                className="flex items-center justify-between gap-3 py-3 text-sm"
+                className="flex flex-col gap-2 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="text-xl">
-                    {it.ad.mediaType === 'VIDEO' ? '🎬' : '🖼️'}
+                    {it.mediaType === 'VIDEO' ? '🎬' : '🖼️'}
                   </span>
                   <div className="min-w-0">
-                    <div className="truncate font-medium">{it.ad.title}</div>
+                    <div className="truncate font-medium">{it.title}</div>
                     <div className="text-xs text-neutral-500">
-                      {new Date(it.ad.createdAt).toLocaleString('ja-JP', {
+                      {new Date(it.createdAt).toLocaleString('ja-JP', {
                         timeZone: 'Asia/Tokyo',
                       })}
                     </div>
                   </div>
                 </div>
-                <UnpublishButton adId={it.ad.id} title={it.ad.title} />
+                <div className="flex items-center gap-3 sm:flex-shrink-0">
+                  <div className="text-xs">
+                    {it.targetDevices.length === 0 ? (
+                      <span className="text-neutral-400">どの端末にも配信されていません</span>
+                    ) : (
+                      <>
+                        <span className="font-medium text-neutral-700">
+                          {it.targetDevices.length} 台
+                        </span>
+                        <span className="ml-1 text-neutral-500">
+                          ({it.targetDevices
+                            .slice(0, 3)
+                            .map((d) => d.name)
+                            .join(', ')}
+                          {it.targetDevices.length > 3 && ` 他 ${it.targetDevices.length - 3}`})
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <UnpublishButton adId={it.id} title={it.title} />
+                </div>
               </li>
             ))}
           </ul>

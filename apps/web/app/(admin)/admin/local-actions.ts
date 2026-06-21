@@ -2,12 +2,17 @@
 
 // ローカル管理者ダッシュボードの「クイック公開」フロー用 server actions。
 //
-// 設計:
-// - ローカル管理者ごとに 1 つの自動プレイリスト (`自動公開: <email>`) を裏で保持
-// - アップロード → 自動プレイリスト末尾に追加 → 選択された端末を全部このプレイリストに割当
-// - ユーザーには「プレイリスト」概念は見せず、「公開」というアクションだけ提示
+// モデル: 端末ごとに自動プレイリスト (`自動公開: <端末名>`) を 1 つ持つ。
+//   - アップロード → 選択された各端末の自動プレイリストの末尾に Ad を追加
+//   - 同じ Ad row が複数のプレイリストに参照される (PlaylistItem を端末ごとに作る)
+//   - 「端末ごとに違う内容が出る」要件にもこの形で対応できる
 //
-// 直接アップロードは Supabase Storage 署名 URL (prepareAssetUpload) を再利用する。
+// 例: A,B,C に共通アド + A だけに別アド を順に公開すると
+//   A の自動プレイリスト: [共通, A限定]
+//   B/C の自動プレイリスト: [共通]
+//
+// ユーザーには「プレイリスト」概念は見せず、「公開」というアクションだけ提示する。
+
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth';
@@ -22,14 +27,32 @@ async function getOpsOrgId(): Promise<string> {
   return org.id;
 }
 
-// ローカル管理者用の自動プレイリスト ID。無ければ作成。
-async function findOrCreateAutoPlaylist(userId: string, userEmail: string): Promise<string> {
-  const name = `自動公開: ${userEmail}`;
-  const existing = await prisma.playlist.findFirst({
-    where: { createdById: userId, name },
-    select: { id: true },
+// 命名規約: `自動公開: <端末名>`。複数のローカル管理者が共同で使うケースは
+// 想定せず、Player.createdById = local admin の 1 対 1 関係を前提とする
+// (createdById で playlist owner を引っぱれる)。
+function autoPlaylistName(playerName: string): string {
+  return `自動公開: ${playerName}`;
+}
+
+async function findOrCreateAutoPlaylistFor(
+  userId: string,
+  playerId: string,
+  playerName: string,
+): Promise<string> {
+  const name = autoPlaylistName(playerName);
+  // 端末名の変更にも追従できるよう、まずは端末の assignedPlaylistId を確認
+  const player = await prisma.player.findUnique({
+    where: { id: playerId },
+    select: { assignedPlaylistId: true, assignedPlaylist: { select: { createdById: true, name: true } } },
   });
-  if (existing) return existing.id;
+  if (player?.assignedPlaylistId && player.assignedPlaylist?.createdById === userId) {
+    // この端末は既に自分の自動プレイリストを持っている。名前が古ければ更新
+    if (player.assignedPlaylist.name !== name) {
+      await prisma.playlist.update({ where: { id: player.assignedPlaylistId }, data: { name } });
+    }
+    return player.assignedPlaylistId;
+  }
+  // 新規作成
   const created = await prisma.playlist.create({
     data: { name, createdById: userId },
     select: { id: true },
@@ -37,9 +60,7 @@ async function findOrCreateAutoPlaylist(userId: string, userEmail: string): Prom
   return created.id;
 }
 
-// アップロード用の署名 URL を発行 (admin/assets/actions.ts の prepareAssetUpload と同等)。
-// 別のモジュールから呼ばせるとサーバアクションの循環依存になりがちなので、
-// 同じロジックをローカル用に再実装する。
+// アップロード用の署名 URL を発行 (assets/actions.ts の prepareAssetUpload と同形)。
 const PrepareSchema = z.object({
   fileName: z.string().min(1).max(255),
   mimeType: z.string(),
@@ -66,13 +87,12 @@ export async function prepareLocalUpload(
   return { objectPath: data.path, token: data.token };
 }
 
-// 公開フロー本体: Ad 作成 + 自動プレイリスト追加 + 端末割当。
+// 公開フロー本体: 1 つの Ad を作成し、選択された各端末の自動プレイリストに同時に追加する。
 const QuickPublishSchema = z.object({
   objectPath: z.string().min(1),
   title: z.string().min(1).max(200),
   durationSec: z.number().int().min(1).max(600),
   mimeType: z.string(),
-  // ローカル管理者が所有している端末 ID リスト (UI で選択された)
   deviceIds: z.array(z.string().min(1)).min(1),
 });
 
@@ -82,7 +102,7 @@ export async function quickPublishToDevices(input: {
   durationSec: number;
   mimeType: string;
   deviceIds: string[];
-}): Promise<{ adId: string; playlistId: string; attachedDeviceCount: number }> {
+}): Promise<{ adId: string; attachedDeviceCount: number }> {
   const user = await requireAdmin();
   const parsed = QuickPublishSchema.safeParse(input);
   if (!parsed.success) throw new Error('入力内容に誤りがあります');
@@ -92,10 +112,14 @@ export async function quickPublishToDevices(input: {
     throw new Error('不正な object path です');
   }
 
-  // 1. 自動プレイリストを取得 (または作成)
-  const playlistId = await findOrCreateAutoPlaylist(user.id, user.email);
+  // 1. このローカル管理者が所有している端末だけを許可
+  const ownedDevices = await prisma.player.findMany({
+    where: { id: { in: parsed.data.deviceIds }, createdById: user.id },
+    select: { id: true, name: true },
+  });
+  if (ownedDevices.length === 0) throw new Error('公開先の端末がありません');
 
-  // 2. Ad 作成
+  // 2. Ad を 1 件だけ作成
   const ad = await prisma.ad.create({
     data: {
       orgId: opsOrgId,
@@ -110,25 +134,26 @@ export async function quickPublishToDevices(input: {
     },
   });
 
-  // 3. 自動プレイリスト末尾に追加
-  const last = await prisma.playlistItem.findFirst({
-    where: { playlistId },
-    orderBy: { orderIndex: 'desc' },
-    select: { orderIndex: true },
-  });
-  await prisma.playlistItem.create({
-    data: {
-      playlistId,
-      adId: ad.id,
-      orderIndex: (last?.orderIndex ?? -1) + 1,
-    },
-  });
-
-  // 4. 端末を自動プレイリストに割当 (createdById でフィルタしてセキュリティ確保)
-  const updated = await prisma.player.updateMany({
-    where: { id: { in: parsed.data.deviceIds }, createdById: user.id },
-    data: { mode: 'PLAYLIST', assignedPlaylistId: playlistId },
-  });
+  // 3. 端末ごとに: 自動プレイリストを取得/作成 → 末尾に追加 → 端末を割当
+  for (const dev of ownedDevices) {
+    const playlistId = await findOrCreateAutoPlaylistFor(user.id, dev.id, dev.name);
+    const last = await prisma.playlistItem.findFirst({
+      where: { playlistId },
+      orderBy: { orderIndex: 'desc' },
+      select: { orderIndex: true },
+    });
+    await prisma.playlistItem.create({
+      data: {
+        playlistId,
+        adId: ad.id,
+        orderIndex: (last?.orderIndex ?? -1) + 1,
+      },
+    });
+    await prisma.player.update({
+      where: { id: dev.id },
+      data: { mode: 'PLAYLIST', assignedPlaylistId: playlistId },
+    });
+  }
 
   await audit({
     user,
@@ -137,20 +162,18 @@ export async function quickPublishToDevices(input: {
     targetId: ad.id,
     meta: {
       kind: 'quick_publish',
-      playlistId,
-      deviceIds: parsed.data.deviceIds,
-      attachedDeviceCount: updated.count,
+      deviceIds: ownedDevices.map((d) => d.id),
+      attachedDeviceCount: ownedDevices.length,
       title: parsed.data.title,
     },
   });
 
   revalidatePath('/admin');
   revalidatePath('/admin/players');
-  return { adId: ad.id, playlistId, attachedDeviceCount: updated.count };
+  return { adId: ad.id, attachedDeviceCount: ownedDevices.length };
 }
 
-// 直近公開リストの「削除」ボタンから呼ばれる。Ad を自動プレイリストから外す。
-// Ad 本体も削除して storage からも消す (ローカル管理者の作業領域なので完全削除でよい)。
+// 公開済み Ad を全端末のプレイリストから削除し、Ad 本体・Storage の実体ファイルも消す。
 export async function unpublishQuickItem(adId: string): Promise<void> {
   const user = await requireAdmin();
   const ad = await prisma.ad.findUnique({
@@ -159,6 +182,7 @@ export async function unpublishQuickItem(adId: string): Promise<void> {
   });
   if (!ad || ad.createdById !== user.id) throw new Error('権限がありません');
 
+  // 全プレイリストから外す (1 つの Ad が複数端末の自動プレイリストに入っている可能性)
   await prisma.playlistItem.deleteMany({ where: { adId } });
   const supabase = createAdminClient();
   await supabase.storage.from('ads').remove([ad.mediaUrl]);
