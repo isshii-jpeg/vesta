@@ -129,14 +129,31 @@ function MediaSlot({
       v.muted = true;
       void v.play().catch(() => handleVideoError());
 
-      // Watchdog: play() を呼んでから 2 秒経っても paused のままなら OMX が
-      // 静かにストールしている (error event 無しで止まる症状)。remount でリカバリ。
-      const stuckCheck = setTimeout(() => {
+      // 連続 Watchdog: 3 秒ごとに再生状態をチェック。再生可能 (readyState>=3)
+      // なのに「paused のまま」または「currentTime が進んでない」が 2 回連続したら
+      // 黙ってストールしてると判断して remount でリカバリ。
+      // - 単発の引っかかり (buffering 等) は許容
+      // - codec init で初回チェック時にまだ動いてないのは lastTime=-1 ガードで除外
+      let lastTime = -1;
+      let stuckCount = 0;
+      const watcher = setInterval(() => {
         const vv = videoRef.current;
-        if (!vv) return;
-        if (vv.paused && !vv.ended) handleVideoError();
-      }, 2000);
-      return () => clearTimeout(stuckCheck);
+        if (!vv || vv.ended) return;
+        const ready = vv.readyState >= 3;
+        const notAdvanced = lastTime >= 0 && vv.currentTime === lastTime;
+        const isStuck = ready && (vv.paused || notAdvanced);
+        if (isStuck) {
+          stuckCount += 1;
+          if (stuckCount >= 2) {
+            handleVideoError();
+            return;
+          }
+        } else {
+          stuckCount = 0;
+        }
+        lastTime = vv.currentTime;
+      }, 3000);
+      return () => clearInterval(watcher);
     } else {
       v.pause();
     }
