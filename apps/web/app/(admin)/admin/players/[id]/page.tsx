@@ -322,7 +322,7 @@ export default async function PlayerDetailPage({
         <div className="mt-4">
           <WbgtConfigForm
             // 保存後に key を変えて remount → 新しい initial 値を反映
-            key={`wbgt-form-${wbgtConfig.enabled}-${wbgtConfig.prefecture ?? 'none'}-${wbgtConfig.spotCode ?? 'pref'}-${wbgtConfig.mode}-${wbgtConfig.position}-${wbgtConfig.size}`}
+            key={`wbgt-form-${wbgtConfig.enabled}-${wbgtConfig.prefecture ?? 'none'}-${wbgtConfig.spotCode ?? 'pref'}-${wbgtConfig.mode}-${wbgtConfig.position}-${wbgtConfig.size}-${wbgtConfig.sizeScale}-${wbgtConfig.showSpotName}-${wbgtConfig.showLevelLabel}-${wbgtConfig.showCredit}`}
             formAction={updatePlayerWbgtConfig.bind(null, player.id)}
             prefectures={PREFECTURES}
             initialEnabled={wbgtConfig.enabled}
@@ -330,12 +330,21 @@ export default async function PlayerDetailPage({
             initialSpotCode={wbgtConfig.spotCode ?? null}
             initialPosition={wbgtConfig.position}
             initialSize={wbgtConfig.size}
+            initialSizeScale={wbgtConfig.sizeScale}
+            initialShowSpotName={wbgtConfig.showSpotName}
+            initialShowLevelLabel={wbgtConfig.showLevelLabel}
+            initialShowCredit={wbgtConfig.showCredit}
             initialMode={wbgtConfig.mode}
             initialBetweenAdsSec={wbgtConfig.betweenAdsSec}
             initialIntervalMinutes={wbgtConfig.intervalMinutes}
             initialIntervalShowSec={wbgtConfig.intervalShowSec}
             initialAlertThreshold={wbgtConfig.alertThreshold}
             allSpots={wbgtSpots}
+            previewWbgtC={wbgtPreview?.wbgtC}
+            previewLevel={wbgtPreview ? (wbgtPreview.level as 1 | 2 | 3 | 4 | 5) : undefined}
+            previewLevelLabel={
+              wbgtPreview ? LEVEL_LABEL[wbgtPreview.level as 1 | 2 | 3 | 4 | 5] : undefined
+            }
             previewSlot={
               wbgtPreview && wbgtConfig.prefecture ? (
                 <div className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm">

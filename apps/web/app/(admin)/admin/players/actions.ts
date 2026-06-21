@@ -169,12 +169,17 @@ export async function updatePlayerPlaylistSlots(playerId: string, formData: Form
 
 // WBGT 表示設定。Phase 2 から spotCode を任意で受ける。
 // Phase 3 で mode (ALWAYS/BETWEEN_ADS/INTERVAL/ALERT_ONLY) + 各サブ設定を追加。
+// Phase 4 で size に XL 追加 + sizeScale + showSpotName/showLevelLabel/showCredit。
 const WbgtFormSchema = z.object({
   enabled: z.string().optional(),
   prefecture: z.string().optional(),
   spotCode: z.string().optional(),
   position: z.enum(['TOP_RIGHT', 'BOTTOM_RIGHT', 'TOP_LEFT', 'BOTTOM_LEFT']).optional(),
-  size: z.enum(['S', 'M', 'L']).optional(),
+  size: z.enum(['S', 'M', 'L', 'XL']).optional(),
+  sizeScale: z.coerce.number().min(0.5).max(3).optional(),
+  showSpotName: z.string().optional(),
+  showLevelLabel: z.string().optional(),
+  showCredit: z.string().optional(),
   mode: z.enum(['ALWAYS', 'BETWEEN_ADS', 'INTERVAL', 'ALERT_ONLY']).optional(),
   betweenAdsSec: z.coerce.number().int().min(1).max(60).optional(),
   intervalMinutes: z.coerce.number().int().min(1).max(180).optional(),
@@ -190,6 +195,10 @@ export async function updatePlayerWbgtConfig(playerId: string, formData: FormDat
     spotCode: formData.get('spotCode') ?? undefined,
     position: formData.get('position') ?? undefined,
     size: formData.get('size') ?? undefined,
+    sizeScale: formData.get('sizeScale') ?? undefined,
+    showSpotName: formData.get('showSpotName') ?? undefined,
+    showLevelLabel: formData.get('showLevelLabel') ?? undefined,
+    showCredit: formData.get('showCredit') ?? undefined,
     mode: formData.get('mode') ?? undefined,
     betweenAdsSec: formData.get('betweenAdsSec') ?? undefined,
     intervalMinutes: formData.get('intervalMinutes') ?? undefined,
@@ -228,6 +237,10 @@ export async function updatePlayerWbgtConfig(playerId: string, formData: FormDat
     spotCode,
     position: parsed.data.position ?? 'TOP_RIGHT',
     size: parsed.data.size ?? 'M',
+    sizeScale: parsed.data.sizeScale ?? 1,
+    showSpotName: parsed.data.showSpotName === 'on',
+    showLevelLabel: parsed.data.showLevelLabel === 'on',
+    showCredit: parsed.data.showCredit === 'on',
     mode: parsed.data.mode ?? 'ALWAYS',
     betweenAdsSec: parsed.data.betweenAdsSec ?? 5,
     intervalMinutes: parsed.data.intervalMinutes ?? 10,

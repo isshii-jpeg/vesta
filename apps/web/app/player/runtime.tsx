@@ -225,15 +225,10 @@ function MediaSlot({
   );
 }
 
-// 環境省 WBGT (暑さ指数) オーバーレイ。4隅から position を選択、
-// 警戒レベルに応じて配色 (環境省サイトに準拠)。クレジット表記必須。
-const WBGT_LEVEL_COLORS: Record<number, { bg: string; fg: string }> = {
-  1: { bg: '#0091BB', fg: '#FFFFFF' },
-  2: { bg: '#00A1E9', fg: '#FFFFFF' },
-  3: { bg: '#FFE100', fg: '#222222' },
-  4: { bg: '#FF8C00', fg: '#FFFFFF' },
-  5: { bg: '#E60012', fg: '#FFFFFF' },
-};
+// 環境省 WBGT (暑さ指数) オーバーレイ。表示要素・サイズは管理画面で制御。
+// 実際のバッジ描画は components/wbgt-badge.tsx に寄せて、admin プレビューと共用する。
+import { WbgtBadge, badgePositionStyle } from '@/components/wbgt-badge';
+import { resolveScale } from '@/lib/wbgt';
 
 type WbgtPayload = NonNullable<PlayerConfig['wbgt']>;
 
@@ -284,50 +279,28 @@ function useWbgtVisible(payload: WbgtPayload, step: number): boolean {
 
 function WbgtOverlay({ payload, step }: { payload: WbgtPayload; step: number }) {
   const visible = useWbgtVisible(payload, step);
-  const colors = WBGT_LEVEL_COLORS[payload.level] ?? WBGT_LEVEL_COLORS[1]!;
   if (!visible) return null;
-  const posStyle: React.CSSProperties = (() => {
-    const m = '1.5vmin';
-    switch (payload.position) {
-      case 'TOP_LEFT': return { top: m, left: m };
-      case 'TOP_RIGHT': return { top: m, right: m };
-      case 'BOTTOM_LEFT': return { bottom: m, left: m };
-      case 'BOTTOM_RIGHT': return { bottom: m, right: m };
-    }
-  })();
-  const scale = payload.size === 'L' ? 1.5 : payload.size === 'S' ? 0.75 : 1;
+  const scale = resolveScale({ size: payload.size, sizeScale: payload.sizeScale });
   return (
     <div
       style={{
         position: 'fixed',
         zIndex: 40,
-        ...posStyle,
-        backgroundColor: colors.bg,
-        color: colors.fg,
-        padding: `${0.8 * scale}vmin ${1.4 * scale}vmin`,
-        borderRadius: `${0.8 * scale}vmin`,
-        boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
-        fontFamily: 'system-ui, -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif',
-        lineHeight: 1.15,
-        userSelect: 'none',
+        ...badgePositionStyle(payload.position),
       }}
-      aria-label={`暑さ指数 ${payload.wbgtC}度 ${payload.levelLabel}`}
     >
-      <div style={{ fontSize: `${1.0 * scale}vmin`, opacity: 0.85 }}>
-        {payload.spotName
-          ? `${payload.prefecture} ${payload.spotName} 暑さ指数`
-          : `${payload.prefecture} 暑さ指数`}
-      </div>
-      <div style={{ fontSize: `${3.6 * scale}vmin`, fontWeight: 700, letterSpacing: '0.02em' }}>
-        {payload.wbgtC.toFixed(1)}
-        <span style={{ fontSize: `${1.6 * scale}vmin`, marginLeft: '0.3em' }}>℃</span>
-      </div>
-      <div style={{ fontSize: `${1.4 * scale}vmin`, fontWeight: 600 }}>
-        {payload.levelLabel}
-      </div>
-      <div style={{ fontSize: `${0.7 * scale}vmin`, opacity: 0.7, marginTop: `${0.3 * scale}vmin` }}>
-        データ提供: 環境省 熱中症予防情報サイト
-      </div>
+      <WbgtBadge
+        prefecture={payload.prefecture}
+        spotName={payload.spotName}
+        wbgtC={payload.wbgtC}
+        level={payload.level as 1 | 2 | 3 | 4 | 5}
+        levelLabel={payload.levelLabel}
+        showSpotName={payload.showSpotName}
+        showLevelLabel={payload.showLevelLabel}
+        showCredit={payload.showCredit}
+        scale={scale}
+        unit="vmin"
+      />
     </div>
   );
 }

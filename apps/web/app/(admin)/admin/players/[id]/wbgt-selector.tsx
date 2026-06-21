@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { WbgtBadge, badgePositionStyle } from '@/components/wbgt-badge';
 
 export type WbgtSpotOption = {
   wbgtNo: number;
@@ -11,7 +12,9 @@ export type WbgtSpotOption = {
 
 type Mode = 'ALWAYS' | 'BETWEEN_ADS' | 'INTERVAL' | 'ALERT_ONLY';
 type Position = 'TOP_RIGHT' | 'BOTTOM_RIGHT' | 'TOP_LEFT' | 'BOTTOM_LEFT';
-type Size = 'S' | 'M' | 'L';
+type Size = 'S' | 'M' | 'L' | 'XL';
+
+const SIZE_PRESET_SCALE: Record<Size, number> = { S: 0.75, M: 1, L: 1.5, XL: 2.25 };
 
 type Props = {
   formAction: (formData: FormData) => void;
@@ -21,6 +24,10 @@ type Props = {
   initialSpotCode?: number | null;
   initialPosition?: Position;
   initialSize?: Size;
+  initialSizeScale?: number;
+  initialShowSpotName?: boolean;
+  initialShowLevelLabel?: boolean;
+  initialShowCredit?: boolean;
   initialMode?: Mode;
   initialBetweenAdsSec?: number;
   initialIntervalMinutes?: number;
@@ -28,7 +35,11 @@ type Props = {
   initialAlertThreshold?: number;
   // 全観測点 (フィルタはクライアントで実施)。47都道府県 × 平均 18 spot ≒ 865 件、軽量。
   allSpots: WbgtSpotOption[];
-  // 任意でフォーム下部に挿入するプレビューブロック (server 側で算出してから渡す)
+  // プレビュー用の現在値 (DB から拾った最新)。無ければサンプル値で描画。
+  previewWbgtC?: number;
+  previewLevel?: 1 | 2 | 3 | 4 | 5;
+  previewLevelLabel?: string;
+  // 任意でフォーム下部に挿入するブロック (server 側で算出してから渡す)
   previewSlot?: React.ReactNode;
 };
 
@@ -43,12 +54,19 @@ export function WbgtConfigForm({
   initialSpotCode,
   initialPosition = 'TOP_RIGHT',
   initialSize = 'M',
+  initialSizeScale = 1,
+  initialShowSpotName = true,
+  initialShowLevelLabel = true,
+  initialShowCredit = true,
   initialMode = 'ALWAYS',
   initialBetweenAdsSec = 5,
   initialIntervalMinutes = 10,
   initialIntervalShowSec = 30,
   initialAlertThreshold = 3,
   allSpots,
+  previewWbgtC,
+  previewLevel,
+  previewLevelLabel,
   previewSlot,
 }: Props) {
   const [enabled, setEnabled] = useState<boolean>(initialEnabled);
@@ -58,7 +76,20 @@ export function WbgtConfigForm({
   );
   const [position, setPosition] = useState<Position>(initialPosition);
   const [size, setSize] = useState<Size>(initialSize);
+  const [sizeScale, setSizeScale] = useState<number>(initialSizeScale);
+  const [showSpotName, setShowSpotName] = useState<boolean>(initialShowSpotName);
+  const [showLevelLabel, setShowLevelLabel] = useState<boolean>(initialShowLevelLabel);
+  const [showCredit, setShowCredit] = useState<boolean>(initialShowCredit);
   const [mode, setMode] = useState<Mode>(initialMode);
+
+  // プレビューの効きを示すための仮の観測点名
+  const previewSpotName = useMemo(() => {
+    if (!spotCode || !prefecture) return null;
+    const spot = allSpots.find((s) => s.wbgtNo === Number(spotCode));
+    return spot?.spotName ?? null;
+  }, [spotCode, prefecture, allSpots]);
+
+  const previewScale = SIZE_PRESET_SCALE[size] * sizeScale;
 
   const spotsForPref = useMemo(() => {
     if (!prefecture) return [] as WbgtSpotOption[];
@@ -145,35 +176,143 @@ export function WbgtConfigForm({
         </span>
       </label>
 
-      <div className="grid grid-cols-2 gap-4">
-        <label className="block">
-          <span className="text-sm font-medium">表示位置</span>
-          <select
-            name="position"
-            value={position}
-            onChange={(e) => setPosition(e.target.value as Position)}
-            className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+      <fieldset className="rounded-md border border-neutral-200 bg-neutral-50 p-4">
+        <legend className="px-2 text-sm font-medium">見た目</legend>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div>
+            <span className="text-sm font-medium">表示位置</span>
+            <div className="mt-2 grid aspect-video grid-cols-2 grid-rows-2 gap-0 overflow-hidden rounded border border-neutral-300 bg-neutral-900">
+              {(['TOP_LEFT', 'TOP_RIGHT', 'BOTTOM_LEFT', 'BOTTOM_RIGHT'] as Position[]).map((pos) => {
+                const active = position === pos;
+                return (
+                  <button
+                    key={pos}
+                    type="button"
+                    onClick={() => setPosition(pos)}
+                    className={
+                      'flex items-center justify-center text-[10px] transition ' +
+                      (active
+                        ? 'bg-brand-600/30 text-white ring-1 ring-inset ring-brand-400'
+                        : 'text-neutral-500 hover:bg-neutral-800')
+                    }
+                  >
+                    {{ TOP_LEFT: '左上', TOP_RIGHT: '右上', BOTTOM_LEFT: '左下', BOTTOM_RIGHT: '右下' }[pos]}
+                  </button>
+                );
+              })}
+            </div>
+            <input type="hidden" name="position" value={position} />
+          </div>
+
+          <div className="space-y-3">
+            <label className="block">
+              <span className="text-sm font-medium">サイズプリセット</span>
+              <select
+                name="size"
+                value={size}
+                onChange={(e) => setSize(e.target.value as Size)}
+                className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              >
+                <option value="S">小</option>
+                <option value="M">中</option>
+                <option value="L">大</option>
+                <option value="XL">特大</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="flex items-center justify-between text-sm font-medium">
+                微調整 (倍率)
+                <span className="font-mono text-xs text-neutral-500">×{sizeScale.toFixed(2)}</span>
+              </span>
+              <input
+                type="range"
+                name="sizeScale"
+                min={0.5}
+                max={3}
+                step={0.1}
+                value={sizeScale}
+                onChange={(e) => setSizeScale(parseFloat(e.target.value))}
+                className="mt-1 w-full"
+              />
+            </label>
+            <div className="space-y-1">
+              <span className="text-sm font-medium">表示する項目</span>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="showSpotName"
+                  checked={showSpotName}
+                  onChange={(e) => setShowSpotName(e.target.checked)}
+                  className="h-4 w-4 rounded border-neutral-300"
+                />
+                観測点名 (見出し)
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="showLevelLabel"
+                  checked={showLevelLabel}
+                  onChange={(e) => setShowLevelLabel(e.target.checked)}
+                  className="h-4 w-4 rounded border-neutral-300"
+                />
+                警戒ラベル (注意/警戒/...)
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="showCredit"
+                  checked={showCredit}
+                  onChange={(e) => setShowCredit(e.target.checked)}
+                  className="h-4 w-4 rounded border-neutral-300"
+                />
+                クレジット (データ提供元)
+              </label>
+              <span className="block text-xs text-neutral-500">
+                クレジット非表示は環境省データの出典明記要件をご確認の上で。
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* ライブプレビュー */}
+        <div className="mt-4">
+          <span className="text-sm font-medium">プレビュー</span>
+          <div
+            className="relative mt-2 aspect-video w-full overflow-hidden rounded-md border border-neutral-700"
+            style={{
+              background:
+                'repeating-linear-gradient(45deg,#222,#222 8px,#1a1a1a 8px,#1a1a1a 16px)',
+            }}
           >
-            <option value="TOP_RIGHT">右上</option>
-            <option value="BOTTOM_RIGHT">右下</option>
-            <option value="TOP_LEFT">左上</option>
-            <option value="BOTTOM_LEFT">左下</option>
-          </select>
-        </label>
-        <label className="block">
-          <span className="text-sm font-medium">サイズ</span>
-          <select
-            name="size"
-            value={size}
-            onChange={(e) => setSize(e.target.value as Size)}
-            className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
-          >
-            <option value="S">小</option>
-            <option value="M">中</option>
-            <option value="L">大</option>
-          </select>
-        </label>
-      </div>
+            <div
+              style={{
+                position: 'absolute',
+                ...badgePositionStyle(position, '8px'),
+              }}
+            >
+              <WbgtBadge
+                prefecture={prefecture || '東京都'}
+                spotName={previewSpotName ?? '○○観測点'}
+                wbgtC={previewWbgtC ?? 28.5}
+                level={previewLevel ?? 4}
+                levelLabel={previewLevelLabel ?? '厳重警戒'}
+                showSpotName={showSpotName}
+                showLevelLabel={showLevelLabel}
+                showCredit={showCredit}
+                // プレビューは em (親フォントサイズ基準) で実画面とは比率が違うが
+                // 相対的な大きさは伝わる。倍率の手応えが分かれば十分。
+                scale={previewScale * 0.5}
+                unit="em"
+              />
+            </div>
+          </div>
+          <p className="mt-1 text-xs text-neutral-500">
+            ※ プレビューは比例縮小です。実機 (1920×1080) では vmin 基準で
+            実寸が決まります。
+          </p>
+        </div>
+      </fieldset>
 
       <fieldset className="rounded-md border border-neutral-200 bg-neutral-50 p-4">
         <legend className="px-2 text-sm font-medium">表示タイミング</legend>

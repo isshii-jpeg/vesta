@@ -125,7 +125,15 @@ export const WbgtConfigSchema = z.object({
   // null/undefined なら都道府県内全観測点の最大値 (安全側) を使う。
   spotCode: z.number().int().nullable().optional(),
   position: z.enum(['TOP_RIGHT', 'BOTTOM_RIGHT', 'TOP_LEFT', 'BOTTOM_LEFT']).default('TOP_RIGHT'),
-  size: z.enum(['S', 'M', 'L']).default('M'),
+  // 元: S/M/L のプリセット (XL を追加)。後付けの sizeScale が優先される。
+  size: z.enum(['S', 'M', 'L', 'XL']).default('M'),
+  // 細かいサイズ調整用の倍率 (0.5〜3.0、step 0.1)。1.0 = size のプリセット通り。
+  sizeScale: z.number().min(0.5).max(3).default(1),
+  // バッジ内に表示する要素の ON/OFF
+  showSpotName: z.boolean().default(true),
+  showLevelLabel: z.boolean().default(true),
+  // 環境省データのクレジット表示 (出典明記推奨なので default true、必要ならオフ可)
+  showCredit: z.boolean().default(true),
   mode: WbgtModeSchema.default('ALWAYS'),
   // BETWEEN_ADS: 広告切替後に何秒間表示するか (デフォルト 5 秒)
   betweenAdsSec: z.number().int().min(1).max(60).default(5),
@@ -138,6 +146,19 @@ export const WbgtConfigSchema = z.object({
 });
 export type WbgtConfig = z.infer<typeof WbgtConfigSchema>;
 
+// size プリセットの倍率 (sizeScale=1.0 のときの基準値)
+export const SIZE_PRESET_SCALE: Record<WbgtConfig['size'], number> = {
+  S: 0.75,
+  M: 1,
+  L: 1.5,
+  XL: 2.25,
+};
+
+// 最終的な scale (vmin 倍率) を計算: プリセット * 追加倍率
+export function resolveScale(cfg: { size: WbgtConfig['size']; sizeScale?: number }): number {
+  return SIZE_PRESET_SCALE[cfg.size] * (cfg.sizeScale ?? 1);
+}
+
 export function parseWbgtConfig(raw: unknown): WbgtConfig {
   const r = WbgtConfigSchema.safeParse(raw ?? {});
   if (r.success) return r.data;
@@ -145,6 +166,10 @@ export function parseWbgtConfig(raw: unknown): WbgtConfig {
     enabled: false,
     position: 'TOP_RIGHT',
     size: 'M',
+    sizeScale: 1,
+    showSpotName: true,
+    showLevelLabel: true,
+    showCredit: true,
     mode: 'ALWAYS',
     betweenAdsSec: 5,
     intervalMinutes: 10,
@@ -164,6 +189,10 @@ export type WbgtPlayerPayload = {
   measuredAt: string; // ISO
   position: WbgtConfig['position'];
   size: WbgtConfig['size'];
+  sizeScale: number;
+  showSpotName: boolean;
+  showLevelLabel: boolean;
+  showCredit: boolean;
   mode: WbgtMode;
   betweenAdsSec: number;
   intervalMinutes: number;
