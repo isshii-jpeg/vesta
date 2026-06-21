@@ -167,14 +167,26 @@ function MediaSlot({
           key={`${item.adId}-${videoMountKey}`}
           ref={videoRef}
           src={item.mediaUrl}
-          // muted 固定。サイネージは無音前提で、unmute を試みると Chromium の
-          // autoplay policy / OMX 不安定で「黙って paused」になる症状を呼び込むため。
           muted
           playsInline
           // 同時に複数 MediaCodec を握ると MStar OMX が詰まるので、preload は metadata まで。
           // 必要なバッファは active 時に play() が走った後で取りに行く。
           preload="metadata"
           poster={EMPTY_POSTER}
+          onCanPlay={(e) => {
+            if (!active) return;
+            const v = e.currentTarget;
+            if (!v.muted) return;
+            // unmute して有音再生に切替。失敗 (autoplay policy) しても黙って続行 —
+            // watchdog で「黙って paused」状態を検知して remount するので
+            // mute 戻し処理は要らない (戻すと watchdog が誤発火する可能性)。
+            v.muted = false;
+            void v.play().catch(() => {
+              v.muted = true;
+              // muted のまま再開 (画面停止より優先)
+              void v.play().catch(() => {});
+            });
+          }}
           onEnded={active ? () => onEndedRef.current() : undefined}
           onError={active ? handleVideoError : undefined}
           className="h-full w-full object-contain"
