@@ -91,7 +91,31 @@ function MediaSlot({
     onErrorRef.current = onError;
   }, [onEnded, onError]);
 
-  // active 切替・active 時の item 変化・sleep 切替で再生制御
+  // 動画デコーダ (MStar OMX) の状態が再生数サイクル後に劣化して MEDIA_ERR_DECODE を返す問題への対策:
+  // エラー時に key を bump して <video> 要素ごと remount すると、MediaCodec インスタンスが
+  // 作り直されてリカバリ可能。同じ item で 2 回連続失敗したらギブアップして onError を呼ぶ。
+  const [videoMountKey, setVideoMountKey] = useState(0);
+  const retryCountRef = useRef(0);
+  const lastVideoAdIdRef = useRef<string | null>(null);
+  // item が変わったら retry カウンタをリセット
+  useEffect(() => {
+    if (item?.adId !== lastVideoAdIdRef.current) {
+      retryCountRef.current = 0;
+      lastVideoAdIdRef.current = item?.adId ?? null;
+    }
+  }, [item?.adId]);
+
+  const handleVideoError = () => {
+    if (retryCountRef.current >= 1) {
+      // 既に1回 remount したが回復しなかった → 次アイテムへ
+      onErrorRef.current();
+      return;
+    }
+    retryCountRef.current += 1;
+    setVideoMountKey((k) => k + 1);
+  };
+
+  // active 切替・active 時の item 変化・sleep 切替・remount で再生制御
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -104,11 +128,13 @@ function MediaSlot({
         v.load();
       }
       v.muted = true;
-      void v.play().catch(() => onErrorRef.current());
+      void v.play().catch(() => handleVideoError());
     } else {
       v.pause();
     }
-  }, [active, sleeping, item?.adId, item?.mediaType]);
+    // 注: handleVideoError は ref に閉じてるので deps 不要
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, sleeping, item?.adId, item?.mediaType, videoMountKey]);
 
   if (!item) return null;
 
@@ -127,11 +153,17 @@ function MediaSlot({
     return (
       <div style={wrapperStyle}>
         <video
+          // key を bump すると React が <video> を unmount → 新規 mount してくれる。
+          // これで Chromium が中の MediaCodec インスタンスを破棄 → 新規作成してくれるので、
+          // OMX の状態劣化を回避できる。adId が変わっても自動 remount。
+          key={`${item.adId}-${videoMountKey}`}
           ref={videoRef}
           src={item.mediaUrl}
           muted
           playsInline
-          preload="auto"
+          // 同時に複数 MediaCodec を握ると MStar OMX が詰まるので、preload は metadata まで。
+          // 必要なバッファは active 時に play() が走った後で取りに行く。
+          preload="metadata"
           poster={EMPTY_POSTER}
           onCanPlay={(e) => {
             if (!active) return;
@@ -143,7 +175,7 @@ function MediaSlot({
             });
           }}
           onEnded={active ? () => onEndedRef.current() : undefined}
-          onError={active ? () => onErrorRef.current() : undefined}
+          onError={active ? handleVideoError : undefined}
           className="h-full w-full object-contain"
         />
       </div>
