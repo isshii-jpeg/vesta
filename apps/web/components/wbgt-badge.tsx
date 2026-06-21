@@ -76,7 +76,17 @@ export function WbgtBadge({
         }}
       >
         {wbgtC.toFixed(1)}
-        <span style={{ fontSize: `${1.6 * scale}${u}`, marginLeft: '0.3em' }}>℃</span>
+        {/* ℃ は parent 相対 (em) で数値の 35%。拡大時もバランスを保つ */}
+        <span
+          style={{
+            fontSize: '0.35em',
+            marginLeft: '0.25em',
+            fontWeight: 600,
+            verticalAlign: '0.05em',
+          }}
+        >
+          ℃
+        </span>
       </div>
       {showLevelLabel && (
         <div style={{ fontSize: `${1.4 * scale}${u}`, fontWeight: 600 }}>{levelLabel}</div>
