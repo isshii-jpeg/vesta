@@ -59,6 +59,22 @@ enum PlayerMode {
   DYNAMIC
 }
 
+enum PlayerCommandType {
+  RELOAD              // WebView リロード (location.reload)
+  FORCE_CONFIG_REFRESH // fetchConfig() 即実行
+  CLEAR_CACHE         // localStorage 以外を消す (画像/動画キャッシュ)
+  RESET_PLAYBACK      // step を 0 に戻す
+  EVAL_JS             // 任意コード実行 (admin only, audit-logged)
+}
+
+enum PlayerCommandStatus {
+  PENDING    // サーバ待機中、Player にまだ渡してない
+  ACKED      // Player に配信済み、結果待ち
+  DONE       // 成功完了
+  FAILED     // Player から失敗報告
+  EXPIRED    // 15 分以内に ACKED にならなかった → 古いと判断して破棄
+}
+
 enum PlayerStatus {
   ONLINE
   OFFLINE
@@ -110,6 +126,8 @@ enum AuditAction {
   PLAYER_CREATED
   PLAYER_DELETED
   PLAYER_API_KEY_ROTATED
+  PLAYER_COMMAND_ISSUED       // リモート操作コマンド発行
+  PLAYER_JS_EXECUTED          // JS Console から任意コード実行 (フルアクセス相当)
   // オーディエンスデータアクセス (Phase 4)
   AUDIENCE_VIEWED
   AUDIENCE_EXPORTED
@@ -305,10 +323,36 @@ model Player {
   playLogs         PlayLog[]
   audienceEvents   AudienceEvent[]
   pricingRules     PricingRule[]
+  commands         PlayerCommand[]
 
   @@index([status])
   @@index([mode])
   @@index([tier])
+}
+
+// 管理者から Player へのリモート操作コマンド。
+// Player 側からは heartbeat に乗せて取りに行く outbound polling 設計。
+// 数百台規模でも余計な inbound 接続が不要で、固定 IP も要求しない。
+model PlayerCommand {
+  id          String              @id @default(cuid())
+  playerId    String
+  type        PlayerCommandType
+  // type=EVAL_JS のとき { code: string }、その他は {} で OK
+  payloadJson Json                @default("{}")
+  // 発行者 (UI から作ったとき)。CRON 等の自動発行は null
+  issuedById  String?
+  issuedByEmail String?           // user 削除でも追える冗長コピー
+  issuedAt    DateTime            @default(now())
+  ackedAt     DateTime?
+  completedAt DateTime?
+  status      PlayerCommandStatus @default(PENDING)
+  // Player から返ってきた結果 { ok: bool, result?: string, error?: string }
+  resultJson  Json?
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId, status])
+  @@index([issuedAt(sort: Desc)])
 }
 
 // 環境省 熱中症予防情報サイトから取り込んだ暑さ指数 (WBGT) 観測値。

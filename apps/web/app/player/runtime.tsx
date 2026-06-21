@@ -475,6 +475,93 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
   }, [status.lastError]);
 
   const [sleeping, setSleeping] = useState(false);
+
+  // fetchConfig は heartbeat 中の FORCE_CONFIG_REFRESH コマンドからも呼びたいので
+  // ref に逃がす (循環参照を避けるため useCallback の依存は触らない)
+  const fetchConfigRef = useRef<typeof fetchConfig | null>(null);
+  useEffect(() => {
+    fetchConfigRef.current = fetchConfig;
+  }, [fetchConfig]);
+
+  // step setter も EVAL_JS 経由で外から呼ばれる可能性があるので ref で公開しておく
+  const setStepRef = useRef(setStep);
+  useEffect(() => {
+    setStepRef.current = setStep;
+  }, []);
+
+  // リモートコマンドを 1 件実行 → 結果を ack で返す
+  const executeCommand = useCallback(
+    async (cmd: { id: string; type: string; payloadJson: Record<string, unknown> }) => {
+      let ok = true;
+      let result: string | null = null;
+      let error: string | null = null;
+      try {
+        switch (cmd.type) {
+          case 'RELOAD':
+            // 結果送ってからリロード (送り損ねないよう順序注意)
+            result = 'reloading';
+            break;
+          case 'FORCE_CONFIG_REFRESH':
+            await fetchConfigRef.current?.();
+            result = 'config refreshed';
+            break;
+          case 'CLEAR_CACHE':
+            // localStorage を残しつつ、Cache Storage / Service Worker のキャッシュをクリア
+            if ('caches' in window) {
+              const names = await caches.keys();
+              await Promise.all(names.map((n) => caches.delete(n)));
+            }
+            result = 'cache cleared';
+            break;
+          case 'RESET_PLAYBACK':
+            setStepRef.current(0);
+            result = 'playback reset';
+            break;
+          case 'EVAL_JS': {
+            const code = String(cmd.payloadJson.code ?? '');
+            if (!code) throw new Error('eval_js: empty code');
+            // 非同期コードも書けるよう async wrapper
+            // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func
+            const fn = new Function(
+              `return (async()=>{${code}})()`,
+            ) as () => Promise<unknown>;
+            const out = await fn();
+            try {
+              result = JSON.stringify(out, null, 2);
+            } catch {
+              result = String(out);
+            }
+            break;
+          }
+          default:
+            ok = false;
+            error = `unknown command type: ${cmd.type}`;
+        }
+      } catch (e) {
+        ok = false;
+        error = e instanceof Error ? `${e.name}: ${e.message}\n${e.stack ?? ''}` : String(e);
+      }
+      // ack
+      try {
+        await fetch('/api/player/command/ack', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({ commandId: cmd.id, ok, result, error }),
+        });
+      } catch {
+        // ack 失敗時はサーバ側で expire ロジックに任せる
+      }
+      // RELOAD は ack を送ってからリロードする (location.reload で fetch がキャンセルされないよう)
+      if (ok && cmd.type === 'RELOAD') {
+        window.location.reload();
+      }
+    },
+    [apiKey],
+  );
+
+  // 既に処理中のコマンド ID を track (重複実行防止)
+  const inflightCommandIdsRef = useRef<Set<string>>(new Set());
+
   const sendHeartbeat = useCallback(async () => {
     const playing = playStartRef.current;
     try {
@@ -490,10 +577,14 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
         }),
       });
       if (res.ok) {
-        const data = (await res.json()) as { sleep?: boolean; schedule?: unknown };
+        const data = (await res.json()) as {
+          sleep?: boolean;
+          schedule?: unknown;
+          commands?: { id: string; type: string; payloadJson: Record<string, unknown> }[];
+        };
         setSleeping(!!data.sleep);
-        // MatchUp Android shell が居れば JS bridge で schedule を渡し、
-        // 端末側で AlarmManager + 画面輝度制御を作動させる
+
+        // Android shell スケジュール反映
         const bridge = (window as unknown as {
           MatchUpBridge?: { applySchedule?: (json: string) => void };
         }).MatchUpBridge;
@@ -504,11 +595,22 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
             // bridge 呼出失敗時もアプリ側 sleep フラグは別経路で効く
           }
         }
+
+        // リモートコマンド実行 (並列)
+        if (data.commands && data.commands.length > 0) {
+          for (const cmd of data.commands) {
+            if (inflightCommandIdsRef.current.has(cmd.id)) continue;
+            inflightCommandIdsRef.current.add(cmd.id);
+            void executeCommand(cmd).finally(() => {
+              inflightCommandIdsRef.current.delete(cmd.id);
+            });
+          }
+        }
       }
     } catch {
       // 失敗は次の heartbeat に任せる (再試行不要)
     }
-  }, [apiKey]);
+  }, [apiKey, executeCommand]);
 
   useEffect(() => {
     void sendHeartbeat();

@@ -19,6 +19,7 @@ import {
   updatePlayerAssignment,
   updatePlayerSchedule,
   updatePlayerWbgtConfig,
+  issueSimplePlayerCommand,
 } from '../actions';
 import { ApiKeyReveal } from './api-key-reveal';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
@@ -61,6 +62,13 @@ export default async function PlayerDetailPage({
   const activeSlotPlaylistName = activeSlot
     ? playlists.find((p) => p.id === activeSlot.playlistId)?.name ?? '(削除済み)'
     : null;
+
+  // 直近のコマンド履歴 (5 件)
+  const recentCommands = await prisma.playerCommand.findMany({
+    where: { playerId: player.id },
+    orderBy: { issuedAt: 'desc' },
+    take: 5,
+  });
 
   const wbgtConfig = parseWbgtConfig(player.wbgtConfigJson);
   // 選択候補となる観測点 (全件をクライアントに渡してフィルタする)。
@@ -402,6 +410,58 @@ export default async function PlayerDetailPage({
       </section>
 
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-semibold">リモート操作</h2>
+            <p className="mt-1 text-sm text-neutral-600">
+              次回 heartbeat (最大 {Math.round(60)} 秒) で端末に到達して実行されます。
+              詳細なデバッグは
+              <Link href={`/admin/players/${player.id}/console`} className="ml-1 text-brand-700 hover:underline">
+                JS コンソール
+              </Link>
+              から。
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
+          <CommandButton playerId={player.id} type="RELOAD" label="再読込" desc="WebView 全体をリロード" />
+          <CommandButton playerId={player.id} type="FORCE_CONFIG_REFRESH" label="設定再取得" desc="config を即時更新" />
+          <CommandButton playerId={player.id} type="RESET_PLAYBACK" label="再生リセット" desc="プレイリストの先頭から再開" />
+          <CommandButton playerId={player.id} type="CLEAR_CACHE" label="キャッシュクリア" desc="HTTP キャッシュ削除" />
+        </div>
+        {recentCommands.length > 0 && (
+          <div className="mt-5">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">直近 5 件</h3>
+            <ul className="mt-2 divide-y divide-neutral-100 rounded-md border border-neutral-200 bg-neutral-50">
+              {recentCommands.map((c) => (
+                <li key={c.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                  <span className="font-mono">{c.type}</span>
+                  <span className="flex-1 truncate text-neutral-500">
+                    {c.issuedByEmail ?? 'system'} ·{' '}
+                    {new Date(c.issuedAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}
+                  </span>
+                  <span
+                    className={
+                      'rounded px-2 py-0.5 ' +
+                      (c.status === 'DONE'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : c.status === 'FAILED'
+                          ? 'bg-brand-100 text-brand-700'
+                          : c.status === 'EXPIRED'
+                            ? 'bg-neutral-200 text-neutral-600'
+                            : 'bg-amber-100 text-amber-700')
+                    }
+                  >
+                    {c.status}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">APIキー</h2>
         <p className="mt-1 text-sm text-neutral-600">
           鍵は発行時に1度だけ表示。紛失した場合は再発行してください (旧鍵は失効します)。
@@ -431,5 +491,31 @@ export default async function PlayerDetailPage({
         </form>
       </section>
     </div>
+  );
+}
+
+function CommandButton({
+  playerId,
+  type,
+  label,
+  desc,
+}: {
+  playerId: string;
+  type: 'RELOAD' | 'FORCE_CONFIG_REFRESH' | 'CLEAR_CACHE' | 'RESET_PLAYBACK';
+  label: string;
+  desc: string;
+}) {
+  return (
+    <form action={issueSimplePlayerCommand.bind(null, playerId)}>
+      <input type="hidden" name="type" value={type} />
+      <button
+        type="submit"
+        title={desc}
+        className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-50"
+      >
+        <div className="font-medium">{label}</div>
+        <div className="mt-0.5 text-[10px] text-neutral-500">{desc}</div>
+      </button>
+    </form>
   );
 }

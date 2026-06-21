@@ -8,6 +8,8 @@ import { prisma } from '@/lib/prisma';
 import { generateApiKey } from '@/lib/api-key';
 import { PlaylistSlotsSchema } from '@/lib/playlist-slots';
 import { WbgtConfigSchema, PREFECTURES } from '@/lib/wbgt';
+import { audit } from '@/lib/audit';
+import type { PlayerCommandType } from '@prisma/client';
 
 const CreateSchema = z.object({
   name: z.string().min(1).max(100),
@@ -238,4 +240,77 @@ export async function updatePlayerWbgtConfig(playerId: string, formData: FormDat
     data: { wbgtConfigJson: config },
   });
   revalidatePath(`/admin/players/${playerId}`);
+}
+
+// リモート操作コマンドを Player に発行する。
+// type=EVAL_JS のときは JS Console 経由で code を載せる。
+const SimpleCommandSchema = z.enum(['RELOAD', 'FORCE_CONFIG_REFRESH', 'CLEAR_CACHE', 'RESET_PLAYBACK']);
+
+export async function issueSimplePlayerCommand(playerId: string, formData: FormData) {
+  const user = await requireAdmin();
+  const type = SimpleCommandSchema.parse(formData.get('type'));
+  const player = await prisma.player.findUnique({ where: { id: playerId } });
+  if (!player) throw new Error('端末が見つかりません');
+
+  await prisma.playerCommand.create({
+    data: {
+      playerId,
+      type: type as PlayerCommandType,
+      payloadJson: {},
+      issuedById: user.id,
+      issuedByEmail: user.email,
+    },
+  });
+  await audit({
+    user,
+    action: 'PLAYER_COMMAND_ISSUED',
+    targetKind: 'player',
+    targetId: playerId,
+    meta: { type },
+  });
+  revalidatePath(`/admin/players/${playerId}`);
+}
+
+// JS Console から任意コード実行。
+// 監査ログには code をそのまま残す (脅威モデル: 管理者が悪意 → 後追い可能であること)。
+export async function issueJsExecCommand(playerId: string, code: string) {
+  const user = await requireAdmin();
+  if (!code.trim()) throw new Error('コードが空です');
+  if (code.length > 16 * 1024) throw new Error('コードが長すぎます (16KB上限)');
+  const player = await prisma.player.findUnique({ where: { id: playerId } });
+  if (!player) throw new Error('端末が見つかりません');
+
+  const cmd = await prisma.playerCommand.create({
+    data: {
+      playerId,
+      type: 'EVAL_JS',
+      payloadJson: { code },
+      issuedById: user.id,
+      issuedByEmail: user.email,
+    },
+  });
+  await audit({
+    user,
+    action: 'PLAYER_JS_EXECUTED',
+    targetKind: 'player',
+    targetId: playerId,
+    meta: { commandId: cmd.id, codeLen: code.length, codePreview: code.slice(0, 200) },
+  });
+  revalidatePath(`/admin/players/${playerId}/console`);
+  return cmd.id;
+}
+
+// Console ページがコマンドの結果ステータスをポーリングするための軽量取得
+export async function getPlayerCommandStatus(commandId: string) {
+  await requireAdmin();
+  const cmd = await prisma.playerCommand.findUnique({
+    where: { id: commandId },
+    select: {
+      id: true,
+      status: true,
+      resultJson: true,
+      completedAt: true,
+    },
+  });
+  return cmd;
 }

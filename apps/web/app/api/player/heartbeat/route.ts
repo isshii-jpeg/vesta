@@ -59,11 +59,31 @@ export async function POST(request: Request) {
   // 営業時間スケジュール判定 (空 schedule = 常時稼働 = sleep=false)
   const schedule = parseSchedule(player.activeScheduleJson);
   const awake = isWithinSchedule(schedule);
+
+  // PENDING のコマンドを ACKED に遷移させて Player に渡す。
+  // 同じ heartbeat 内でアトミックに行うため updateMany → findMany の順。
+  // 15 分以上 PENDING のままだった古いコマンドは EXPIRED 扱いで配信しない。
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - 15 * 60 * 1000);
+  await prisma.playerCommand.updateMany({
+    where: { playerId: player.id, status: 'PENDING', issuedAt: { lt: cutoff } },
+    data: { status: 'EXPIRED' },
+  });
+  await prisma.playerCommand.updateMany({
+    where: { playerId: player.id, status: 'PENDING' },
+    data: { status: 'ACKED', ackedAt: now },
+  });
+  const commands = await prisma.playerCommand.findMany({
+    where: { playerId: player.id, status: 'ACKED', completedAt: null },
+    orderBy: { issuedAt: 'asc' },
+    select: { id: true, type: true, payloadJson: true },
+  });
+
   return NextResponse.json({
     ok: true,
     serverTime: new Date().toISOString(),
     sleep: !awake,
-    // Android shell が AlarmManager で次の境界を予約するために生スケジュールを渡す
     schedule,
+    commands,
   });
 }
