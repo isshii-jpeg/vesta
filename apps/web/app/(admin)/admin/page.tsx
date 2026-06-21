@@ -9,13 +9,18 @@ import {
   levelFromC,
 } from '@/lib/wbgt';
 import { AutoRefresh } from '@/components/auto-refresh';
+import { LocalAdminDashboard } from './local-dashboard';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminDashboardPage() {
   const user = await requireAdmin();
+  // ローカル管理者にはクイック公開向けの専用ダッシュボードを出す
+  if (isLocalAdmin(user)) {
+    return <LocalAdminDashboard user={user} />;
+  }
   const scope = adminScopeWhere(user);
-  const isLocal = isLocalAdmin(user);
+  const isLocal = false;
 
   // 過去 24 時間 / 7 日 (スライディングウィンドウ)
   const now = new Date();
