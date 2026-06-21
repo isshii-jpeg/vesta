@@ -8,6 +8,7 @@ import {
 } from '@/lib/wbgt';
 import { deriveStatus } from '@/lib/player-status';
 import { AutoRefresh } from '@/components/auto-refresh';
+import { requireAdmin, adminScopeWhere } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,9 @@ const LEVEL_BADGE: Record<1 | 2 | 3 | 4 | 5, string> = {
 };
 
 export default async function WbgtDashboardPage() {
+  const user = await requireAdmin();
   const players = await prisma.player.findMany({
+    where: adminScopeWhere(user),
     orderBy: { createdAt: 'desc' },
   });
 

@@ -28,7 +28,10 @@ enum OrgType {
 }
 
 enum UserRole {
+  // 全データへのフルアクセスを持つグローバル管理者 (既存 ADMIN はこれ)
   ADMIN
+  // 自分が作成/担当した端末・プレイリスト・アセットのみ閲覧/編集可能なローカル管理者
+  LOCAL_ADMIN
   ADVERTISER_ADMIN
   ADVERTISER_MEMBER
 }
@@ -176,7 +179,9 @@ model User {
 
   org          Organization @relation(fields: [orgId], references: [id])
   reviewedAds  Ad[]         @relation("AdReviewedBy")
+  createdAds   Ad[]         @relation("AdCreatedBy")
   createdLists Playlist[]   @relation("PlaylistCreatedBy")
+  createdPlayers Player[]   @relation("PlayerCreatedBy")
   invitesSent  Invite[]     @relation("InviteSentBy")
 
   @@index([orgId])
@@ -218,6 +223,9 @@ model Ad {
   status             AdStatus  @default(DRAFT)
   reviewedById       String?
   reviewedAt         DateTime?
+  // ローカル管理者の閲覧スコープ判定に使う「作成者」。
+  // 広告主入稿の Ad は null (= 広告主スコープで保護される)、管理者アップロードは User.id
+  createdById        String?
   rejectionReason    String?
   // Phase 1 では空 ({}) でOK。Phase 4 で AudienceProvider と組み合わせて評価される
   // 例: {"age_range":[20,40], "gender":"FEMALE", "time":{"from":"18:00","to":"22:00"}}
@@ -229,6 +237,7 @@ model Ad {
   campaign      Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   folder        AssetFolder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
   reviewedBy    User?          @relation("AdReviewedBy", fields: [reviewedById], references: [id])
+  createdBy     User?          @relation("AdCreatedBy", fields: [createdById], references: [id])
   playlistItems     PlaylistItem[]
   rulesetAds        RulesetAd[]
   playLogs          PlayLog[]
@@ -238,6 +247,7 @@ model Ad {
   @@index([campaignId])
   @@index([folderId])
   @@index([status])
+  @@index([createdById])
 }
 
 // 管理者素材を整理するフォルダ。自己参照で階層化。
@@ -316,12 +326,16 @@ model Player {
   wbgtConfigJson     Json         @default("{}")
   // Phase 2: 直近のスクリーンショットアップロード時刻
   lastScreenshotAt   DateTime?
+  // ローカル管理者の閲覧スコープ判定に使う「作成者」。既存レコードは null のまま
+  // (= グローバル管理者だけが見える) 扱いになる。
+  createdById        String?
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 
   assignedPlaylist Playlist?       @relation(fields: [assignedPlaylistId], references: [id])
   assignedRuleset  Ruleset?        @relation(fields: [assignedRulesetId], references: [id])
   currentAd        Ad?             @relation("PlayerCurrentAd", fields: [currentAdId], references: [id], onDelete: SetNull)
+  createdBy        User?           @relation("PlayerCreatedBy", fields: [createdById], references: [id])
   playLogs         PlayLog[]
   audienceEvents   AudienceEvent[]
   pricingRules     PricingRule[]
@@ -329,6 +343,7 @@ model Player {
 
   @@index([status])
   @@index([mode])
+  @@index([createdById])
   @@index([tier])
 }
 

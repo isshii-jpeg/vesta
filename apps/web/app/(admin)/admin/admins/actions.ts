@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, requireGlobalAdmin } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { generateRandomPassword } from '@/lib/password-gen';
@@ -23,14 +23,19 @@ function redirectWith(qs: Record<string, string>) {
 
 const CreateSchema = z.object({
   email: z.string().email(),
+  role: z.enum(['ADMIN', 'LOCAL_ADMIN']),
 });
 
 export async function createAdmin(formData: FormData) {
-  await requireAdmin();
-  const parsed = CreateSchema.safeParse({ email: formData.get('email') });
-  if (!parsed.success) redirectWith({ error: '有効なメールアドレスを入力してください' });
+  // 管理者の追加はグローバル管理者のみ
+  await requireGlobalAdmin();
+  const parsed = CreateSchema.safeParse({
+    email: formData.get('email'),
+    role: formData.get('role'),
+  });
+  if (!parsed.success) redirectWith({ error: '入力内容を確認してください' });
 
-  const { email } = parsed.data!;
+  const { email, role } = parsed.data!;
 
   const existingProfile = await prisma.user.findUnique({ where: { email } });
   if (existingProfile) redirectWith({ error: 'このメールアドレスは既に登録されています' });
@@ -56,7 +61,7 @@ export async function createAdmin(formData: FormData) {
     email,
     password,
     email_confirm: true, // 確認メール送信せず即時アクティブ
-    user_metadata: { orgId: adminOrg!.id, role: 'ADMIN' },
+    user_metadata: { orgId: adminOrg!.id, role },
   });
   if (result.error || !result.data?.user) {
     redirectWith({ error: humanReadable(result.error ?? { message: 'unknown' }) });
@@ -67,7 +72,7 @@ export async function createAdmin(formData: FormData) {
       id: result.data!.user!.id,
       email,
       orgId: adminOrg!.id,
-      role: 'ADMIN',
+      role,
     },
   });
 
@@ -77,15 +82,19 @@ export async function createAdmin(formData: FormData) {
 }
 
 export async function deleteAdmin(targetUserId: string) {
-  const me = await requireAdmin();
+  // グローバル管理者のみが他の管理者を削除可能
+  const me = await requireGlobalAdmin();
 
   if (targetUserId === me.id) {
     redirectWith({ error: '自分自身は削除できません' });
   }
 
-  const adminCount = await prisma.user.count({ where: { role: 'ADMIN' } });
-  if (adminCount <= 1) {
-    redirectWith({ error: '最後の管理者は削除できません' });
+  const globalAdminCount = await prisma.user.count({ where: { role: 'ADMIN' } });
+  if (globalAdminCount <= 1) {
+    const target = await prisma.user.findUnique({ where: { id: targetUserId } });
+    if (target?.role === 'ADMIN') {
+      redirectWith({ error: '最後のグローバル管理者は削除できません' });
+    }
   }
 
   // FK 違反になる可能性あり (reviewedAds / createdLists / invitesSent などの参照)

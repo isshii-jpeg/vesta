@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { requireAdmin } from '@/lib/auth';
+import { requireGlobalAdmin } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { deleteAdmin } from './actions';
 import { PasswordReveal } from './password-reveal';
@@ -11,13 +11,14 @@ export default async function AdminsPage({
 }: {
   searchParams: Promise<{ pw?: string; pwEmail?: string; error?: string; ok?: string }>;
 }) {
-  const me = await requireAdmin();
+  const me = await requireGlobalAdmin();
   const sp = await searchParams;
 
   const admins = await prisma.user.findMany({
-    where: { role: 'ADMIN' },
-    orderBy: { createdAt: 'asc' },
+    where: { role: { in: ['ADMIN', 'LOCAL_ADMIN'] } },
+    orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
   });
+  const globalCount = admins.filter((a) => a.role === 'ADMIN').length;
 
   return (
     <div className="space-y-6">
@@ -50,38 +51,55 @@ export default async function AdminsPage({
           <thead className="bg-neutral-50 text-left text-neutral-600">
             <tr>
               <th className="px-4 py-3 font-medium">メールアドレス</th>
+              <th className="px-4 py-3 font-medium">ロール</th>
               <th className="px-4 py-3 font-medium">追加日</th>
               <th className="px-4 py-3"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
-            {admins.map((a) => (
-              <tr key={a.id}>
-                <td className="px-4 py-3 font-medium">
-                  {a.email}
-                  {a.id === me.id && (
-                    <span className="ml-2 rounded bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700">
-                      自分
+            {admins.map((a) => {
+              const isGlobal = a.role === 'ADMIN';
+              const lastGlobal = isGlobal && globalCount <= 1;
+              return (
+                <tr key={a.id}>
+                  <td className="px-4 py-3 font-medium">
+                    {a.email}
+                    {a.id === me.id && (
+                      <span className="ml-2 rounded bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700">
+                        自分
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={
+                        'rounded px-2 py-0.5 text-xs ' +
+                        (isGlobal
+                          ? 'bg-brand-100 text-brand-700'
+                          : 'bg-neutral-100 text-neutral-700')
+                      }
+                    >
+                      {isGlobal ? 'グローバル管理者' : 'ローカル管理者'}
                     </span>
-                  )}
-                </td>
-                <td className="px-4 py-3 text-neutral-500">
-                  {a.createdAt.toLocaleDateString('ja-JP')}
-                </td>
-                <td className="px-4 py-3 text-right">
-                  {a.id !== me.id && admins.length > 1 ? (
-                    <form action={deleteAdmin.bind(null, a.id)}>
-                      <button
-                        type="submit"
-                        className="rounded border border-brand-300 px-2 py-1 text-xs text-brand-700 hover:bg-brand-50"
-                      >
-                        削除
-                      </button>
-                    </form>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="px-4 py-3 text-neutral-500">
+                    {a.createdAt.toLocaleDateString('ja-JP')}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {a.id !== me.id && !lastGlobal ? (
+                      <form action={deleteAdmin.bind(null, a.id)}>
+                        <button
+                          type="submit"
+                          className="rounded border border-brand-300 px-2 py-1 text-xs text-brand-700 hover:bg-brand-50"
+                        >
+                          削除
+                        </button>
+                      </form>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

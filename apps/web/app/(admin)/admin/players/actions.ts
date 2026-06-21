@@ -19,7 +19,7 @@ const CreateSchema = z.object({
 });
 
 export async function createPlayer(formData: FormData) {
-  await requireAdmin();
+  const user = await requireAdmin();
   const parsed = CreateSchema.safeParse({
     name: formData.get('name'),
     location: formData.get('location') || undefined,
@@ -38,6 +38,7 @@ export async function createPlayer(formData: FormData) {
       type: parsed.data.type,
       tier: parsed.data.tier,
       apiKeyHash: hash,
+      createdById: user.id,
     },
   });
 

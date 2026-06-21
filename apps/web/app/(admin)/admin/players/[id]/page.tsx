@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
+import { requireAdmin, adminScopeWhere, isLocalAdmin } from '@/lib/auth';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
 import { parseSchedule, isWithinSchedule, describeSchedule } from '@/lib/schedule';
 import { parsePlaylistSlots, currentSlot, describeSlot } from '@/lib/playlist-slots';
@@ -32,6 +33,7 @@ export default async function PlayerDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ apiKey?: string }>;
 }) {
+  const user = await requireAdmin();
   const { id } = await params;
   const { apiKey } = await searchParams;
 
@@ -44,10 +46,12 @@ export default async function PlayerDetailPage({
         currentAd: { select: { id: true, title: true } },
       },
     }),
-    prisma.playlist.findMany({ orderBy: { name: 'asc' } }),
+    prisma.playlist.findMany({ where: adminScopeWhere(user), orderBy: { name: 'asc' } }),
     prisma.ruleset.findMany({ orderBy: { name: 'asc' } }),
   ]);
   if (!player) notFound();
+  // ローカル管理者は自分が作成した端末しか触れない
+  if (isLocalAdmin(user) && player.createdById !== user.id) notFound();
 
   const liveStatus = deriveStatus(player.lastSeenAt);
   const playingFor =

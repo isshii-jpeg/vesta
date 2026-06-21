@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
 import { parseSchedule, isWithinSchedule } from '@/lib/schedule';
 import { AutoRefresh } from '@/components/auto-refresh';
+import { requireAdmin, adminScopeWhere } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,9 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 export default async function PlayersListPage() {
+  const user = await requireAdmin();
   const players = await prisma.player.findMany({
+    where: adminScopeWhere(user),
     orderBy: { createdAt: 'desc' },
     include: { currentAd: { select: { id: true, title: true } } },
   });

@@ -6,7 +6,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <div className="flex min-h-screen bg-neutral-50">
-      <AdminSidebar userEmail={user.email} />
+      <AdminSidebar
+        userEmail={user.email}
+        userRole={user.role === 'LOCAL_ADMIN' ? 'LOCAL_ADMIN' : 'ADMIN'}
+      />
       <main className="flex-1 overflow-x-hidden">
         <div className="mx-auto max-w-7xl px-8 py-8">{children}</div>
       </main>

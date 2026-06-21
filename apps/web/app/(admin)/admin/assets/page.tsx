@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
+import { requireAdmin, isLocalAdmin, adminScopeWhere } from '@/lib/auth';
 import { loadAssetsData, adsForNode } from './tree';
 import type { AssetCard, FolderTreeNode, ViewMode } from './types';
 import { Sidebar } from './sidebar';
@@ -35,12 +36,14 @@ export default async function AssetsPage({
 }: {
   searchParams: Promise<{ path?: string; view?: string }>;
 }) {
+  const user = await requireAdmin();
   const sp = await searchParams;
   const view = parseView(sp.view);
   const pathParam = sp.path ?? '';
 
-  const data = await loadAssetsData(pathParam);
+  const data = await loadAssetsData(pathParam, isLocalAdmin(user) ? user.id : null);
   const playlists = await prisma.playlist.findMany({
+    where: adminScopeWhere(user),
     orderBy: { createdAt: 'desc' },
     select: { id: true, name: true },
   });

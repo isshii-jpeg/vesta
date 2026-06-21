@@ -1,8 +1,11 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
+import { requireAdmin, adminScopeWhere } from '@/lib/auth';
 
 export default async function PlaylistsListPage() {
+  const user = await requireAdmin();
   const playlists = await prisma.playlist.findMany({
+    where: adminScopeWhere(user),
     include: {
       _count: { select: { items: true, players: true } },
       createdBy: { select: { email: true } },

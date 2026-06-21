@@ -56,11 +56,16 @@ export type AssetsData = {
   adsByNodeKey: Map<string, AssetCard[]>;
 };
 
-export async function loadAssetsData(rawPath: string | undefined): Promise<AssetsData> {
+export async function loadAssetsData(
+  rawPath: string | undefined,
+  // ローカル管理者のスコープ用。指定された場合は createdById がこの id の Ad に絞る。
+  scopedToUserId?: string | null,
+): Promise<AssetsData> {
   const [opsOrg, allFolders, allAds, advertiserOrgs] = await Promise.all([
     prisma.organization.findFirst({ where: { type: 'ADMIN' } }),
     prisma.assetFolder.findMany({ orderBy: { name: 'asc' } }),
     prisma.ad.findMany({
+      where: scopedToUserId ? { createdById: scopedToUserId } : undefined,
       include: { org: true, playlistItems: { select: { playlistId: true } } },
       orderBy: { createdAt: 'desc' },
     }),

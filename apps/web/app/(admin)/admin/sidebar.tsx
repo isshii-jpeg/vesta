@@ -8,35 +8,48 @@ import { LogoutButton } from '@/components/logout-button';
 type NavItem = { href: string; label: string };
 type NavSection = { heading?: string; items: NavItem[] };
 
-const SECTIONS: NavSection[] = [
-  {
-    items: [{ href: '/admin', label: 'ダッシュボード' }],
-  },
-  {
-    heading: '配信運用',
-    items: [
-      { href: '/admin/players', label: '端末' },
-      { href: '/admin/playlists', label: 'プレイリスト' },
-      { href: '/admin/assets', label: 'アセット' },
-      { href: '/admin/rulesets', label: 'ルールセット' },
-      { href: '/admin/wbgt', label: '熱中症指数' },
-    ],
-  },
-  {
-    heading: '広告管理',
-    items: [
-      { href: '/admin/ads', label: '広告審査' },
-      { href: '/admin/advertisers', label: '広告主' },
-    ],
-  },
-  {
-    heading: 'システム',
-    items: [{ href: '/admin/admins', label: '管理者' }],
-  },
-];
+// ローカル管理者には自分のスコープに関わるセクションだけ見せる。
+// 広告審査 / 広告主 / 管理者管理はグローバル管理者のみ。
+function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN'): NavSection[] {
+  const isGlobal = role === 'ADMIN';
+  const sections: NavSection[] = [
+    { items: [{ href: '/admin', label: 'ダッシュボード' }] },
+    {
+      heading: '配信運用',
+      items: [
+        { href: '/admin/players', label: '端末' },
+        { href: '/admin/playlists', label: 'プレイリスト' },
+        { href: '/admin/assets', label: 'アセット' },
+        { href: '/admin/rulesets', label: 'ルールセット' },
+        { href: '/admin/wbgt', label: '熱中症指数' },
+      ],
+    },
+  ];
+  if (isGlobal) {
+    sections.push({
+      heading: '広告管理',
+      items: [
+        { href: '/admin/ads', label: '広告審査' },
+        { href: '/admin/advertisers', label: '広告主' },
+      ],
+    });
+    sections.push({
+      heading: 'システム',
+      items: [{ href: '/admin/admins', label: '管理者' }],
+    });
+  }
+  return sections;
+}
 
-export function AdminSidebar({ userEmail }: { userEmail: string }) {
+export function AdminSidebar({
+  userEmail,
+  userRole,
+}: {
+  userEmail: string;
+  userRole: 'ADMIN' | 'LOCAL_ADMIN';
+}) {
   const pathname = usePathname();
+  const SECTIONS = buildSections(userRole);
 
   const isActive = (href: string) => {
     // /admin の完全一致のみ active (他のページ全部に /admin が前置するため)

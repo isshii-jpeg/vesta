@@ -45,14 +45,37 @@ export async function requireUser(): Promise<AuthedUser> {
   return user;
 }
 
+// グローバル / ローカル いずれかの管理者を許可する。通常の管理画面ページで使う。
+// 一覧クエリには adminScopeWhere() を組み合わせてフィルタする。
 export async function requireAdmin(): Promise<AuthedUser> {
   const user = await requireUser();
-  if (user.role !== 'ADMIN') redirect('/advertiser');
+  if (user.role !== 'ADMIN' && user.role !== 'LOCAL_ADMIN') redirect('/advertiser');
   return user;
+}
+
+// グローバル管理者 (ADMIN) のみを許可する。LOCAL_ADMIN は拒否してダッシュボードに戻す。
+// 管理者管理 / システム設定 / 全データに触れる操作で使う。
+export async function requireGlobalAdmin(): Promise<AuthedUser> {
+  const user = await requireUser();
+  if (user.role !== 'ADMIN') redirect('/admin');
+  return user;
+}
+
+export function isLocalAdmin(user: AuthedUser): boolean {
+  return user.role === 'LOCAL_ADMIN';
+}
+
+// Prisma の where に差し込むスコープ条件。
+// グローバル管理者: 全件 (空オブジェクト)
+// ローカル管理者: createdById = self.id でフィルタ
+export function adminScopeWhere(
+  user: AuthedUser,
+): { createdById: string } | Record<string, never> {
+  return isLocalAdmin(user) ? { createdById: user.id } : {};
 }
 
 export async function requireAdvertiser(): Promise<AuthedUser> {
   const user = await requireUser();
-  if (user.role === 'ADMIN') redirect('/admin');
+  if (user.role === 'ADMIN' || user.role === 'LOCAL_ADMIN') redirect('/admin');
   return user;
 }

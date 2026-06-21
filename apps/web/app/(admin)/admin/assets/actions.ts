@@ -89,6 +89,7 @@ export async function finalizeAssetUpload(input: {
       reviewedById: admin.id,
       reviewedAt: new Date(),
       folderId: parsed.data.folderId ?? null,
+      createdById: admin.id,
     },
   });
 
