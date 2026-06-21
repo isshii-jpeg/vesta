@@ -115,13 +115,12 @@ function MediaSlot({
     setVideoMountKey((k) => k + 1);
   };
 
-  // active 切替・active 時の item 変化・sleep 切替・remount で再生制御
+  // active 切替・active 時の item 変化・sleep 切替・remount で再生制御 + watchdog
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
     if (!item || item.mediaType !== 'VIDEO') return;
     if (active && !sleeping) {
-      // 末尾で止まってる可能性があるので頭出し (sleep からの復帰でも頭から)
       try {
         v.currentTime = 0;
       } catch {
@@ -129,6 +128,15 @@ function MediaSlot({
       }
       v.muted = true;
       void v.play().catch(() => handleVideoError());
+
+      // Watchdog: play() を呼んでから 2 秒経っても paused のままなら OMX が
+      // 静かにストールしている (error event 無しで止まる症状)。remount でリカバリ。
+      const stuckCheck = setTimeout(() => {
+        const vv = videoRef.current;
+        if (!vv) return;
+        if (vv.paused && !vv.ended) handleVideoError();
+      }, 2000);
+      return () => clearTimeout(stuckCheck);
     } else {
       v.pause();
     }
@@ -159,21 +167,14 @@ function MediaSlot({
           key={`${item.adId}-${videoMountKey}`}
           ref={videoRef}
           src={item.mediaUrl}
+          // muted 固定。サイネージは無音前提で、unmute を試みると Chromium の
+          // autoplay policy / OMX 不安定で「黙って paused」になる症状を呼び込むため。
           muted
           playsInline
           // 同時に複数 MediaCodec を握ると MStar OMX が詰まるので、preload は metadata まで。
           // 必要なバッファは active 時に play() が走った後で取りに行く。
           preload="metadata"
           poster={EMPTY_POSTER}
-          onCanPlay={(e) => {
-            if (!active) return;
-            const v = e.currentTarget;
-            if (!v.muted) return;
-            v.muted = false;
-            void v.play().catch(() => {
-              v.muted = true;
-            });
-          }}
           onEnded={active ? () => onEndedRef.current() : undefined}
           onError={active ? handleVideoError : undefined}
           className="h-full w-full object-contain"
