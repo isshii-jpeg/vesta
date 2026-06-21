@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin, adminScopeWhere, isLocalAdmin } from '@/lib/auth';
+import { listAssignableAdmins } from '@/lib/admin-scope';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
 import { parseSchedule, isWithinSchedule, describeSchedule } from '@/lib/schedule';
 import { parsePlaylistSlots, currentSlot, describeSlot } from '@/lib/playlist-slots';
@@ -21,6 +22,7 @@ import {
   updatePlayerSchedule,
   updatePlayerWbgtConfig,
   issueSimplePlayerCommand,
+  assignPlayerOwner,
 } from '../actions';
 import { ApiKeyReveal } from './api-key-reveal';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
@@ -80,6 +82,9 @@ export default async function PlayerDetailPage({
     select: { wbgtNo: true, prefectureName: true, subregionName: true, spotName: true },
     orderBy: [{ prefectureName: 'asc' }, { subregionName: 'asc' }, { spotName: 'asc' }],
   });
+  // 担当者プルダウン用の候補 (グローバル管理者のみ表示)
+  const local = isLocalAdmin(user);
+  const assignableAdmins = local ? [] : await listAssignableAdmins();
   // 現在の表示プレビュー用 (選択中の都道府県/観測点の最新 WBGT)。
   let wbgtPreview: { wbgtC: number; level: number; measuredAt: Date; label: string } | null = null;
   if (wbgtConfig.prefecture) {
@@ -493,35 +498,75 @@ export default async function PlayerDetailPage({
         )}
       </section>
 
-      <section className="rounded-lg border border-neutral-200 bg-white p-6">
-        <h2 className="text-lg font-semibold">APIキー</h2>
-        <p className="mt-1 text-sm text-neutral-600">
-          鍵は発行時に1度だけ表示。紛失した場合は再発行してください (旧鍵は失効します)。
-        </p>
-        <form action={rotateApiKey.bind(null, player.id)} className="mt-4">
-          <button
-            type="submit"
-            className="rounded-md border border-brand-600 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+      {/* 担当ローカル管理者 (グローバル管理者のみ操作可能) */}
+      {!local && (
+        <section className="rounded-lg border border-neutral-200 bg-white p-6">
+          <h2 className="text-lg font-semibold">担当者</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            ローカル管理者を割り当てると、その人の管理画面でこの端末が表示されるようになります。
+          </p>
+          <form
+            action={assignPlayerOwner.bind(null, player.id)}
+            className="mt-4 flex items-center gap-3"
           >
-            APIキーを再発行
-          </button>
-        </form>
-      </section>
+            <select
+              name="ownerId"
+              key={`owner-${player.createdById ?? 'none'}`}
+              defaultValue={player.createdById ?? ''}
+              className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            >
+              <option value="">— 未割当 (グローバル管理者のみが見える) —</option>
+              {assignableAdmins.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.email} ({a.role === 'ADMIN' ? 'グローバル' : 'ローカル'})
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+            >
+              更新
+            </button>
+          </form>
+        </section>
+      )}
 
-      <section className="rounded-lg border border-brand-200 bg-brand-50 p-6">
-        <h2 className="text-lg font-semibold text-brand-900">端末を削除</h2>
-        <p className="mt-1 text-sm text-brand-800">
-          この操作は取り消せません。再生ログは保持されます。
-        </p>
-        <form action={deletePlayer.bind(null, player.id)} className="mt-4">
-          <button
-            type="submit"
-            className="rounded-md bg-brand-700 px-3 py-2 text-sm font-medium text-white hover:bg-brand-800"
-          >
-            削除する
-          </button>
-        </form>
-      </section>
+      {/* APIキー再発行はグローバル管理者のみ */}
+      {!local && (
+        <section className="rounded-lg border border-neutral-200 bg-white p-6">
+          <h2 className="text-lg font-semibold">APIキー</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            鍵は発行時に1度だけ表示。紛失した場合は再発行してください (旧鍵は失効します)。
+          </p>
+          <form action={rotateApiKey.bind(null, player.id)} className="mt-4">
+            <button
+              type="submit"
+              className="rounded-md border border-brand-600 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+            >
+              APIキーを再発行
+            </button>
+          </form>
+        </section>
+      )}
+
+      {/* 端末削除はグローバル管理者のみ */}
+      {!local && (
+        <section className="rounded-lg border border-brand-200 bg-brand-50 p-6">
+          <h2 className="text-lg font-semibold text-brand-900">端末を削除</h2>
+          <p className="mt-1 text-sm text-brand-800">
+            この操作は取り消せません。再生ログは保持されます。
+          </p>
+          <form action={deletePlayer.bind(null, player.id)} className="mt-4">
+            <button
+              type="submit"
+              className="rounded-md bg-brand-700 px-3 py-2 text-sm font-medium text-white hover:bg-brand-800"
+            >
+              削除する
+            </button>
+          </form>
+        </section>
+      )}
     </div>
   );
 }

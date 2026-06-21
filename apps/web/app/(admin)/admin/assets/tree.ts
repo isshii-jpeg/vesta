@@ -103,6 +103,7 @@ export async function loadAssetsData(
       createdAt: ad.createdAt,
       folderId: ad.folderId,
       playlistCount: new Set(ad.playlistItems.map((p) => p.playlistId)).size,
+      createdById: ad.createdById,
     };
   }
 

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin, isLocalAdmin, adminScopeWhere } from '@/lib/auth';
+import { listAssignableAdmins } from '@/lib/admin-scope';
 import { loadAssetsData, adsForNode } from './tree';
 import type { AssetCard, FolderTreeNode, ViewMode } from './types';
 import { Sidebar } from './sidebar';
@@ -37,16 +38,18 @@ export default async function AssetsPage({
   searchParams: Promise<{ path?: string; view?: string }>;
 }) {
   const user = await requireAdmin();
+  const local = isLocalAdmin(user);
   const sp = await searchParams;
   const view = parseView(sp.view);
   const pathParam = sp.path ?? '';
 
-  const data = await loadAssetsData(pathParam, isLocalAdmin(user) ? user.id : null);
+  const data = await loadAssetsData(pathParam, local ? user.id : null);
   const playlists = await prisma.playlist.findMany({
     where: adminScopeWhere(user),
     orderBy: { createdAt: 'desc' },
     select: { id: true, name: true },
   });
+  const ownerOptions = local ? [] : await listAssignableAdmins();
 
   const currentNode = data.pathNodes[data.pathNodes.length - 1] ?? null;
   const houseRoot = data.tree.find((n) => n.segment.kind === 'house')!;
@@ -133,6 +136,8 @@ export default async function AssetsPage({
               assets={assets}
               moveTargets={moveTargets}
               playlists={playlists}
+              ownerOptions={ownerOptions}
+              canManageOwners={!local}
             />
           )}
           {view === 'column' && (

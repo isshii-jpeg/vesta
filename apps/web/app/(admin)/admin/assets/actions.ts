@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, requireGlobalAdmin } from '@/lib/auth';
+import { ensureCanManageAd } from '@/lib/admin-scope';
 import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { inferMediaType, ALLOWED_MIME } from '@/lib/ads';
@@ -141,19 +142,42 @@ export async function addAssetToPlaylist(formData: FormData) {
   redirect(`/admin/playlists/${parsed.data.playlistId}`);
 }
 
+// アセット削除はグローバル管理者のみ。
 export async function deleteAsset(adId: string) {
-  await requireAdmin();
+  await requireGlobalAdmin();
   const opsOrgId = await getOpsOrgId();
   const ad = await prisma.ad.findUnique({ where: { id: adId } });
   if (!ad || ad.orgId !== opsOrgId) {
     throw new Error('管理者アップロードのアセットのみ削除できます');
   }
-  // 参照されている playlist から外す
   await prisma.playlistItem.deleteMany({ where: { adId } });
-  // Supabase Storage からも削除
   const supabase = createAdminClient();
   await supabase.storage.from('ads').remove([ad.mediaUrl]);
   await prisma.ad.delete({ where: { id: adId } });
+  revalidatePath('/admin/assets');
+}
+
+// アセット (Ad) の担当 (createdById) をグローバル管理者が変更する。
+// 広告主アップロードの Ad には使えない (orgId が広告主 org)。
+export async function assignAdOwner(adId: string, formData: FormData) {
+  await requireGlobalAdmin();
+  const opsOrgId = await getOpsOrgId();
+  const ad = await prisma.ad.findUnique({ where: { id: adId } });
+  if (!ad || ad.orgId !== opsOrgId) {
+    throw new Error('管理者アップロードのアセットのみ担当割当できます');
+  }
+  const raw = formData.get('ownerId');
+  const ownerId = typeof raw === 'string' && raw.trim() !== '' ? raw : null;
+  if (ownerId) {
+    const u = await prisma.user.findUnique({
+      where: { id: ownerId },
+      select: { role: true },
+    });
+    if (!u || (u.role !== 'ADMIN' && u.role !== 'LOCAL_ADMIN')) {
+      throw new Error('指定された管理者ユーザーが見つかりません');
+    }
+  }
+  await prisma.ad.update({ where: { id: adId }, data: { createdById: ownerId } });
   revalidatePath('/admin/assets');
 }
 

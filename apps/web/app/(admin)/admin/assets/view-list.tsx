@@ -4,6 +4,7 @@ import type { AssetCard, FolderTreeNode } from './types';
 import { MoveMenu, type MoveTarget } from './move-menu';
 import { PlaylistAddMenu, type PlaylistOption } from './playlist-add-menu';
 import { FolderActionsMenu } from './folder-menu';
+import { OwnerMenu, type OwnerOption } from './owner-menu';
 import { deleteAsset } from './actions';
 
 export function ListView({
@@ -11,11 +12,16 @@ export function ListView({
   assets,
   moveTargets,
   playlists,
+  ownerOptions,
+  canManageOwners,
 }: {
   subFolders: FolderTreeNode[];
   assets: AssetCard[];
   moveTargets: MoveTarget[];
   playlists: PlaylistOption[];
+  // グローバル管理者のみ true、ローカル管理者は false → 担当変更/削除ボタンは非表示
+  canManageOwners: boolean;
+  ownerOptions: OwnerOption[];
 }) {
   if (subFolders.length === 0 && assets.length === 0) {
     return (
@@ -139,7 +145,14 @@ export function ListView({
                       targets={moveTargets}
                     />
                   )}
-                  {a.isHouse && (
+                  {a.isHouse && canManageOwners && (
+                    <OwnerMenu
+                      adId={a.id}
+                      currentOwnerId={a.createdById}
+                      candidates={ownerOptions}
+                    />
+                  )}
+                  {a.isHouse && canManageOwners && (
                     <form action={deleteAsset.bind(null, a.id)}>
                       <button
                         type="submit"

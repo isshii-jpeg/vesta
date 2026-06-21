@@ -4,7 +4,8 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { Transition } from '@prisma/client';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, requireGlobalAdmin } from '@/lib/auth';
+import { ensureCanManagePlaylist } from '@/lib/admin-scope';
 import { prisma } from '@/lib/prisma';
 
 const NameSchema = z.object({ name: z.string().min(1).max(100) });
@@ -21,9 +22,10 @@ export async function createPlaylist(formData: FormData) {
   redirect(`/admin/playlists/${playlist.id}`);
 }
 
+// プレイリストの削除はグローバル管理者のみ。
+// (ローカル管理者は自分が作ったものに対しても誤操作防止のため不可)
 export async function deletePlaylist(playlistId: string) {
-  await requireAdmin();
-  // 端末から参照を切ってから削除
+  await requireGlobalAdmin();
   await prisma.player.updateMany({
     where: { assignedPlaylistId: playlistId },
     data: { assignedPlaylistId: null },
@@ -33,6 +35,30 @@ export async function deletePlaylist(playlistId: string) {
   redirect('/admin/playlists');
 }
 
+// プレイリストの担当 (createdById) をグローバル管理者が変更する。
+export async function assignPlaylistOwner(playlistId: string, formData: FormData) {
+  await requireGlobalAdmin();
+  const raw = formData.get('ownerId');
+  const ownerId = typeof raw === 'string' && raw.trim() !== '' ? raw : null;
+  if (ownerId) {
+    const u = await prisma.user.findUnique({
+      where: { id: ownerId },
+      select: { role: true },
+    });
+    if (!u || (u.role !== 'ADMIN' && u.role !== 'LOCAL_ADMIN')) {
+      throw new Error('指定された管理者ユーザーが見つかりません');
+    }
+  } else {
+    // createdById は NOT NULL なので空割当は受け付けない
+    throw new Error('担当者を選択してください');
+  }
+  await prisma.playlist.update({
+    where: { id: playlistId },
+    data: { createdById: ownerId },
+  });
+  revalidatePath(`/admin/playlists/${playlistId}`);
+}
+
 const AddItemSchema = z.object({
   adId: z.string().min(1),
   durationOverride: z.coerce.number().int().min(1).max(600).optional(),
@@ -40,7 +66,8 @@ const AddItemSchema = z.object({
 });
 
 export async function addPlaylistItem(playlistId: string, formData: FormData) {
-  await requireAdmin();
+  const user = await requireAdmin();
+  await ensureCanManagePlaylist(user, playlistId);
   const transitionRaw = formData.get('transition');
   const parsed = AddItemSchema.safeParse({
     adId: formData.get('adId'),
@@ -68,7 +95,8 @@ export async function addPlaylistItem(playlistId: string, formData: FormData) {
 }
 
 export async function removePlaylistItem(playlistId: string, itemId: string) {
-  await requireAdmin();
+  const user = await requireAdmin();
+  await ensureCanManagePlaylist(user, playlistId);
   await prisma.playlistItem.delete({ where: { id: itemId } });
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
@@ -78,7 +106,8 @@ export async function movePlaylistItem(
   itemId: string,
   direction: 'up' | 'down',
 ) {
-  await requireAdmin();
+  const user = await requireAdmin();
+  await ensureCanManagePlaylist(user, playlistId);
   const items = await prisma.playlistItem.findMany({
     where: { playlistId },
     orderBy: { orderIndex: 'asc' },
@@ -110,7 +139,8 @@ const ReorderSchema = z.object({
 });
 
 export async function reorderPlaylistItems(playlistId: string, itemIds: string[]) {
-  await requireAdmin();
+  const user = await requireAdmin();
+  await ensureCanManagePlaylist(user, playlistId);
   const parsed = ReorderSchema.safeParse({ itemIds });
   if (!parsed.success) throw new Error('並び順が不正です');
 
@@ -157,7 +187,8 @@ export async function updatePlaylistItem(
   itemId: string,
   patch: { transition?: Transition; durationOverride?: number | null },
 ) {
-  await requireAdmin();
+  const user = await requireAdmin();
+  await ensureCanManagePlaylist(user, playlistId);
   const parsed = UpdateItemSchema.safeParse(patch);
   if (!parsed.success) throw new Error('更新内容が不正です');
 

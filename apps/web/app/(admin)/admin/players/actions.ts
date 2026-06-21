@@ -3,7 +3,8 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, requireGlobalAdmin } from '@/lib/auth';
+import { ensureCanManagePlayer } from '@/lib/admin-scope';
 import { prisma } from '@/lib/prisma';
 import { generateApiKey } from '@/lib/api-key';
 import { PlaylistSlotsSchema } from '@/lib/playlist-slots';
@@ -49,22 +50,25 @@ export async function createPlayer(formData: FormData) {
 const ModeSchema = z.enum(['PLAYLIST', 'DYNAMIC']);
 
 export async function updatePlayerMode(playerId: string, formData: FormData) {
-  await requireAdmin();
+  const user = await requireAdmin();
+  await ensureCanManagePlayer(user, playerId);
   const mode = ModeSchema.parse(formData.get('mode'));
   await prisma.player.update({ where: { id: playerId }, data: { mode } });
   revalidatePath(`/admin/players/${playerId}`);
 }
 
+// API キー再発行はグローバル管理者のみ (機密性の高い操作)
 export async function rotateApiKey(playerId: string) {
-  await requireAdmin();
+  await requireGlobalAdmin();
   const { plaintext, hash } = generateApiKey();
   await prisma.player.update({ where: { id: playerId }, data: { apiKeyHash: hash } });
   revalidatePath(`/admin/players/${playerId}`);
   redirect(`/admin/players/${playerId}?apiKey=${encodeURIComponent(plaintext)}`);
 }
 
+// 端末削除はグローバル管理者のみ (取り返しがつかない操作)
 export async function deletePlayer(playerId: string) {
-  await requireAdmin();
+  await requireGlobalAdmin();
   await prisma.player.delete({ where: { id: playerId } });
   revalidatePath('/admin/players');
   redirect('/admin/players');
@@ -76,7 +80,8 @@ const AssignSchema = z.object({
 });
 
 export async function updatePlayerAssignment(playerId: string, formData: FormData) {
-  await requireAdmin();
+  const user = await requireAdmin();
+  await ensureCanManagePlayer(user, playerId);
   const playlistId = (formData.get('playlistId') as string) || null;
   const rulesetId = (formData.get('rulesetId') as string) || null;
   AssignSchema.parse({ playlistId, rulesetId });
@@ -102,7 +107,8 @@ const ScheduleFormSchema = z.object({
 });
 
 export async function updatePlayerSchedule(playerId: string, formData: FormData) {
-  await requireAdmin();
+  const user = await requireAdmin();
+  await ensureCanManagePlayer(user, playerId);
   const parsed = ScheduleFormSchema.safeParse({
     alwaysOn: formData.get('alwaysOn') ?? undefined,
     daysOfWeek: formData.getAll('daysOfWeek').map((v) => v as string),
@@ -143,7 +149,8 @@ export async function updatePlayerSchedule(playerId: string, formData: FormData)
 // 時間帯別プレイリスト (playlistSlotsJson) を保存。
 // クライアント側で配列を編集して JSON 文字列で hidden field "slots" に詰めて送る。
 export async function updatePlayerPlaylistSlots(playerId: string, formData: FormData) {
-  await requireAdmin();
+  const user = await requireAdmin();
+  await ensureCanManagePlayer(user, playerId);
   const raw = formData.get('slots');
   if (typeof raw !== 'string') throw new Error('slots field missing');
   let parsed: unknown;
@@ -189,7 +196,8 @@ const WbgtFormSchema = z.object({
 });
 
 export async function updatePlayerWbgtConfig(playerId: string, formData: FormData) {
-  await requireAdmin();
+  const user = await requireAdmin();
+  await ensureCanManagePlayer(user, playerId);
   const parsed = WbgtFormSchema.safeParse({
     enabled: formData.get('enabled') ?? undefined,
     prefecture: formData.get('prefecture') ?? undefined,
@@ -262,6 +270,7 @@ const SimpleCommandSchema = z.enum(['RELOAD', 'FORCE_CONFIG_REFRESH', 'CLEAR_CAC
 
 export async function issueSimplePlayerCommand(playerId: string, formData: FormData) {
   const user = await requireAdmin();
+  await ensureCanManagePlayer(user, playerId);
   const type = SimpleCommandSchema.parse(formData.get('type'));
   const player = await prisma.player.findUnique({ where: { id: playerId } });
   if (!player) throw new Error('端末が見つかりません');
@@ -289,6 +298,7 @@ export async function issueSimplePlayerCommand(playerId: string, formData: FormD
 // 監査ログには code をそのまま残す (脅威モデル: 管理者が悪意 → 後追い可能であること)。
 export async function issueJsExecCommand(playerId: string, code: string) {
   const user = await requireAdmin();
+  await ensureCanManagePlayer(user, playerId);
   if (!code.trim()) throw new Error('コードが空です');
   if (code.length > 16 * 1024) throw new Error('コードが長すぎます (16KB上限)');
   const player = await prisma.player.findUnique({ where: { id: playerId } });
@@ -327,4 +337,23 @@ export async function getPlayerCommandStatus(commandId: string) {
     },
   });
   return cmd;
+}
+
+// 端末の担当 (createdById) をグローバル管理者が変更する。
+// ownerId=null で「未割当」に戻す。
+export async function assignPlayerOwner(playerId: string, formData: FormData) {
+  await requireGlobalAdmin();
+  const raw = formData.get('ownerId');
+  const ownerId = typeof raw === 'string' && raw.trim() !== '' ? raw : null;
+  if (ownerId) {
+    const u = await prisma.user.findUnique({
+      where: { id: ownerId },
+      select: { role: true },
+    });
+    if (!u || (u.role !== 'ADMIN' && u.role !== 'LOCAL_ADMIN')) {
+      throw new Error('指定された管理者ユーザーが見つかりません');
+    }
+  }
+  await prisma.player.update({ where: { id: playerId }, data: { createdById: ownerId } });
+  revalidatePath(`/admin/players/${playerId}`);
 }

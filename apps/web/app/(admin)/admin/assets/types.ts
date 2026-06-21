@@ -41,6 +41,8 @@ export type AssetCard = {
   createdAt: Date;
   folderId: string | null;
   playlistCount: number;
+  // 担当ローカル管理者の id (グローバル管理者用 UI で割当変更可)。null = 未割当。
+  createdById: string | null;
 };
 
 export type ColumnEntry =
