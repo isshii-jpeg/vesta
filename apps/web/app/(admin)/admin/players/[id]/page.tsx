@@ -22,7 +22,7 @@ import {
 } from '../actions';
 import { ApiKeyReveal } from './api-key-reveal';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
-import { WbgtPrefSpotSelector } from './wbgt-selector';
+import { WbgtConfigForm } from './wbgt-selector';
 
 export default async function PlayerDetailPage({
   params,
@@ -296,80 +296,37 @@ export default async function PlayerDetailPage({
           環境省「熱中症予防情報サイト」の暑さ指数を画面隅に常時表示します。
           データは 30 分間隔で取り込み。表示時はクレジット (「データ提供: 環境省 熱中症予防情報サイト」) も自動的に下部に表示されます。
         </p>
-        <form action={updatePlayerWbgtConfig.bind(null, player.id)} className="mt-4 space-y-4">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              name="enabled"
-              key={`wbgt-enabled-${wbgtConfig.enabled}`}
-              defaultChecked={wbgtConfig.enabled}
-              className="h-4 w-4 rounded border-neutral-300"
-            />
-            <span className="text-sm font-medium">この端末で表示する</span>
-          </label>
-
-          <WbgtPrefSpotSelector
-            // 保存後に key を変えて remount → 新しい defaultValue を反映
-            key={`wbgt-selector-${wbgtConfig.prefecture ?? 'none'}-${wbgtConfig.spotCode ?? 'pref'}-${wbgtConfig.mode}`}
+        <div className="mt-4">
+          <WbgtConfigForm
+            // 保存後に key を変えて remount → 新しい initial 値を反映
+            key={`wbgt-form-${wbgtConfig.enabled}-${wbgtConfig.prefecture ?? 'none'}-${wbgtConfig.spotCode ?? 'pref'}-${wbgtConfig.mode}-${wbgtConfig.position}-${wbgtConfig.size}`}
+            formAction={updatePlayerWbgtConfig.bind(null, player.id)}
             prefectures={PREFECTURES}
+            initialEnabled={wbgtConfig.enabled}
             initialPrefecture={wbgtConfig.prefecture ?? null}
             initialSpotCode={wbgtConfig.spotCode ?? null}
+            initialPosition={wbgtConfig.position}
+            initialSize={wbgtConfig.size}
             initialMode={wbgtConfig.mode}
             initialBetweenAdsSec={wbgtConfig.betweenAdsSec}
             initialIntervalMinutes={wbgtConfig.intervalMinutes}
             initialIntervalShowSec={wbgtConfig.intervalShowSec}
             initialAlertThreshold={wbgtConfig.alertThreshold}
             allSpots={wbgtSpots}
+            previewSlot={
+              wbgtPreview && wbgtConfig.prefecture ? (
+                <div className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm">
+                  <span className="font-medium">{wbgtPreview.label}</span> の最新値: {' '}
+                  <span className="font-mono">{wbgtPreview.wbgtC.toFixed(1)}℃</span> · {' '}
+                  <span>{LEVEL_LABEL[wbgtPreview.level as 1 | 2 | 3 | 4 | 5]}</span>
+                  <span className="ml-2 text-xs text-neutral-500">
+                    ({wbgtPreview.measuredAt.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })})
+                  </span>
+                </div>
+              ) : null
+            }
           />
-
-          <div className="grid grid-cols-2 gap-4">
-            <label className="block">
-              <span className="text-sm font-medium">表示位置</span>
-              <select
-                name="position"
-                key={`wbgt-pos-${wbgtConfig.position}`}
-                defaultValue={wbgtConfig.position}
-                className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
-              >
-                <option value="TOP_RIGHT">右上</option>
-                <option value="BOTTOM_RIGHT">右下</option>
-                <option value="TOP_LEFT">左上</option>
-                <option value="BOTTOM_LEFT">左下</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-sm font-medium">サイズ</span>
-              <select
-                name="size"
-                key={`wbgt-size-${wbgtConfig.size}`}
-                defaultValue={wbgtConfig.size}
-                className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
-              >
-                <option value="S">小</option>
-                <option value="M">中</option>
-                <option value="L">大</option>
-              </select>
-            </label>
-          </div>
-
-          {wbgtPreview && wbgtConfig.prefecture && (
-            <div className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm">
-              <span className="font-medium">{wbgtPreview.label}</span> の最新値: {' '}
-              <span className="font-mono">{wbgtPreview.wbgtC.toFixed(1)}℃</span> · {' '}
-              <span>{LEVEL_LABEL[wbgtPreview.level as 1|2|3|4|5]}</span>
-              <span className="ml-2 text-xs text-neutral-500">
-                ({wbgtPreview.measuredAt.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })})
-              </span>
-            </div>
-          )}
-
-          <button
-            type="submit"
-            className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
-          >
-            保存
-          </button>
-        </form>
+        </div>
       </section>
 
       <section className="rounded-lg border border-neutral-200 bg-white p-6">

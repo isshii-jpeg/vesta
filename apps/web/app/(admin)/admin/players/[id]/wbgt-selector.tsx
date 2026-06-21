@@ -10,11 +10,17 @@ export type WbgtSpotOption = {
 };
 
 type Mode = 'ALWAYS' | 'BETWEEN_ADS' | 'INTERVAL' | 'ALERT_ONLY';
+type Position = 'TOP_RIGHT' | 'BOTTOM_RIGHT' | 'TOP_LEFT' | 'BOTTOM_LEFT';
+type Size = 'S' | 'M' | 'L';
 
 type Props = {
+  formAction: (formData: FormData) => void;
   prefectures: readonly string[];
+  initialEnabled?: boolean;
   initialPrefecture?: string | null;
   initialSpotCode?: number | null;
+  initialPosition?: Position;
+  initialSize?: Size;
   initialMode?: Mode;
   initialBetweenAdsSec?: number;
   initialIntervalMinutes?: number;
@@ -22,24 +28,36 @@ type Props = {
   initialAlertThreshold?: number;
   // 全観測点 (フィルタはクライアントで実施)。47都道府県 × 平均 18 spot ≒ 865 件、軽量。
   allSpots: WbgtSpotOption[];
+  // 任意でフォーム下部に挿入するプレビューブロック (server 側で算出してから渡す)
+  previewSlot?: React.ReactNode;
 };
 
-// 都道府県セレクト + 観測点セレクト + 表示タイミング (mode) の組合せ。
-export function WbgtPrefSpotSelector({
+// WBGT 設定フォーム全体。enabled / 都道府県 / 観測点 / 表示位置 / サイズ / 表示タイミング
+// + 保存ボタンを 1 つのクライアントコンポーネントで管理し、不整合な入力 (例: 表示 ON
+// なのに都道府県未選択) で保存ボタンを disable する。
+export function WbgtConfigForm({
+  formAction,
   prefectures,
+  initialEnabled = false,
   initialPrefecture,
   initialSpotCode,
+  initialPosition = 'TOP_RIGHT',
+  initialSize = 'M',
   initialMode = 'ALWAYS',
   initialBetweenAdsSec = 5,
   initialIntervalMinutes = 10,
   initialIntervalShowSec = 30,
   initialAlertThreshold = 3,
   allSpots,
+  previewSlot,
 }: Props) {
+  const [enabled, setEnabled] = useState<boolean>(initialEnabled);
   const [prefecture, setPrefecture] = useState<string>(initialPrefecture ?? '');
   const [spotCode, setSpotCode] = useState<string>(
     initialSpotCode ? String(initialSpotCode) : '',
   );
+  const [position, setPosition] = useState<Position>(initialPosition);
+  const [size, setSize] = useState<Size>(initialSize);
   const [mode, setMode] = useState<Mode>(initialMode);
 
   const spotsForPref = useMemo(() => {
@@ -53,25 +71,53 @@ export function WbgtPrefSpotSelector({
       );
   }, [prefecture, allSpots]);
 
+  const missingPrefectureWhenEnabled = enabled && !prefecture;
+  const canSubmit = !missingPrefectureWhenEnabled;
+
   return (
-    <>
+    <form action={formAction} className="space-y-4">
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          name="enabled"
+          checked={enabled}
+          onChange={(e) => setEnabled(e.target.checked)}
+          className="h-4 w-4 rounded border-neutral-300"
+        />
+        <span className="text-sm font-medium">この端末で表示する</span>
+      </label>
+
       <label className="block">
-        <span className="text-sm font-medium">対象の都道府県</span>
+        <span className="text-sm font-medium">
+          対象の都道府県
+          {enabled && <span className="ml-1 text-brand-600">*</span>}
+        </span>
         <select
           name="prefecture"
           value={prefecture}
           onChange={(e) => {
             setPrefecture(e.target.value);
-            // 都道府県が変わったら観測点はリセット
             setSpotCode('');
           }}
-          className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+          className={
+            'mt-1 block w-full rounded-md border px-3 py-2 text-sm ' +
+            (missingPrefectureWhenEnabled
+              ? 'border-brand-400 bg-brand-50'
+              : 'border-neutral-300')
+          }
         >
           <option value="">— 未選択 —</option>
           {prefectures.map((p) => (
-            <option key={p} value={p}>{p}</option>
+            <option key={p} value={p}>
+              {p}
+            </option>
           ))}
         </select>
+        {missingPrefectureWhenEnabled && (
+          <span className="mt-1 block text-xs text-brand-700">
+            表示するには都道府県を選択してください
+          </span>
+        )}
       </label>
 
       <label className="block">
@@ -99,6 +145,36 @@ export function WbgtPrefSpotSelector({
         </span>
       </label>
 
+      <div className="grid grid-cols-2 gap-4">
+        <label className="block">
+          <span className="text-sm font-medium">表示位置</span>
+          <select
+            name="position"
+            value={position}
+            onChange={(e) => setPosition(e.target.value as Position)}
+            className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+          >
+            <option value="TOP_RIGHT">右上</option>
+            <option value="BOTTOM_RIGHT">右下</option>
+            <option value="TOP_LEFT">左上</option>
+            <option value="BOTTOM_LEFT">左下</option>
+          </select>
+        </label>
+        <label className="block">
+          <span className="text-sm font-medium">サイズ</span>
+          <select
+            name="size"
+            value={size}
+            onChange={(e) => setSize(e.target.value as Size)}
+            className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+          >
+            <option value="S">小</option>
+            <option value="M">中</option>
+            <option value="L">大</option>
+          </select>
+        </label>
+      </div>
+
       <fieldset className="rounded-md border border-neutral-200 bg-neutral-50 p-4">
         <legend className="px-2 text-sm font-medium">表示タイミング</legend>
         <div className="space-y-2">
@@ -108,8 +184,6 @@ export function WbgtPrefSpotSelector({
           <ModeRadio mode={mode} setMode={setMode} value="ALERT_ONLY" label="警戒以上のときだけ" desc="指定した警戒レベル以上のときだけ常時表示" />
         </div>
 
-        {/* 追加パラメータは hidden field でも常に送れるよう全部の <input> を残す。
-            可視/不可視は mode に応じて切替 */}
         <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
           {mode === 'BETWEEN_ADS' && (
             <label className="col-span-2 flex items-center gap-2">
@@ -185,7 +259,17 @@ export function WbgtPrefSpotSelector({
           <input type="hidden" name="alertThreshold" value={initialAlertThreshold} />
         )}
       </fieldset>
-    </>
+
+      {previewSlot}
+
+      <button
+        type="submit"
+        disabled={!canSubmit}
+        className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        保存
+      </button>
+    </form>
   );
 }
 
