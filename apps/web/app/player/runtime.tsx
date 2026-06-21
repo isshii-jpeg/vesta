@@ -80,6 +80,16 @@ function MediaSlot({
   onError: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  // onEnded/onError は親の再レンダーごとに新しい lambda になりがちで、
+  // それを useEffect の deps に入れると毎レンダーで currentTime=0 + play() を
+  // やり直してしまい、decode エラー時に cascade で次アイテムにスキップする。
+  // ref に逃して deps から外す。
+  const onEndedRef = useRef(onEnded);
+  const onErrorRef = useRef(onError);
+  useEffect(() => {
+    onEndedRef.current = onEnded;
+    onErrorRef.current = onError;
+  }, [onEnded, onError]);
 
   // active 切替・active 時の item 変化・sleep 切替で再生制御
   useEffect(() => {
@@ -94,11 +104,11 @@ function MediaSlot({
         v.load();
       }
       v.muted = true;
-      void v.play().catch(() => onError());
+      void v.play().catch(() => onErrorRef.current());
     } else {
       v.pause();
     }
-  }, [active, sleeping, item?.adId, item?.mediaType, onError]);
+  }, [active, sleeping, item?.adId, item?.mediaType]);
 
   if (!item) return null;
 
@@ -132,8 +142,8 @@ function MediaSlot({
               v.muted = true;
             });
           }}
-          onEnded={active ? onEnded : undefined}
-          onError={active ? onError : undefined}
+          onEnded={active ? () => onEndedRef.current() : undefined}
+          onError={active ? () => onErrorRef.current() : undefined}
           className="h-full w-full object-contain"
         />
       </div>
@@ -146,7 +156,7 @@ function MediaSlot({
         src={item.mediaUrl}
         alt=""
         className="h-full w-full object-contain"
-        onError={active ? onError : undefined}
+        onError={active ? () => onErrorRef.current() : undefined}
       />
     </div>
   );
