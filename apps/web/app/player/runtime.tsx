@@ -299,9 +299,10 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
   // step は単調増加。currentIndex = step % items.length。
   // これで items.length=1 でも毎回 key が変わって <video> が remount され loop する
   const [step, setStep] = useState(0);
-  // ブラウザの autoplay policy で音付き再生は user interaction が必要。
-  // 「▶ 開始」を1度クリックしてもらってから unmuted で流す
-  const [started, setStarted] = useState(false);
+  // サイネージ用途では自動起動が必須。MediaSlot 内で muted で始めて
+  // canplay 時に unmute する fallback があるので、autoplay policy 違反でも
+  // 画面は止まらない (音だけ消える)。手動起動が必要なケースは廃止。
+  const [started] = useState(true);
   const [status, setStatus] = useState<RuntimeStatus>({
     connected: false,
     lastConfigAt: null,
@@ -542,40 +543,6 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [config]);
-
-  // 開始ボタン: ブラウザの autoplay policy 上、音付き再生は user gesture が必要
-  if (!started) {
-    return (
-      <main className="fixed inset-0 flex items-center justify-center bg-black">
-        <div className="space-y-4 text-center">
-          <button
-            type="button"
-            onClick={() => setStarted(true)}
-            disabled={!status.connected || items.length === 0}
-            className="rounded-full bg-brand-600 px-10 py-5 text-xl font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
-          >
-            ▶ クリックして再生開始
-          </button>
-          <p className="text-sm text-neutral-400">
-            {status.lastError
-              ? status.lastError
-              : !status.connected
-                ? '接続中...'
-                : items.length === 0
-                  ? '配信内容がありません (プレイリスト割当を確認してください)'
-                  : `${items.length} 件のコンテンツを再生します`}
-          </p>
-          <button
-            type="button"
-            onClick={onReset}
-            className="text-xs text-neutral-500 hover:text-neutral-300 underline"
-          >
-            APIキーを再設定する
-          </button>
-        </div>
-      </main>
-    );
-  }
 
   return (
     <main className="fixed inset-0 bg-black">
