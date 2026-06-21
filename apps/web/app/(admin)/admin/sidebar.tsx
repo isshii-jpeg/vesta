@@ -9,8 +9,23 @@ type NavItem = { href: string; label: string };
 type NavSection = { heading?: string; items: NavItem[] };
 
 // ローカル管理者には自分のスコープに関わるセクションだけ見せる。
+// EDITOR にはダッシュボード + 端末 (read-only) + アセット (自分のみ) だけ。
 // 広告審査 / 広告主 / 管理者管理はグローバル管理者のみ。
-function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN'): NavSection[] {
+function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
+  if (role === 'EDITOR') {
+    return [
+      { items: [{ href: '/admin', label: 'ダッシュボード' }] },
+      {
+        heading: '配信運用',
+        items: [
+          { href: '/admin/players', label: '担当端末' },
+          { href: '/admin/assets', label: '自分のアセット' },
+          { href: '/admin/wbgt', label: '熱中症指数' },
+        ],
+      },
+    ];
+  }
+
   const isGlobal = role === 'ADMIN';
   const sections: NavSection[] = [
     { items: [{ href: '/admin', label: 'ダッシュボード' }] },
@@ -23,6 +38,10 @@ function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN'): NavSection[] {
         { href: '/admin/rulesets', label: 'ルールセット' },
         { href: '/admin/wbgt', label: '熱中症指数' },
       ],
+    },
+    {
+      heading: 'チーム',
+      items: [{ href: '/admin/team', label: '編集者' }],
     },
   ];
   if (isGlobal) {
@@ -46,7 +65,7 @@ export function AdminSidebar({
   userRole,
 }: {
   userEmail: string;
-  userRole: 'ADMIN' | 'LOCAL_ADMIN';
+  userRole: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR';
 }) {
   const pathname = usePathname();
   const SECTIONS = buildSections(userRole);

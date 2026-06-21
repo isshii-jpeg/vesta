@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin, isLocalAdmin, adminScopeWhere } from '@/lib/auth';
+import { requireAdmin, isLocalAdmin, isEditor, adminScopeWhere } from '@/lib/auth';
 import { listAssignableAdmins } from '@/lib/admin-scope';
 import { loadAssetsData, adsForNode } from './tree';
 import type { AssetCard, FolderTreeNode, ViewMode } from './types';
@@ -39,17 +39,21 @@ export default async function AssetsPage({
 }) {
   const user = await requireAdmin();
   const local = isLocalAdmin(user);
+  const editor = isEditor(user);
   const sp = await searchParams;
   const view = parseView(sp.view);
   const pathParam = sp.path ?? '';
 
-  const data = await loadAssetsData(pathParam, local ? user.id : null);
-  const playlists = await prisma.playlist.findMany({
-    where: adminScopeWhere(user),
-    orderBy: { createdAt: 'desc' },
-    select: { id: true, name: true },
-  });
-  const ownerOptions = local ? [] : await listAssignableAdmins();
+  // LOCAL_ADMIN / EDITOR は自分の createdById でフィルタ
+  const data = await loadAssetsData(pathParam, local || editor ? user.id : null);
+  const playlists = editor
+    ? []
+    : await prisma.playlist.findMany({
+        where: adminScopeWhere(user),
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, name: true },
+      });
+  const ownerOptions = local || editor ? [] : await listAssignableAdmins();
 
   const currentNode = data.pathNodes[data.pathNodes.length - 1] ?? null;
   const houseRoot = data.tree.find((n) => n.segment.kind === 'house')!;

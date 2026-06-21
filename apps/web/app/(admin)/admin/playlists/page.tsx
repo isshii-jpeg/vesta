@@ -1,9 +1,12 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin, adminScopeWhere } from '@/lib/auth';
+import { requireAdmin, adminScopeWhere, isEditor } from '@/lib/auth';
 
 export default async function PlaylistsListPage() {
   const user = await requireAdmin();
+  // EDITOR にはプレイリスト概念を見せない (彼らはダッシュボードのクイック公開を使う)
+  if (isEditor(user)) redirect('/admin');
   const playlists = await prisma.playlist.findMany({
     where: adminScopeWhere(user),
     include: {

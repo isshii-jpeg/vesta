@@ -14,6 +14,8 @@ export type AuthedUser = {
   role: UserRole;
   orgId: string;
   orgName: string;
+  // EDITOR の場合のみ親 LOCAL_ADMIN の id。他ロールでは null。
+  parentAdminId: string | null;
 };
 
 // 同一リクエスト内で複数回呼ばれても1度しか取得しないようキャッシュ
@@ -36,6 +38,7 @@ export const getCurrentUser = cache(async (): Promise<AuthedUser | null> => {
     role: profile.role,
     orgId: profile.orgId,
     orgName: profile.org.name,
+    parentAdminId: profile.parentAdminId,
   };
 });
 
@@ -45,16 +48,26 @@ export async function requireUser(): Promise<AuthedUser> {
   return user;
 }
 
-// グローバル / ローカル いずれかの管理者を許可する。通常の管理画面ページで使う。
-// 一覧クエリには adminScopeWhere() を組み合わせてフィルタする。
+// ADMIN / LOCAL_ADMIN / EDITOR のいずれかを許可する。
+// /admin/* 全般のエントリ。各ページでは adminScopeWhere() と組み合わせて絞り込む。
 export async function requireAdmin(): Promise<AuthedUser> {
   const user = await requireUser();
-  if (user.role !== 'ADMIN' && user.role !== 'LOCAL_ADMIN') redirect('/advertiser');
+  if (user.role !== 'ADMIN' && user.role !== 'LOCAL_ADMIN' && user.role !== 'EDITOR') {
+    redirect('/advertiser');
+  }
   return user;
 }
 
-// グローバル管理者 (ADMIN) のみを許可する。LOCAL_ADMIN は拒否してダッシュボードに戻す。
-// 管理者管理 / システム設定 / 全データに触れる操作で使う。
+// ADMIN / LOCAL_ADMIN のみ。EDITOR は拒否してダッシュボードに戻す。
+// チーム管理 (編集者招待) / 端末作成 等で使う。
+export async function requireLocalAdminOrAbove(): Promise<AuthedUser> {
+  const user = await requireUser();
+  if (user.role !== 'ADMIN' && user.role !== 'LOCAL_ADMIN') redirect('/admin');
+  return user;
+}
+
+// グローバル管理者 (ADMIN) のみを許可する。
+// 他管理者の管理 / システム設定 / 全データに触れる操作で使う。
 export async function requireGlobalAdmin(): Promise<AuthedUser> {
   const user = await requireUser();
   if (user.role !== 'ADMIN') redirect('/admin');
@@ -64,18 +77,34 @@ export async function requireGlobalAdmin(): Promise<AuthedUser> {
 export function isLocalAdmin(user: AuthedUser): boolean {
   return user.role === 'LOCAL_ADMIN';
 }
+export function isEditor(user: AuthedUser): boolean {
+  return user.role === 'EDITOR';
+}
 
-// Prisma の where に差し込むスコープ条件。
-// グローバル管理者: 全件 (空オブジェクト)
-// ローカル管理者: createdById = self.id でフィルタ
+// Player / Playlist / Ad に共通的に乗せられるスコープ条件。
+// - ADMIN: 全件
+// - LOCAL_ADMIN: createdById = self.id
+// - EDITOR: createdById = self.id (Playlist/Ad で使うとき。自分が作った素材だけ見える)
+//   EDITOR の Player スコープは createdById では引けないので editorPlayerScope() を併用する。
 export function adminScopeWhere(
   user: AuthedUser,
 ): { createdById: string } | Record<string, never> {
-  return isLocalAdmin(user) ? { createdById: user.id } : {};
+  if (user.role === 'ADMIN') return {};
+  return { createdById: user.id };
+}
+
+// EDITOR が見える Player の where 句。EDITOR 以外は使わない (ADMIN/LOCAL_ADMIN は
+// 既存 adminScopeWhere で済む)。
+export function editorPlayerScope(user: AuthedUser): {
+  editorAssignments: { some: { editorUserId: string } };
+} {
+  return { editorAssignments: { some: { editorUserId: user.id } } };
 }
 
 export async function requireAdvertiser(): Promise<AuthedUser> {
   const user = await requireUser();
-  if (user.role === 'ADMIN' || user.role === 'LOCAL_ADMIN') redirect('/admin');
+  if (user.role === 'ADMIN' || user.role === 'LOCAL_ADMIN' || user.role === 'EDITOR') {
+    redirect('/admin');
+  }
   return user;
 }

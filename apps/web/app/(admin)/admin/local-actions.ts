@@ -34,27 +34,36 @@ function autoPlaylistName(playerName: string): string {
   return `自動公開: ${playerName}`;
 }
 
+// 端末の自動プレイリストを取得 (なければ作成)。
+// 「自動プレイリストの所有者」は LOCAL_ADMIN に統一する:
+//  - LOCAL_ADMIN 自身が呼んだとき: ownerId = self
+//  - EDITOR が呼んだとき: ownerId = 親 LOCAL_ADMIN (=> 親と編集者が同じ PL を共用)
 async function findOrCreateAutoPlaylistFor(
-  userId: string,
+  ownerUserId: string,
   playerId: string,
   playerName: string,
 ): Promise<string> {
   const name = autoPlaylistName(playerName);
-  // 端末名の変更にも追従できるよう、まずは端末の assignedPlaylistId を確認
   const player = await prisma.player.findUnique({
     where: { id: playerId },
-    select: { assignedPlaylistId: true, assignedPlaylist: { select: { createdById: true, name: true } } },
+    select: {
+      assignedPlaylistId: true,
+      assignedPlaylist: { select: { createdById: true, name: true } },
+    },
   });
-  if (player?.assignedPlaylistId && player.assignedPlaylist?.createdById === userId) {
-    // この端末は既に自分の自動プレイリストを持っている。名前が古ければ更新
+  // 既存のプレイリストが「正規所有者 (ownerUserId)」のものなら再利用
+  if (player?.assignedPlaylistId && player.assignedPlaylist?.createdById === ownerUserId) {
     if (player.assignedPlaylist.name !== name) {
-      await prisma.playlist.update({ where: { id: player.assignedPlaylistId }, data: { name } });
+      await prisma.playlist.update({
+        where: { id: player.assignedPlaylistId },
+        data: { name },
+      });
     }
     return player.assignedPlaylistId;
   }
-  // 新規作成
+  // 他人 (manual playlist 等) が割当されていれば新規作成
   const created = await prisma.playlist.create({
-    data: { name, createdById: userId },
+    data: { name, createdById: ownerUserId },
     select: { id: true },
   });
   return created.id;
@@ -112,12 +121,27 @@ export async function quickPublishToDevices(input: {
     throw new Error('不正な object path です');
   }
 
-  // 1. このローカル管理者が所有している端末だけを許可
+  // 1. 公開できる端末を取得:
+  //    - ADMIN: 任意の端末
+  //    - LOCAL_ADMIN: createdBy = self
+  //    - EDITOR: editorAssignments に self が含まれる端末
+  const where =
+    user.role === 'ADMIN'
+      ? { id: { in: parsed.data.deviceIds } }
+      : user.role === 'EDITOR'
+        ? {
+            id: { in: parsed.data.deviceIds },
+            editorAssignments: { some: { editorUserId: user.id } },
+          }
+        : { id: { in: parsed.data.deviceIds }, createdById: user.id };
   const ownedDevices = await prisma.player.findMany({
-    where: { id: { in: parsed.data.deviceIds }, createdById: user.id },
+    where,
     select: { id: true, name: true },
   });
   if (ownedDevices.length === 0) throw new Error('公開先の端末がありません');
+
+  // EDITOR の自動プレイリストは親 LOCAL_ADMIN が所有者になる (共有)
+  const playlistOwnerId = user.role === 'EDITOR' && user.parentAdminId ? user.parentAdminId : user.id;
 
   // 2. Ad を 1 件だけ作成
   const ad = await prisma.ad.create({
@@ -136,7 +160,7 @@ export async function quickPublishToDevices(input: {
 
   // 3. 端末ごとに: 自動プレイリストを取得/作成 → 末尾に追加 → 端末を割当
   for (const dev of ownedDevices) {
-    const playlistId = await findOrCreateAutoPlaylistFor(user.id, dev.id, dev.name);
+    const playlistId = await findOrCreateAutoPlaylistFor(playlistOwnerId, dev.id, dev.name);
     const last = await prisma.playlistItem.findFirst({
       where: { playlistId },
       orderBy: { orderIndex: 'desc' },

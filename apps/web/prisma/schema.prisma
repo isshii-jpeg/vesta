@@ -31,7 +31,11 @@ enum UserRole {
   // 全データへのフルアクセスを持つグローバル管理者 (既存 ADMIN はこれ)
   ADMIN
   // 自分が作成/担当した端末・プレイリスト・アセットのみ閲覧/編集可能なローカル管理者
+  // (例: テニススクール HQ の統括者)
   LOCAL_ADMIN
+  // ローカル管理者の下に付く編集者。担当端末にのみクイック公開できる。
+  // (例: テニススクール 各支部校の担当者)
+  EDITOR
   ADVERTISER_ADMIN
   ADVERTISER_MEMBER
 }
@@ -174,17 +178,43 @@ model User {
   orgId     String
   email     String   @unique
   role      UserRole
+  // EDITOR の場合のみ。招待した LOCAL_ADMIN の id。
+  // EDITOR が自動公開で使う playlist の所有者 (= 親管理者) を引くのにも使う。
+  parentAdminId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   org          Organization @relation(fields: [orgId], references: [id])
+  parentAdmin  User?        @relation("EditorParent", fields: [parentAdminId], references: [id], onDelete: SetNull)
+  childEditors User[]       @relation("EditorParent")
   reviewedAds  Ad[]         @relation("AdReviewedBy")
   createdAds   Ad[]         @relation("AdCreatedBy")
   createdLists Playlist[]   @relation("PlaylistCreatedBy")
   createdPlayers Player[]   @relation("PlayerCreatedBy")
   invitesSent  Invite[]     @relation("InviteSentBy")
+  // EDITOR の担当端末割当
+  editorAssignments    EditorPlayer[] @relation("EditorAssignments")
+  invitedEditorAssignments EditorPlayer[] @relation("EditorAssignmentInviter")
 
   @@index([orgId])
+  @@index([parentAdminId])
+}
+
+// EDITOR が担当する Player の集合 (multi-many)。
+// EDITOR の scope (admin/players, dashboard など) はこの表を介して絞り込む。
+model EditorPlayer {
+  editorUserId String
+  playerId     String
+  invitedById  String
+  invitedAt    DateTime @default(now())
+
+  editor    User   @relation("EditorAssignments", fields: [editorUserId], references: [id], onDelete: Cascade)
+  player    Player @relation("PlayerEditors", fields: [playerId], references: [id], onDelete: Cascade)
+  invitedBy User   @relation("EditorAssignmentInviter", fields: [invitedById], references: [id])
+
+  @@id([editorUserId, playerId])
+  @@index([playerId])
+  @@index([invitedById])
 }
 
 // 管理者から広告主への招待 (Supabase admin.inviteUserByEmail と連動)
@@ -340,6 +370,7 @@ model Player {
   audienceEvents   AudienceEvent[]
   pricingRules     PricingRule[]
   commands         PlayerCommand[]
+  editorAssignments EditorPlayer[] @relation("PlayerEditors")
 
   @@index([status])
   @@index([mode])

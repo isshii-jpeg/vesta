@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin, adminScopeWhere, isLocalAdmin } from '@/lib/auth';
+import { requireAdmin, adminScopeWhere, isLocalAdmin, isEditor } from '@/lib/auth';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
 import { parseSchedule, isWithinSchedule } from '@/lib/schedule';
 import {
@@ -15,8 +15,8 @@ export const dynamic = 'force-dynamic';
 
 export default async function AdminDashboardPage() {
   const user = await requireAdmin();
-  // ローカル管理者にはクイック公開向けの専用ダッシュボードを出す
-  if (isLocalAdmin(user)) {
+  // ローカル管理者と編集者には同じクイック公開ダッシュボードを出す (端末スコープが違うだけ)
+  if (isLocalAdmin(user) || isEditor(user)) {
     return <LocalAdminDashboard user={user} />;
   }
   const scope = adminScopeWhere(user);

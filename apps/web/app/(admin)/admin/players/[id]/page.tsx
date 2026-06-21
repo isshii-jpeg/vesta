@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin, adminScopeWhere, isLocalAdmin } from '@/lib/auth';
+import { requireAdmin, adminScopeWhere, isLocalAdmin, isEditor } from '@/lib/auth';
 import { listAssignableAdmins } from '@/lib/admin-scope';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
 import { parseSchedule, isWithinSchedule, describeSchedule } from '@/lib/schedule';
@@ -54,6 +54,14 @@ export default async function PlayerDetailPage({
   if (!player) notFound();
   // ローカル管理者は自分が作成した端末しか触れない
   if (isLocalAdmin(user) && player.createdById !== user.id) notFound();
+  // EDITOR は EditorPlayer に登録されている端末のみ
+  if (isEditor(user)) {
+    const assigned = await prisma.editorPlayer.findUnique({
+      where: { editorUserId_playerId: { editorUserId: user.id, playerId: id } },
+      select: { editorUserId: true },
+    });
+    if (!assigned) notFound();
+  }
 
   const liveStatus = deriveStatus(player.lastSeenAt);
   const playingFor =
