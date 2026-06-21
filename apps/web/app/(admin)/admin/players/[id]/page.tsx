@@ -206,6 +206,21 @@ export default async function PlayerDetailPage({
             </>
           )}
         </dl>
+
+        {player.lastScreenshotAt && (
+          <Link
+            href={`/admin/players/${player.id}/screen`}
+            className="mt-4 block overflow-hidden rounded-md border border-neutral-200 hover:opacity-80"
+            title="クリックで画面表示ページへ"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`/api/admin/screenshot/${player.id}?cb=${Date.now()}`}
+              alt="Player screen thumbnail"
+              className="w-full bg-neutral-950"
+            />
+          </Link>
+        )}
       </section>
 
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
@@ -418,6 +433,10 @@ export default async function PlayerDetailPage({
               詳細なデバッグは
               <Link href={`/admin/players/${player.id}/console`} className="ml-1 text-brand-700 hover:underline">
                 JS コンソール
+              </Link>
+              、現在の画面は
+              <Link href={`/admin/players/${player.id}/screen`} className="ml-1 text-brand-700 hover:underline">
+                画面表示
               </Link>
               から。
             </p>

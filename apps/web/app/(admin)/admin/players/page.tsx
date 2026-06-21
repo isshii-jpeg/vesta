@@ -44,6 +44,7 @@ export default async function PlayersListPage() {
           <table className="w-full text-sm">
             <thead className="bg-neutral-50 text-left text-neutral-600">
               <tr>
+                <th className="px-4 py-3 font-medium">画面</th>
                 <th className="px-4 py-3 font-medium">名前</th>
                 <th className="px-4 py-3 font-medium">設置場所</th>
                 <th className="px-4 py-3 font-medium">タイプ</th>
@@ -61,6 +62,22 @@ export default async function PlayersListPage() {
                 const awake = isWithinSchedule(parseSchedule(p.activeScheduleJson));
                 return (
                   <tr key={p.id}>
+                    <td className="px-4 py-3">
+                      {p.lastScreenshotAt ? (
+                        <Link href={`/admin/players/${p.id}/screen`} className="block w-24">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={`/api/admin/screenshot/${p.id}`}
+                            alt=""
+                            className="aspect-video w-24 rounded border border-neutral-200 bg-neutral-950 object-cover"
+                          />
+                        </Link>
+                      ) : (
+                        <div className="aspect-video w-24 rounded border border-dashed border-neutral-300 bg-neutral-50 text-center text-[10px] leading-[3.5] text-neutral-400">
+                          画像なし
+                        </div>
+                      )}
+                    </td>
                     <td className="px-4 py-3 font-medium">{p.name}</td>
                     <td className="px-4 py-3 text-neutral-600">{p.location ?? '—'}</td>
                     <td className="px-4 py-3">{p.type}</td>

@@ -314,6 +314,8 @@ model Player {
   // WBGT (熱中症指数) オーバーレイ設定。lib/wbgt.ts の WbgtConfig 形式。
   // {} なら表示無し (デフォルト)。
   wbgtConfigJson     Json         @default("{}")
+  // Phase 2: 直近のスクリーンショットアップロード時刻
+  lastScreenshotAt   DateTime?
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 

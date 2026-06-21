@@ -8,6 +8,7 @@ const CONFIG_REFRESH_MS = 5 * 60 * 1000; // 5 min
 const LOG_FLUSH_MS = 30 * 1000; // 30s
 const LOG_FLUSH_THRESHOLD = 10;
 const HEARTBEAT_MS = 60 * 1000; // 60s — lib/player-status.ts の 3min しきい値とセット
+const SCREENSHOT_INTERVAL_MS = 20 * 1000; // 20s。MatchUpBridge.captureScreen が存在する時のみ
 
 // 動画ロード/codec init 中に Chromium が描画するデフォルト ▶ オーバーレイを抑える
 // ための「空 poster」。1x1 透明 SVG。
@@ -617,6 +618,40 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     const t = setInterval(sendHeartbeat, HEARTBEAT_MS);
     return () => clearInterval(t);
   }, [sendHeartbeat]);
+
+  // 定期スクリーンショット送信 (Android shell の bridge があるときのみ)
+  const captureAndUpload = useCallback(async () => {
+    const bridge = (window as unknown as {
+      MatchUpBridge?: { captureScreen?: () => string };
+    }).MatchUpBridge;
+    if (!bridge?.captureScreen) return;
+    let base64: string;
+    try {
+      base64 = bridge.captureScreen();
+    } catch {
+      return;
+    }
+    if (!base64) return;
+    try {
+      await fetch('/api/player/screenshot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ jpegBase64: base64, capturedAt: new Date().toISOString() }),
+      });
+    } catch {
+      // 一時的なネット障害は次回試行に任せる
+    }
+  }, [apiKey]);
+
+  useEffect(() => {
+    // 初回は heartbeat と同時にやらず、5 秒ずらして起動直後の負荷を分散
+    const initialDelay = setTimeout(captureAndUpload, 5_000);
+    const t = setInterval(captureAndUpload, SCREENSHOT_INTERVAL_MS);
+    return () => {
+      clearTimeout(initialDelay);
+      clearInterval(t);
+    };
+  }, [captureAndUpload]);
 
   // 再生が終わったときに呼ぶ → ログ記録 + 次へ
   const onItemComplete = useCallback(

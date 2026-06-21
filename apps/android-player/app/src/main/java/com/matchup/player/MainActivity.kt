@@ -11,10 +11,16 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
 import android.util.Log
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -207,6 +213,38 @@ class MainActivity : Activity() {
                 applyCurrentScheduleState()
                 scheduleNextAlarm()
             }
+        }
+
+        // WebView の現在のレンダー結果を JPEG/base64 で返す。
+        // 注: bridge メソッドは binder スレッドで呼ばれるため、WebView 操作は
+        // UI スレッドで実行し、CountDownLatch で完了を待つ。
+        @JavascriptInterface
+        fun captureScreen(): String {
+            val latch = CountDownLatch(1)
+            var result = ""
+            runOnUiThread {
+                try {
+                    val w = webView.width
+                    val h = webView.height
+                    if (w > 0 && h > 0) {
+                        // 1080p で RGB_565 → 約 4MB の bitmap。後で JPEG 圧縮するので OK。
+                        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+                        val canvas = Canvas(bitmap)
+                        webView.draw(canvas)
+                        val out = ByteArrayOutputStream()
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 60, out)
+                        bitmap.recycle()
+                        result = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "captureScreen failed", e)
+                } finally {
+                    latch.countDown()
+                }
+            }
+            // 5秒以上 UI スレッドが返ってこないなら諦める (動画再生で main thread が
+            // ブロックされてるケース)。空文字を返して JS 側で skip させる。
+            return if (latch.await(5, TimeUnit.SECONDS)) result else ""
         }
     }
 
