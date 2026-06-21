@@ -8,8 +8,20 @@
     <!-- <uses-permission android:name="android.permission.CAMERA" /> -->
     <!-- <uses-feature android:name="android.hardware.usb.host" /> -->
 
+    <!-- Android TV (Leanback) でもインストール可能にする。required=false なので
+         通常の Android 端末でもインストールできる。 -->
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <!-- TV は通常タッチスクリーンを持たないため required=false。これが無いと
+         TV のホームの「インストール済みアプリ」一覧から弾かれる。 -->
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
     <application
         android:label="MatchUp Player"
+        android:banner="@drawable/tv_banner"
         android:supportsRtl="true"
         android:theme="@style/Theme.MatchUp"
         android:hardwareAccelerated="true"
@@ -23,7 +35,12 @@
             android:theme="@style/Theme.MatchUp">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
+                <!-- スマホ系 Android 用 -->
                 <category android:name="android.intent.category.LAUNCHER" />
+                <!-- Android TV (Leanback) 用 — これが無いと TV のアプリ一覧に出ない -->
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                <!-- signage 運用で「常にこのアプリで開く」を選んだ場合に
+                     起動直後から MatchUp Player をホームに据える -->
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
