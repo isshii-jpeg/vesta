@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { updateEditorPlayers, removeEditor } from './actions';
+import { SubmitButton } from '@/components/submit-button';
 
 type Player = { id: string; name: string; location: string | null };
 
@@ -141,12 +142,7 @@ export function EditorRow({
               </li>
             ))}
           </ul>
-          <button
-            type="submit"
-            className="rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700"
-          >
-            保存
-          </button>
+          <SubmitButton size="sm" pendingText="保存中…">保存</SubmitButton>
         </form>
       )}
     </li>

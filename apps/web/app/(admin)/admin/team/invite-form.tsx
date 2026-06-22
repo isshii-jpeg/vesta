@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { inviteEditor } from './actions';
+import { SubmitButton } from '@/components/submit-button';
 
 type Player = { id: string; name: string; location: string | null };
 
@@ -66,13 +67,9 @@ export function InviteEditorForm({ players }: { players: Player[] }) {
         </ul>
       </div>
 
-      <button
-        type="submit"
-        disabled={selected.size === 0}
-        className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-40"
-      >
+      <SubmitButton disabled={selected.size === 0} pendingText="招待中…">
         編集者を招待 ({selected.size} 台担当)
-      </button>
+      </SubmitButton>
     </form>
   );
 }

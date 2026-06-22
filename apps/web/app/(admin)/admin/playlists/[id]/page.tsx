@@ -6,6 +6,7 @@ import { requireAdmin, isLocalAdmin } from '@/lib/auth';
 import { listAssignableAdmins } from '@/lib/admin-scope';
 import { deletePlaylist, assignPlaylistOwner } from '../actions';
 import { PlaylistEditor, type EditorItem, type AvailableAsset } from './editor';
+import { SubmitButton } from '@/components/submit-button';
 
 const SIGNED_URL_TTL_SEC = 60 * 30; // 30 min: 編集中に切れにくいよう長めに
 
@@ -112,12 +113,7 @@ export default async function PlaylistDetailPage({
                 </option>
               ))}
             </select>
-            <button
-              type="submit"
-              className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
-            >
-              更新
-            </button>
+            <SubmitButton pendingText="更新中…">更新</SubmitButton>
           </form>
         </section>
       )}
@@ -129,12 +125,7 @@ export default async function PlaylistDetailPage({
             割り当てている端末からは未割当に戻ります。
           </p>
           <form action={deletePlaylist.bind(null, playlist.id)} className="mt-3">
-            <button
-              type="submit"
-              className="rounded-md bg-brand-700 px-3 py-2 text-sm font-medium text-white hover:bg-brand-800"
-            >
-              削除する
-            </button>
+            <SubmitButton variant="danger" pendingText="削除中…">削除する</SubmitButton>
           </form>
         </section>
       )}

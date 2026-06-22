@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { WbgtBadge, badgePositionStyle } from '@/components/wbgt-badge';
+import { SubmitButton } from '@/components/submit-button';
 
 export type WbgtSpotOption = {
   wbgtNo: number;
@@ -401,13 +402,7 @@ export function WbgtConfigForm({
 
       {previewSlot}
 
-      <button
-        type="submit"
-        disabled={!canSubmit}
-        className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        保存
-      </button>
+      <SubmitButton disabled={!canSubmit} pendingText="保存中…">保存</SubmitButton>
     </form>
   );
 }

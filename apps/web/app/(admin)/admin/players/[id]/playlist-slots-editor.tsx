@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { updatePlayerPlaylistSlots } from '../actions';
 import type { PlaylistSlot } from '@/lib/playlist-slots';
+import { SubmitButton } from '@/components/submit-button';
 
 type Playlist = { id: string; name: string };
 
@@ -159,13 +160,7 @@ export function PlaylistSlotsEditor({
         </span>
       </div>
 
-      <button
-        type="submit"
-        disabled={submitting}
-        className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
-      >
-        保存
-      </button>
+      <SubmitButton disabled={submitting} pendingText="保存中…">保存</SubmitButton>
     </form>
   );
 }

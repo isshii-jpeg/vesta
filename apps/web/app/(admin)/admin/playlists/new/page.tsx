@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SubmitButton } from '@/components/submit-button';
 import { createPlaylist } from '../actions';
 
 export default function NewPlaylistPage() {
@@ -21,12 +22,7 @@ export default function NewPlaylistPage() {
             className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
           />
         </label>
-        <button
-          type="submit"
-          className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-        >
-          作成
-        </button>
+        <SubmitButton pendingText="作成中…">作成</SubmitButton>
       </form>
     </div>
   );

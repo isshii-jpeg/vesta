@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requireGlobalAdmin } from '@/lib/auth';
+import { SubmitButton } from '@/components/submit-button';
 import { createAdmin } from '../actions';
 
 export default async function NewAdminPage() {
@@ -61,12 +62,7 @@ export default async function NewAdminPage() {
           </label>
         </fieldset>
 
-        <button
-          type="submit"
-          className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-        >
-          作成 (パスワード自動生成)
-        </button>
+        <SubmitButton pendingText="作成中…">作成 (パスワード自動生成)</SubmitButton>
       </form>
     </div>
   );

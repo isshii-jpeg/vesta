@@ -28,6 +28,7 @@ import {
 import { ApiKeyReveal } from './api-key-reveal';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
 import { WbgtConfigForm } from './wbgt-selector';
+import { SubmitButton } from '@/components/submit-button';
 
 export default async function PlayerDetailPage({
   params,
@@ -315,12 +316,7 @@ export default async function PlayerDetailPage({
               </span>
             </label>
             <div className="sm:col-span-2">
-              <button
-                type="submit"
-                className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
-              >
-                保存
-              </button>
+              <SubmitButton pendingText="保存中…">保存</SubmitButton>
             </div>
           </form>
         </section>
@@ -344,12 +340,7 @@ export default async function PlayerDetailPage({
             <option value="PLAYLIST">PLAYLIST (プレイリスト型)</option>
             <option value="DYNAMIC">DYNAMIC (動的型)</option>
           </select>
-          <button
-            type="submit"
-            className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
-          >
-            更新
-          </button>
+          <SubmitButton pendingText="更新中…">更新</SubmitButton>
         </form>
       </section>
 
@@ -407,12 +398,7 @@ export default async function PlayerDetailPage({
               ))}
             </select>
           </label>
-          <button
-            type="submit"
-            className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
-          >
-            割当を保存
-          </button>
+          <SubmitButton pendingText="保存中…">割当を保存</SubmitButton>
         </form>
       </section>
 
@@ -527,12 +513,7 @@ export default async function PlayerDetailPage({
               </span>
             </div>
           </div>
-          <button
-            type="submit"
-            className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
-          >
-            スケジュールを保存
-          </button>
+          <SubmitButton pendingText="保存中…">スケジュールを保存</SubmitButton>
         </form>
       </section>
 
@@ -616,12 +597,7 @@ export default async function PlayerDetailPage({
                 </option>
               ))}
             </select>
-            <button
-              type="submit"
-              className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
-            >
-              更新
-            </button>
+            <SubmitButton pendingText="更新中…">更新</SubmitButton>
           </form>
         </section>
       )}
@@ -634,12 +610,7 @@ export default async function PlayerDetailPage({
             鍵は発行時に1度だけ表示。紛失した場合は再発行してください (旧鍵は失効します)。
           </p>
           <form action={rotateApiKey.bind(null, player.id)} className="mt-4">
-            <button
-              type="submit"
-              className="rounded-md border border-brand-600 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
-            >
-              APIキーを再発行
-            </button>
+            <SubmitButton variant="secondary" pendingText="発行中…">APIキーを再発行</SubmitButton>
           </form>
         </section>
       )}
@@ -652,12 +623,7 @@ export default async function PlayerDetailPage({
             この操作は取り消せません。再生ログは保持されます。
           </p>
           <form action={deletePlayer.bind(null, player.id)} className="mt-4">
-            <button
-              type="submit"
-              className="rounded-md bg-brand-700 px-3 py-2 text-sm font-medium text-white hover:bg-brand-800"
-            >
-              削除する
-            </button>
+            <SubmitButton variant="danger" pendingText="削除中…">削除する</SubmitButton>
           </form>
         </section>
       )}
@@ -679,14 +645,24 @@ function CommandButton({
   return (
     <form action={issueSimplePlayerCommand.bind(null, playerId)}>
       <input type="hidden" name="type" value={type} />
-      <button
-        type="submit"
-        title={desc}
-        className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-50"
-      >
-        <div className="font-medium">{label}</div>
-        <div className="mt-0.5 text-[10px] text-neutral-500">{desc}</div>
-      </button>
+      <CommandSubmitButton label={label} desc={desc} />
     </form>
+  );
+}
+
+// CommandButton 専用の SubmitButton: ボタンの中に label + desc の2行を入れる + pending 表示
+function CommandSubmitButton({ label, desc }: { label: string; desc: string }) {
+  return (
+    <SubmitButton
+      variant="secondary"
+      className="w-full justify-start text-left"
+      title={desc}
+      pendingText="送信中…"
+    >
+      <div className="flex w-full flex-col items-start">
+        <span className="font-medium">{label}</span>
+        <span className="mt-0.5 text-[10px] text-neutral-500">{desc}</span>
+      </div>
+    </SubmitButton>
   );
 }

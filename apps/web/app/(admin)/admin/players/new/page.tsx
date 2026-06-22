@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SubmitButton } from '@/components/submit-button';
 import { createPlayer } from '../actions';
 
 export default function NewPlayerPage() {
@@ -56,12 +57,7 @@ export default function NewPlayerPage() {
             </select>
           </label>
         </div>
-        <button
-          type="submit"
-          className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-        >
-          作成して APIキーを発行
-        </button>
+        <SubmitButton pendingText="作成中…">作成して APIキーを発行</SubmitButton>
       </form>
     </div>
   );
