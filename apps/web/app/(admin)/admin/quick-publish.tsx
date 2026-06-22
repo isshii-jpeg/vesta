@@ -6,10 +6,12 @@
 // 3. 公開先端末をチェックボックスで選択 (全選択あり)
 // 4. ボタン1発で アップロード → Ad 作成 → 自動プレイリスト追加 → 端末割当 まで完結
 
-import { useRef, useState, useTransition } from 'react';
+import { useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { prepareLocalUpload, quickPublishToDevices } from './local-actions';
+
+const UNCATEGORIZED_AREA = '__uncategorized__';
 
 const MAX_BYTES = 50 * 1024 * 1024;
 
@@ -17,6 +19,7 @@ export type QuickPublishDevice = {
   id: string;
   name: string;
   location: string | null;
+  area: string | null;
   online: boolean;
 };
 
@@ -35,6 +38,7 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
   const [title, setTitle] = useState('');
   const [duration, setDuration] = useState(10);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(devices.map((d) => d.id)));
+  const [areaFilter, setAreaFilter] = useState<string>('__all__');
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [dragOver, setDragOver] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -43,6 +47,44 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
 
   const isVideo = file?.type.startsWith('video/');
   const canPublish = !!file && title.trim().length > 0 && selectedIds.size > 0 && status.kind === 'idle';
+
+  // エリア一覧 (重複除去 + ソート、未設定をまとめる用キーを別途)
+  const areaOptions = useMemo(() => {
+    const set = new Set<string>();
+    let hasUncategorized = false;
+    for (const d of devices) {
+      if (d.area) set.add(d.area);
+      else hasUncategorized = true;
+    }
+    const arr = Array.from(set).sort((a, b) => a.localeCompare(b, 'ja'));
+    return { areas: arr, hasUncategorized };
+  }, [devices]);
+
+  // 現在のフィルタを通った可視デバイス
+  const visibleDevices = useMemo(() => {
+    if (areaFilter === '__all__') return devices;
+    if (areaFilter === UNCATEGORIZED_AREA) return devices.filter((d) => !d.area);
+    return devices.filter((d) => d.area === areaFilter);
+  }, [devices, areaFilter]);
+
+  // エリアでグルーピング (表示用)
+  const groupedDevices = useMemo(() => {
+    const map = new Map<string, QuickPublishDevice[]>();
+    for (const d of visibleDevices) {
+      const key = d.area ?? UNCATEGORIZED_AREA;
+      const arr = map.get(key) ?? [];
+      arr.push(d);
+      map.set(key, arr);
+    }
+    return Array.from(map.entries()).sort(([a], [b]) => {
+      if (a === UNCATEGORIZED_AREA) return 1;
+      if (b === UNCATEGORIZED_AREA) return -1;
+      return a.localeCompare(b, 'ja');
+    });
+  }, [visibleDevices]);
+
+  // 可視範囲内で何台選ばれているか
+  const visibleSelectedCount = visibleDevices.filter((d) => selectedIds.has(d.id)).length;
 
   function pickFile(f: File) {
     if (f.size > MAX_BYTES) {
@@ -64,8 +106,19 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
     if (inputRef.current) inputRef.current.value = '';
   }
 
-  function toggleAll() {
-    setSelectedIds(selectedIds.size === devices.length ? new Set() : new Set(devices.map((d) => d.id)));
+  // 表示中 (フィルタ通過) の端末だけを対象にトグル。
+  // 全部選ばれてれば解除、それ以外は全部選択。フィルタ外の選択状態は保持。
+  function toggleAllVisible() {
+    const allVisibleSelected = visibleDevices.every((d) => selectedIds.has(d.id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const d of visibleDevices) next.delete(d.id);
+      } else {
+        for (const d of visibleDevices) next.add(d.id);
+      }
+      return next;
+    });
   }
 
   function toggleOne(id: string) {
@@ -218,51 +271,99 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
         </div>
       )}
 
-      {/* Step 3: device picker */}
+      {/* Step 3: device picker (エリアでフィルタ + グループ表示) */}
       <div className="rounded-lg border border-neutral-200 p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <span className="text-sm font-medium">公開先端末</span>
-          <button
-            type="button"
-            onClick={toggleAll}
-            className="text-xs text-brand-700 hover:underline"
-          >
-            {selectedIds.size === devices.length ? 'すべて解除' : 'すべて選択'}
-          </button>
+          <div className="flex items-center gap-3 text-xs">
+            <label className="flex items-center gap-1.5 text-neutral-600">
+              <span>エリア:</span>
+              <select
+                value={areaFilter}
+                onChange={(e) => setAreaFilter(e.target.value)}
+                className="rounded border border-neutral-300 px-2 py-0.5"
+              >
+                <option value="__all__">すべて</option>
+                {areaOptions.areas.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+                {areaOptions.hasUncategorized && (
+                  <option value={UNCATEGORIZED_AREA}>(エリア未設定)</option>
+                )}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={toggleAllVisible}
+              disabled={visibleDevices.length === 0}
+              className="text-brand-700 hover:underline disabled:opacity-40"
+            >
+              {visibleSelectedCount === visibleDevices.length ? '表示中を解除' : '表示中を全選択'}
+            </button>
+          </div>
         </div>
+
         {devices.length === 0 ? (
           <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
             割り当てられた端末がありません。グローバル管理者に端末を担当割当してもらってください。
           </p>
+        ) : visibleDevices.length === 0 ? (
+          <p className="mt-3 rounded-md bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
+            このエリアの端末はありません。
+          </p>
         ) : (
-          <ul className="mt-3 max-h-64 space-y-1 overflow-y-auto">
-            {devices.map((d) => (
-              <li key={d.id}>
-                <label className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-neutral-50">
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.has(d.id)}
-                    onChange={() => toggleOne(d.id)}
-                    className="h-4 w-4 rounded border-neutral-300"
-                  />
-                  <span className="flex-1 truncate">{d.name}</span>
-                  {d.location && (
-                    <span className="truncate text-xs text-neutral-500">{d.location}</span>
-                  )}
-                  <span
-                    className={
-                      'rounded px-1.5 py-0.5 text-[10px] font-medium ' +
-                      (d.online
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-neutral-100 text-neutral-600')
-                    }
-                  >
-                    {d.online ? 'ONLINE' : 'OFFLINE'}
-                  </span>
-                </label>
-              </li>
+          <div className="mt-3 max-h-80 space-y-3 overflow-y-auto">
+            {groupedDevices.map(([areaKey, group]) => (
+              <div key={areaKey}>
+                <div className="flex items-center justify-between px-1 pb-1 text-[11px] uppercase tracking-wider text-neutral-500">
+                  <span>{areaKey === UNCATEGORIZED_AREA ? 'エリア未設定' : areaKey}</span>
+                  <span>{group.filter((d) => selectedIds.has(d.id)).length} / {group.length}</span>
+                </div>
+                <ul className="space-y-1">
+                  {group.map((d) => (
+                    <li key={d.id}>
+                      <label className="flex cursor-pointer items-center gap-3 rounded-md border border-neutral-200 bg-white px-3 py-2 text-sm hover:bg-neutral-50">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(d.id)}
+                          onChange={() => toggleOne(d.id)}
+                          className="h-4 w-4 rounded border-neutral-300"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-medium">
+                            {d.location || d.name}
+                          </div>
+                          {d.location && (
+                            <div className="truncate text-xs text-neutral-500">
+                              {d.name}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          className={
+                            'rounded px-1.5 py-0.5 text-[10px] font-medium ' +
+                            (d.online
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-neutral-100 text-neutral-600')
+                          }
+                        >
+                          {d.online ? 'ONLINE' : 'OFFLINE'}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
+        )}
+
+        {selectedIds.size > 0 && (
+          <p className="mt-2 text-right text-xs text-neutral-500">
+            選択中: {selectedIds.size} 台 (全 {devices.length} 台中)
+          </p>
         )}
       </div>
 

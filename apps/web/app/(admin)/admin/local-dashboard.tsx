@@ -25,13 +25,21 @@ export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
     where: isEd
       ? { editorAssignments: { some: { editorUserId: user.id } } }
       : { createdById: user.id },
-    select: { id: true, name: true, location: true, lastSeenAt: true, assignedPlaylistId: true },
-    orderBy: { name: 'asc' },
+    select: {
+      id: true,
+      name: true,
+      location: true,
+      area: true,
+      lastSeenAt: true,
+      assignedPlaylistId: true,
+    },
+    orderBy: [{ area: 'asc' }, { location: 'asc' }, { name: 'asc' }],
   });
   const devices: QuickPublishDevice[] = devicesRaw.map((d) => ({
     id: d.id,
     name: d.name,
     location: d.location,
+    area: d.area,
     online: deriveStatus(d.lastSeenAt) === 'ONLINE',
   }));
 

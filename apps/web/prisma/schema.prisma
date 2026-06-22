@@ -329,7 +329,10 @@ model Campaign {
 model Player {
   id                 String       @id @default(cuid())
   name               String
+  // 具体的な設置場所ラベル (例: "渋谷店 入口", "支部A 受付")。ダッシュボードで主表示。
   location           String?
+  // エリア区分 (例: "東京", "関東")。グルーピング/フィルタ用。自由文字列。
+  area               String?
   type               PlayerType
   tier               PlayerTier   @default(TIER_C)
   // 管理者がいつでも切替可能。Player はサーバから設定を受信して即時 Selector を切替
@@ -376,6 +379,7 @@ model Player {
   @@index([mode])
   @@index([createdById])
   @@index([tier])
+  @@index([area])
 }
 
 // 管理者から Player へのリモート操作コマンド。

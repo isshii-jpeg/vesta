@@ -50,8 +50,9 @@ export default async function PlayersListPage() {
             <thead className="bg-neutral-50 text-left text-neutral-600">
               <tr>
                 <th className="px-4 py-3 font-medium">画面</th>
-                <th className="px-4 py-3 font-medium">名前</th>
                 <th className="px-4 py-3 font-medium">設置場所</th>
+                <th className="px-4 py-3 font-medium">エリア</th>
+                <th className="px-4 py-3 font-medium">名前</th>
                 <th className="px-4 py-3 font-medium">タイプ</th>
                 <th className="px-4 py-3 font-medium">ティア</th>
                 <th className="px-4 py-3 font-medium">モード</th>
@@ -83,8 +84,17 @@ export default async function PlayersListPage() {
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 font-medium">{p.name}</td>
-                    <td className="px-4 py-3 text-neutral-600">{p.location ?? '—'}</td>
+                    <td className="px-4 py-3 font-medium">{p.location ?? '—'}</td>
+                    <td className="px-4 py-3 text-neutral-600">
+                      {p.area ? (
+                        <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700">
+                          {p.area}
+                        </span>
+                      ) : (
+                        <span className="text-neutral-400">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-neutral-500">{p.name}</td>
                     <td className="px-4 py-3">{p.type}</td>
                     <td className="px-4 py-3">{TIER_LABEL[p.tier]}</td>
                     <td className="px-4 py-3">

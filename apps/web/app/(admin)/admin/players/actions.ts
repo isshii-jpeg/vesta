@@ -47,6 +47,34 @@ export async function createPlayer(formData: FormData) {
   redirect(`/admin/players/${player.id}?apiKey=${encodeURIComponent(plaintext)}`);
 }
 
+// 設置情報 (名前 / 設置場所 / エリア) を更新する。
+// LOCAL_ADMIN は自分の Player のみ、ADMIN は任意。
+const UpdateInfoSchema = z.object({
+  name: z.string().min(1).max(100),
+  location: z.string().max(200).optional(),
+  area: z.string().max(100).optional(),
+});
+
+export async function updatePlayerInfo(playerId: string, formData: FormData) {
+  const user = await requireAdmin();
+  await ensureCanManagePlayer(user, playerId);
+  const parsed = UpdateInfoSchema.safeParse({
+    name: formData.get('name'),
+    location: formData.get('location') ?? undefined,
+    area: formData.get('area') ?? undefined,
+  });
+  if (!parsed.success) throw new Error('入力内容に誤りがあります');
+  const trimmed = {
+    name: parsed.data.name.trim(),
+    location: parsed.data.location?.trim() || null,
+    area: parsed.data.area?.trim() || null,
+  };
+  await prisma.player.update({ where: { id: playerId }, data: trimmed });
+  revalidatePath(`/admin/players/${playerId}`);
+  revalidatePath('/admin/players');
+  revalidatePath('/admin');
+}
+
 const ModeSchema = z.enum(['PLAYLIST', 'DYNAMIC']);
 
 export async function updatePlayerMode(playerId: string, formData: FormData) {

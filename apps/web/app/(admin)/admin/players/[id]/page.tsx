@@ -23,6 +23,7 @@ import {
   updatePlayerWbgtConfig,
   issueSimplePlayerCommand,
   assignPlayerOwner,
+  updatePlayerInfo,
 } from '../actions';
 import { ApiKeyReveal } from './api-key-reveal';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
@@ -131,6 +132,23 @@ export default async function PlayerDetailPage({
       }
     }
   }
+  // エリア入力の autocomplete 候補 (自分のスコープ内で既に使われているエリア値)
+  const areaScope =
+    user.role === 'ADMIN'
+      ? {}
+      : user.role === 'EDITOR'
+        ? { editorAssignments: { some: { editorUserId: user.id } } }
+        : { createdById: user.id };
+  const existingAreas = await prisma.player.findMany({
+    where: { ...areaScope, area: { not: null } },
+    select: { area: true },
+    distinct: ['area'],
+    orderBy: { area: 'asc' },
+  });
+  const areaOptions = existingAreas
+    .map((p) => p.area)
+    .filter((a): a is string => a !== null);
+
   const isAlwaysOn =
     (!schedule.daysOfWeek || schedule.daysOfWeek.length === 0) &&
     (!schedule.timeRanges || schedule.timeRanges.length === 0);
@@ -150,7 +168,9 @@ export default async function PlayerDetailPage({
         </Link>
         <h1 className="mt-2 text-2xl font-bold">{player.name}</h1>
         <p className="mt-1 text-sm text-neutral-600">
-          {player.location ?? '設置場所未設定'} · {player.type} · ティア {player.tier.replace('TIER_', '')}
+          {player.location ?? '設置場所未設定'}
+          {player.area ? ` · ${player.area}` : ''} · {player.type} · ティア{' '}
+          {player.tier.replace('TIER_', '')}
         </p>
       </div>
 
@@ -239,6 +259,72 @@ export default async function PlayerDetailPage({
           </Link>
         )}
       </section>
+
+      {/* 設置情報 (LOCAL_ADMIN+ が編集可。EDITOR は閲覧専用なので表示しない) */}
+      {!isEditor(user) && (
+        <section className="rounded-lg border border-neutral-200 bg-white p-6">
+          <h2 className="text-lg font-semibold">設置情報</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            端末名・設置場所 (例: 「渋谷店 入口」)・エリア (例: 「東京」) を編集できます。
+            エリアはダッシュボードの公開先絞り込みに使われます。
+          </p>
+          <form
+            action={updatePlayerInfo.bind(null, player.id)}
+            className="mt-4 grid gap-4 sm:grid-cols-2"
+          >
+            <label className="block">
+              <span className="text-sm font-medium">端末名</span>
+              <input
+                type="text"
+                name="name"
+                required
+                maxLength={100}
+                defaultValue={player.name}
+                className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">設置場所</span>
+              <input
+                type="text"
+                name="location"
+                maxLength={200}
+                defaultValue={player.location ?? ''}
+                placeholder="例: 渋谷店 入口"
+                className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className="text-sm font-medium">エリア</span>
+              <input
+                type="text"
+                name="area"
+                maxLength={100}
+                defaultValue={player.area ?? ''}
+                placeholder="例: 東京"
+                list={`area-suggestions-${player.id}`}
+                className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              />
+              <datalist id={`area-suggestions-${player.id}`}>
+                {areaOptions.map((a) => (
+                  <option key={a} value={a} />
+                ))}
+              </datalist>
+              <span className="mt-1 block text-xs text-neutral-500">
+                既存エリアから選ぶか、新しい名前を入力してください。
+              </span>
+            </label>
+            <div className="sm:col-span-2">
+              <button
+                type="submit"
+                className="rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+              >
+                保存
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
 
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">配信モード</h2>
