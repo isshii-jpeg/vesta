@@ -1,8 +1,8 @@
 name: Campaign budget check
 
+# 定期実行は当分オフ (Campaign 機能を実運用してないため)。
+# 再開する場合は schedule: ブロックを戻す。
 on:
-  schedule:
-    - cron: '*/15 * * * *' # 15分ごと
   workflow_dispatch:
 
 jobs:
