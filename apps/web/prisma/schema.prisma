@@ -260,6 +260,17 @@ model Ad {
   // Phase 1 では空 ({}) でOK。Phase 4 で AudienceProvider と組み合わせて評価される
   // 例: {"age_range":[20,40], "gender":"FEMALE", "time":{"from":"18:00","to":"22:00"}}
   targetingRulesJson Json      @default("{}")
+
+  // ── 音量正規化 (LUFS 揃え) ──
+  // ffmpeg loudnorm で -16 LUFS に揃えた版に置き換え済みなら true。
+  // 画像/HTML は対象外 (常に false のまま無視)。
+  audioNormalized          Boolean   @default(false)
+  audioNormalizedAt        DateTime?
+  // cron 処理中の soft lock。10 分以上経った値は stale 扱いで上書き可。
+  audioProcessingStartedAt DateTime?
+  // 元素材のラウドネス (デバッグ・統計用)。音声無しなら null。
+  measuredLufs             Float?
+
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -278,6 +289,7 @@ model Ad {
   @@index([folderId])
   @@index([status])
   @@index([createdById])
+  @@index([audioNormalized, mediaType])
 }
 
 // 管理者素材を整理するフォルダ。自己参照で階層化。

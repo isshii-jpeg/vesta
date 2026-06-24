@@ -7,6 +7,10 @@
     {
       "path": "/api/cron/wbgt-spots",
       "schedule": "0 3 * * 1"
+    },
+    {
+      "path": "/api/cron/normalize-audio",
+      "schedule": "*/5 * * * *"
     }
   ]
 }
