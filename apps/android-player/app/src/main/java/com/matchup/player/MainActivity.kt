@@ -16,6 +16,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import android.util.Log
 import java.io.ByteArrayOutputStream
@@ -62,6 +64,17 @@ class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
     private lateinit var rotateBtn: Button
     private var currentSchedule: Schedule = Schedule(null, null)
+
+    // rotate ボタンは普段は完全に非表示。
+    // 右下角を 3 回連打 (800ms 以内) で表示 → 8 秒無操作で再び非表示。
+    private var rotateBtnRevealed = false
+    private val tapTimestamps = ArrayDeque<Long>()
+    private val hideHandler = Handler(Looper.getMainLooper())
+    private val hideRunnable = Runnable {
+        rotateBtnRevealed = false
+        rotateBtn.alpha = 0f
+        tapTimestamps.clear()
+    }
 
     // 既存スケジュールに従って次の境界を AlarmManager に予約し、
     // 現在時刻の状態 (awake / sleep) を即時に画面輝度に反映する。
@@ -128,11 +141,11 @@ class MainActivity : Activity() {
         rotateBtn = Button(this).apply {
             text = orientationLabel(requestedOrientation)
             textSize = 11f
-            alpha = 0.4f
+            alpha = 0f
             setBackgroundColor(Color.argb(160, 0, 0, 0))
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, 0)
-            setOnClickListener { cycleOrientation() }
+            setOnClickListener { handleRotateBtnTap() }
         }
 
         val density = resources.displayMetrics.density
@@ -164,6 +177,33 @@ class MainActivity : Activity() {
         requestedOrientation = next
         prefs.edit().putInt(PREFS_ORIENTATION, next).apply()
         rotateBtn.text = orientationLabel(next)
+    }
+
+    // 右下のタップで:
+    //   - 表示中なら向きを回転 + 非表示タイマーを延長
+    //   - 非表示中は 800ms 以内の連打を数え、3 回で表示する
+    private fun handleRotateBtnTap() {
+        if (rotateBtnRevealed) {
+            cycleOrientation()
+            scheduleHideRotateBtn()
+            return
+        }
+        val now = System.currentTimeMillis()
+        tapTimestamps.addLast(now)
+        while (tapTimestamps.isNotEmpty() && now - tapTimestamps.first() > 800) {
+            tapTimestamps.removeFirst()
+        }
+        if (tapTimestamps.size >= 3) {
+            rotateBtnRevealed = true
+            rotateBtn.alpha = 0.4f
+            tapTimestamps.clear()
+            scheduleHideRotateBtn()
+        }
+    }
+
+    private fun scheduleHideRotateBtn() {
+        hideHandler.removeCallbacks(hideRunnable)
+        hideHandler.postDelayed(hideRunnable, 8_000L)
     }
 
     private fun orientationLabel(o: Int): String = ORIENTATION_LABELS[o] ?: "?"

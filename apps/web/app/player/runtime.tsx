@@ -229,6 +229,14 @@ function MediaSlot({
 // 実際のバッジ描画は components/wbgt-badge.tsx に寄せて、admin プレビューと共用する。
 import { WbgtBadge, badgePositionStyle } from '@/components/wbgt-badge';
 import { resolveScale } from '@/lib/wbgt';
+import {
+  getCachedMediaUrl,
+  evictAdsNotIn,
+  getCacheStats,
+  getStorageQuota,
+  requestPersistentStorage,
+  type StorageQuota,
+} from '@/lib/media-cache';
 
 type WbgtPayload = NonNullable<PlayerConfig['wbgt']>;
 
@@ -366,6 +374,13 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     lastError: null,
   });
   const [showOverlay, setShowOverlay] = useState(true);
+
+  // 起動直後だけ自動表示 → 5 秒後に自動で閉じる。
+  // それ以降は ⚙ ボタンで開くまで表示しない。
+  useEffect(() => {
+    const t = setTimeout(() => setShowOverlay(false), 5_000);
+    return () => clearTimeout(t);
+  }, []);
 
   const pendingLogsRef = useRef<PlayLogEntry[]>([]);
   const playStartRef = useRef<{ impressionId: string; adId: string; startedAt: Date } | null>(null);
@@ -657,7 +672,65 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     [flushLogs],
   );
 
-  const items = config?.playlist?.items ?? [];
+  // メディアキャッシュ解決済みの items。
+  // config からの items の mediaUrl (signed URL) を adId キャッシュの blob URL に置き換える。
+  // 解決中は配信待機画面のままにする。
+  const [resolvedItems, setResolvedItems] = useState<PlaylistItem[]>([]);
+  const [cachePending, setCachePending] = useState(false);
+  const [cacheStats, setCacheStats] = useState<{ count: number; bytes: number }>({
+    count: 0,
+    bytes: 0,
+  });
+  const [storageQuota, setStorageQuota] = useState<StorageQuota | null>(null);
+
+  // 起動時に永続ストレージを要求 → quota 取得
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      await requestPersistentStorage();
+      const q = await getStorageQuota();
+      if (!cancelled) setStorageQuota(q);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const raw = config?.playlist?.items ?? [];
+    if (raw.length === 0) {
+      setResolvedItems([]);
+      void evictAdsNotIn(new Set());
+      return;
+    }
+    const adIds = new Set(raw.map((it) => it.adId));
+    setCachePending(true);
+    (async () => {
+      const resolved: PlaylistItem[] = [];
+      for (const it of raw) {
+        const blob = await getCachedMediaUrl(it.adId, it.mediaUrl);
+        if (cancelled) return;
+        resolved.push(blob ? { ...it, mediaUrl: blob } : it);
+      }
+      if (cancelled) return;
+      setResolvedItems(resolved);
+      setCachePending(false);
+      setCacheStats(getCacheStats());
+      void getStorageQuota().then((q) => {
+        if (!cancelled && q) setStorageQuota(q);
+      });
+      // playlist から外れた adId はキャッシュからも消す
+      void evictAdsNotIn(adIds).then(() => {
+        if (!cancelled) setCacheStats(getCacheStats());
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [config]);
+
+  const items = resolvedItems;
   const currentIndex = items.length === 0 ? 0 : step % items.length;
   const current: PlaylistItem | undefined = items[currentIndex];
   // dual-slot: slot0 は偶数 step、slot1 は奇数 step を担当。
@@ -744,7 +817,9 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
                 ? status.lastError
                 : config?.mode === 'DYNAMIC'
                   ? 'DYNAMIC モードはこの Web Player では未対応です'
-                  : '配信待機中...'}
+                  : cachePending
+                    ? 'メディアをダウンロード中...'
+                    : '配信待機中...'}
             </p>
           </div>
         </div>
@@ -784,6 +859,9 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
         <StatusOverlay
           status={status}
           sleeping={sleeping}
+          cacheStats={cacheStats}
+          cachePending={cachePending}
+          storageQuota={storageQuota}
           onClose={() => setShowOverlay(false)}
           onReset={onReset}
           onRefresh={fetchConfig}
@@ -805,16 +883,29 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
 function StatusOverlay({
   status,
   sleeping,
+  cacheStats,
+  cachePending,
+  storageQuota,
   onClose,
   onReset,
   onRefresh,
 }: {
   status: RuntimeStatus;
   sleeping: boolean;
+  cacheStats: { count: number; bytes: number };
+  cachePending: boolean;
+  storageQuota: StorageQuota | null;
   onClose: () => void;
   onReset: () => void;
   onRefresh: () => void;
 }) {
+  const mb = (cacheStats.bytes / (1024 * 1024)).toFixed(1);
+  const quotaLine = storageQuota
+    ? `${(storageQuota.usage / (1024 * 1024)).toFixed(0)} / ${(
+        storageQuota.quota /
+        (1024 * 1024 * 1024)
+      ).toFixed(1)} GB`
+    : '—';
   return (
     <div
       className="fixed bottom-3 right-3 w-80 space-y-2 rounded-lg border border-neutral-700 bg-neutral-900/90 p-3 text-xs text-white"
@@ -853,6 +944,26 @@ function StatusOverlay({
         </dd>
         <dt>最終 config</dt>
         <dd>{status.lastConfigAt?.toLocaleTimeString('ja-JP') ?? '—'}</dd>
+        <dt>メディアキャッシュ</dt>
+        <dd>
+          {cacheStats.count} 件 / {mb} MB
+          {cachePending && <span className="ml-1 text-amber-400">取得中…</span>}
+        </dd>
+        <dt>ストレージ</dt>
+        <dd>
+          {quotaLine}
+          {storageQuota && (
+            <span
+              className={
+                storageQuota.persisted
+                  ? 'ml-1 text-emerald-400'
+                  : 'ml-1 text-amber-400'
+              }
+            >
+              {storageQuota.persisted ? '永続' : 'best effort'}
+            </span>
+          )}
+        </dd>
       </dl>
       {status.lastError && (
         <p className="rounded bg-brand-900/40 p-1.5 text-brand-300">{status.lastError}</p>

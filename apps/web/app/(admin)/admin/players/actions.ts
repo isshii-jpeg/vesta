@@ -289,6 +289,16 @@ export async function updatePlayerWbgtConfig(playerId: string, formData: FormDat
     where: { id: playerId },
     data: { wbgtConfigJson: config },
   });
+  // 保存内容を端末に即反映させる: 次の heartbeat (最大 60s) で fetchConfig が走る。
+  await prisma.playerCommand.create({
+    data: {
+      playerId,
+      type: 'FORCE_CONFIG_REFRESH',
+      payloadJson: {},
+      issuedById: user.id,
+      issuedByEmail: user.email,
+    },
+  });
   revalidatePath(`/admin/players/${playerId}`);
 }
 
