@@ -4,7 +4,8 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireAdmin, requireGlobalAdmin } from '@/lib/auth';
-import { ensureCanManagePlayer } from '@/lib/admin-scope';
+import { ensureCanManagePlayer, ensureCanEditWbgt } from '@/lib/admin-scope';
+import { findOrCreateAutoPlaylistFor } from '@/lib/auto-playlist';
 import { prisma } from '@/lib/prisma';
 import { generateApiKey } from '@/lib/api-key';
 import { PlaylistSlotsSchema } from '@/lib/playlist-slots';
@@ -225,7 +226,8 @@ const WbgtFormSchema = z.object({
 
 export async function updatePlayerWbgtConfig(playerId: string, formData: FormData) {
   const user = await requireAdmin();
-  await ensureCanManagePlayer(user, playerId);
+  // 店舗管理者 (EDITOR) にも「担当端末 かつ storeWbgtEnabled」の条件付きで開放
+  await ensureCanEditWbgt(user, playerId);
   const parsed = WbgtFormSchema.safeParse({
     enabled: formData.get('enabled') ?? undefined,
     prefecture: formData.get('prefecture') ?? undefined,
@@ -298,6 +300,37 @@ export async function updatePlayerWbgtConfig(playerId: string, formData: FormDat
       issuedById: user.id,
       issuedByEmail: user.email,
     },
+  });
+  revalidatePath(`/admin/players/${playerId}`);
+}
+
+// 店舗管理者 (EDITOR) にこの端末の WBGT 設定を見せるかの切替。グローバル管理者のみ。
+export async function updateStoreWbgtEnabled(playerId: string, formData: FormData) {
+  await requireGlobalAdmin();
+  const enabled = formData.get('storeWbgtEnabled') === 'on';
+  await prisma.player.update({
+    where: { id: playerId },
+    data: { storeWbgtEnabled: enabled },
+  });
+  revalidatePath(`/admin/players/${playerId}`);
+}
+
+// 店舗管理者 (EDITOR) が担当端末のプレイリストを初期化する。
+// 端末にまだプレイリストが割り当てられていない (または他人の手動プレイリストが
+// 割当されている) 場合に、親 LOCAL_ADMIN 所有の自動プレイリストを作成して割り当てる。
+export async function createStorePlaylist(playerId: string) {
+  const user = await requireAdmin();
+  if (user.role !== 'EDITOR' || !user.parentAdminId) throw new Error('権限がありません');
+  const player = await prisma.player.findFirst({
+    where: { id: playerId, editorAssignments: { some: { editorUserId: user.id } } },
+    select: { id: true, name: true },
+  });
+  if (!player) throw new Error('権限がありません');
+
+  const playlistId = await findOrCreateAutoPlaylistFor(user.parentAdminId, player.id, player.name);
+  await prisma.player.update({
+    where: { id: playerId },
+    data: { mode: 'PLAYLIST', assignedPlaylistId: playlistId },
   });
   revalidatePath(`/admin/players/${playerId}`);
 }

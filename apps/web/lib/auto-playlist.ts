@@ -1,0 +1,50 @@
+// 端末ごとの「自動公開プレイリスト」ヘルパ。
+//
+// モデル: 端末ごとに自動プレイリスト (`自動公開: <端末名>`) を 1 つ持つ。
+// クイック公開 (local-actions.ts) と店舗管理者のプレイリスト初期化
+// (players/actions.ts) の両方から使うため、server action ファイルから分離している
+// ('use server' ファイルの export は全てクライアントから叩ける endpoint になるため)。
+
+import { prisma } from './prisma';
+
+// 命名規約: `自動公開: <端末名>`。複数のローカル管理者が共同で使うケースは
+// 想定せず、Player.createdById = local admin の 1 対 1 関係を前提とする
+// (createdById で playlist owner を引っぱれる)。
+export function autoPlaylistName(playerName: string): string {
+  return `自動公開: ${playerName}`;
+}
+
+// 端末の自動プレイリストを取得 (なければ作成)。
+// 「自動プレイリストの所有者」は LOCAL_ADMIN に統一する:
+//  - LOCAL_ADMIN 自身が呼んだとき: ownerId = self
+//  - EDITOR (店舗管理者) が呼んだとき: ownerId = 親 LOCAL_ADMIN (=> 親と店舗管理者が同じ PL を共用)
+export async function findOrCreateAutoPlaylistFor(
+  ownerUserId: string,
+  playerId: string,
+  playerName: string,
+): Promise<string> {
+  const name = autoPlaylistName(playerName);
+  const player = await prisma.player.findUnique({
+    where: { id: playerId },
+    select: {
+      assignedPlaylistId: true,
+      assignedPlaylist: { select: { createdById: true, name: true } },
+    },
+  });
+  // 既存のプレイリストが「正規所有者 (ownerUserId)」のものなら再利用
+  if (player?.assignedPlaylistId && player.assignedPlaylist?.createdById === ownerUserId) {
+    if (player.assignedPlaylist.name !== name) {
+      await prisma.playlist.update({
+        where: { id: player.assignedPlaylistId },
+        data: { name },
+      });
+    }
+    return player.assignedPlaylistId;
+  }
+  // 他人 (manual playlist 等) が割当されていれば新規作成
+  const created = await prisma.playlist.create({
+    data: { name, createdById: ownerUserId },
+    select: { id: true },
+  });
+  return created.id;
+}

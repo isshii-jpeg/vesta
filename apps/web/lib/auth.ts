@@ -59,7 +59,7 @@ export async function requireAdmin(): Promise<AuthedUser> {
 }
 
 // ADMIN / LOCAL_ADMIN のみ。EDITOR は拒否してダッシュボードに戻す。
-// チーム管理 (編集者招待) / 端末作成 等で使う。
+// チーム管理 (店舗管理者招待) / 端末作成 等で使う。
 export async function requireLocalAdminOrAbove(): Promise<AuthedUser> {
   const user = await requireUser();
   if (user.role !== 'ADMIN' && user.role !== 'LOCAL_ADMIN') redirect('/admin');

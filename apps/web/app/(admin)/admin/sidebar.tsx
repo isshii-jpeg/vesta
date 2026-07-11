@@ -9,18 +9,15 @@ type NavItem = { href: string; label: string };
 type NavSection = { heading?: string; items: NavItem[] };
 
 // ローカル管理者には自分のスコープに関わるセクションだけ見せる。
-// EDITOR にはダッシュボード + 端末 (read-only) + アセット (自分のみ) だけ。
+// 店舗管理者 (EDITOR) は「店舗の端末 (プレイリスト編集)」と「アセット」の 2 画面のみ。
 // 広告審査 / 広告主 / 管理者管理はグローバル管理者のみ。
 function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
   if (role === 'EDITOR') {
     return [
-      { items: [{ href: '/admin', label: 'ダッシュボード' }] },
       {
-        heading: '配信運用',
         items: [
-          { href: '/admin/players', label: '担当端末' },
-          { href: '/admin/assets', label: '自分のアセット' },
-          { href: '/admin/wbgt', label: '熱中症指数' },
+          { href: '/admin/players', label: '店舗の端末' },
+          { href: '/admin/assets', label: 'アセット' },
         ],
       },
     ];
@@ -41,7 +38,7 @@ function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
     },
     {
       heading: 'チーム',
-      items: [{ href: '/admin/team', label: '編集者' }],
+      items: [{ href: '/admin/team', label: '店舗管理者' }],
     },
   ];
   if (isGlobal) {

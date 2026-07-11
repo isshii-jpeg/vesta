@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, isEditor } from '@/lib/auth';
 import { JsConsoleClient } from './console-client';
 
 export const dynamic = 'force-dynamic';
@@ -11,7 +11,9 @@ export default async function PlayerConsolePage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireAdmin();
+  const user = await requireAdmin();
+  // JS 実行コンソールは店舗管理者 (EDITOR) には見せない
+  if (isEditor(user)) notFound();
   const { id } = await params;
   const player = await prisma.player.findUnique({ where: { id } });
   if (!player) notFound();

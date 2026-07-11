@@ -39,7 +39,7 @@ export function EditorRow({
   }
 
   const onDelete = () => {
-    if (!confirm(`編集者 ${editor.email} を削除します。よろしいですか?`)) return;
+    if (!confirm(`店舗管理者 ${editor.email} を削除します。よろしいですか?`)) return;
     startTransition(async () => {
       try {
         await removeEditor(editor.id);

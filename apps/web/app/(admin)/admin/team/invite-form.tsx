@@ -68,7 +68,7 @@ export function InviteEditorForm({ players }: { players: Player[] }) {
       </div>
 
       <SubmitButton disabled={selected.size === 0} pendingText="招待中…">
-        編集者を招待 ({selected.size} 台担当)
+        店舗管理者を招待 ({selected.size} 台担当)
       </SubmitButton>
     </form>
   );

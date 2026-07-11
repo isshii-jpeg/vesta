@@ -131,7 +131,7 @@ export async function updateEditorPlayers(editorUserId: string, formData: FormDa
     redirectWithQs({ error: '対象ユーザーが見つかりません' });
   }
   if (me.role !== 'ADMIN' && editor!.parentAdminId !== me.id) {
-    redirectWithQs({ error: '対象の編集者を操作する権限がありません' });
+    redirectWithQs({ error: '対象の店舗管理者を操作する権限がありません' });
   }
 
   // 渡された Player id がすべて me の管轄であることを検証
@@ -162,7 +162,7 @@ export async function updateEditorPlayers(editorUserId: string, formData: FormDa
   redirectWithQs({ ok: '担当端末を更新しました' });
 }
 
-// 編集者の削除
+// 店舗管理者の削除
 export async function removeEditor(editorUserId: string) {
   const me = await requireLocalAdminOrAbove();
   const editor = await prisma.user.findUnique({
@@ -173,7 +173,7 @@ export async function removeEditor(editorUserId: string) {
     redirectWithQs({ error: '対象ユーザーが見つかりません' });
   }
   if (me.role !== 'ADMIN' && editor!.parentAdminId !== me.id) {
-    redirectWithQs({ error: '対象の編集者を削除する権限がありません' });
+    redirectWithQs({ error: '対象の店舗管理者を削除する権限がありません' });
   }
 
   try {
@@ -182,9 +182,9 @@ export async function removeEditor(editorUserId: string) {
     await prisma.user.delete({ where: { id: editorUserId } });
   } catch (e) {
     redirectWithQs({
-      error: '削除に失敗しました (この編集者が作成した素材がある場合は先にそれらを削除してください)',
+      error: '削除に失敗しました (この店舗管理者が作成した素材がある場合は先にそれらを削除してください)',
     });
   }
   revalidatePath('/admin/team');
-  redirectWithQs({ ok: '編集者を削除しました' });
+  redirectWithQs({ ok: '店舗管理者を削除しました' });
 }

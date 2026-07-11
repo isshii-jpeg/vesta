@@ -21,6 +21,8 @@ import {
   updatePlayerAssignment,
   updatePlayerSchedule,
   updatePlayerWbgtConfig,
+  updateStoreWbgtEnabled,
+  createStorePlaylist,
   issueSimplePlayerCommand,
   assignPlayerOwner,
   updatePlayerInfo,
@@ -28,6 +30,8 @@ import {
 import { ApiKeyReveal } from './api-key-reveal';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
 import { WbgtConfigForm } from './wbgt-selector';
+import { PlaylistEditor } from '../../playlists/[id]/editor';
+import { loadPlaylistEditorData } from '../../playlists/load-editor-data';
 import { SubmitButton } from '@/components/submit-button';
 
 export default async function PlayerDetailPage({
@@ -56,14 +60,22 @@ export default async function PlayerDetailPage({
   if (!player) notFound();
   // ローカル管理者は自分が作成した端末しか触れない
   if (isLocalAdmin(user) && player.createdById !== user.id) notFound();
-  // EDITOR は EditorPlayer に登録されている端末のみ
-  if (isEditor(user)) {
+  // 店舗管理者 (EDITOR) は EditorPlayer に登録されている端末のみ
+  const editor = isEditor(user);
+  if (editor) {
     const assigned = await prisma.editorPlayer.findUnique({
       where: { editorUserId_playerId: { editorUserId: user.id, playerId: id } },
       select: { editorUserId: true },
     });
     if (!assigned) notFound();
   }
+
+  // 店舗管理者向け: 端末のプレイリスト編集エディタ用データ。
+  // 追加候補は自分がアップロードしたアセットのみ。
+  const storeEditorData =
+    editor && player.assignedPlaylistId
+      ? await loadPlaylistEditorData(player.assignedPlaylistId, { assetsCreatedById: user.id })
+      : null;
 
   const liveStatus = deriveStatus(player.lastSeenAt);
   const playingFor =
@@ -93,8 +105,8 @@ export default async function PlayerDetailPage({
     orderBy: [{ prefectureName: 'asc' }, { subregionName: 'asc' }, { spotName: 'asc' }],
   });
   // 担当者プルダウン用の候補 (グローバル管理者のみ表示)
-  const local = isLocalAdmin(user);
-  const assignableAdmins = local ? [] : await listAssignableAdmins();
+  const globalAdmin = user.role === 'ADMIN';
+  const assignableAdmins = globalAdmin ? await listAssignableAdmins() : [];
   // 現在の表示プレビュー用 (選択中の都道府県/観測点の最新 WBGT)。
   let wbgtPreview: { wbgtC: number; level: number; measuredAt: Date; label: string } | null = null;
   if (wbgtConfig.prefecture) {
@@ -261,8 +273,37 @@ export default async function PlayerDetailPage({
         )}
       </section>
 
-      {/* 設置情報 (LOCAL_ADMIN+ が編集可。EDITOR は閲覧専用なので表示しない) */}
-      {!isEditor(user) && (
+      {/* 店舗管理者向け: この端末のプレイリスト編集 */}
+      {editor && (
+        <section className="rounded-lg border border-neutral-200 bg-white p-6">
+          <h2 className="text-lg font-semibold">プレイリスト</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            この端末で再生する素材の追加・削除・並べ替えができます。
+            新しい素材は「アセット」画面からアップロードしてください。
+          </p>
+          {player.assignedPlaylistId && storeEditorData ? (
+            <div className="mt-4">
+              <PlaylistEditor
+                playlistId={player.assignedPlaylistId}
+                initialItems={storeEditorData.initialItems}
+                availableAssets={storeEditorData.availableAssets}
+              />
+            </div>
+          ) : (
+            <div className="mt-4 rounded-md border border-dashed border-neutral-300 p-8 text-center">
+              <p className="text-sm text-neutral-500">
+                この端末にはまだプレイリストがありません。
+              </p>
+              <form action={createStorePlaylist.bind(null, player.id)} className="mt-4">
+                <SubmitButton pendingText="作成中…">プレイリストを作成</SubmitButton>
+              </form>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 設置情報 (LOCAL_ADMIN+ が編集可。店舗管理者は閲覧専用なので表示しない) */}
+      {!editor && (
         <section className="rounded-lg border border-neutral-200 bg-white p-6">
           <h2 className="text-lg font-semibold">設置情報</h2>
           <p className="mt-1 text-sm text-neutral-600">
@@ -322,6 +363,8 @@ export default async function PlayerDetailPage({
         </section>
       )}
 
+      {/* 運用設定 (モード/スロット/割当) は店舗管理者には見せない */}
+      {!editor && (<>
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">配信モード</h2>
         <p className="mt-1 text-sm text-neutral-600">
@@ -401,13 +444,34 @@ export default async function PlayerDetailPage({
           <SubmitButton pendingText="保存中…">割当を保存</SubmitButton>
         </form>
       </section>
+      </>)}
 
+      {/* WBGT: 店舗管理者には端末ごとのフラグ (storeWbgtEnabled) が ON のときのみ表示 */}
+      {(!editor || player.storeWbgtEnabled) && (
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">熱中症指数 (WBGT) オーバーレイ</h2>
         <p className="mt-1 text-sm text-neutral-600">
           環境省「熱中症予防情報サイト」の暑さ指数を画面隅に常時表示します。
           データは 30 分間隔で取り込み。表示時はクレジット (「データ提供: 環境省 熱中症予防情報サイト」) も自動的に下部に表示されます。
         </p>
+        {globalAdmin && (
+          <form
+            action={updateStoreWbgtEnabled.bind(null, player.id)}
+            className="mt-3 flex items-center justify-between gap-3 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2"
+          >
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="storeWbgtEnabled"
+                key={`store-wbgt-${player.storeWbgtEnabled}`}
+                defaultChecked={player.storeWbgtEnabled}
+                className="h-4 w-4 rounded border-neutral-300"
+              />
+              店舗管理者にこの設定を表示・編集させる
+            </label>
+            <SubmitButton variant="secondary" pendingText="更新中…">更新</SubmitButton>
+          </form>
+        )}
         <div className="mt-4">
           <WbgtConfigForm
             // 保存後に key を変えて remount → 新しい initial 値を反映
@@ -449,7 +513,9 @@ export default async function PlayerDetailPage({
           />
         </div>
       </section>
+      )}
 
+      {!editor && (<>
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">営業スケジュール</h2>
         <p className="mt-1 text-sm text-neutral-600">
@@ -572,9 +638,10 @@ export default async function PlayerDetailPage({
           </div>
         )}
       </section>
+      </>)}
 
       {/* 担当ローカル管理者 (グローバル管理者のみ操作可能) */}
-      {!local && (
+      {globalAdmin && (
         <section className="rounded-lg border border-neutral-200 bg-white p-6">
           <h2 className="text-lg font-semibold">担当者</h2>
           <p className="mt-1 text-sm text-neutral-600">
@@ -603,7 +670,7 @@ export default async function PlayerDetailPage({
       )}
 
       {/* APIキー再発行はグローバル管理者のみ */}
-      {!local && (
+      {globalAdmin && (
         <section className="rounded-lg border border-neutral-200 bg-white p-6">
           <h2 className="text-lg font-semibold">APIキー</h2>
           <p className="mt-1 text-sm text-neutral-600">
@@ -616,7 +683,7 @@ export default async function PlayerDetailPage({
       )}
 
       {/* 端末削除はグローバル管理者のみ */}
-      {!local && (
+      {globalAdmin && (
         <section className="rounded-lg border border-brand-200 bg-brand-50 p-6">
           <h2 className="text-lg font-semibold text-brand-900">端末を削除</h2>
           <p className="mt-1 text-sm text-brand-800">

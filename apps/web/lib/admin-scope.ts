@@ -30,11 +30,43 @@ export async function ensureCanManagePlayer(user: AuthedUser, playerId: string):
 
 export async function ensureCanManagePlaylist(user: AuthedUser, playlistId: string): Promise<void> {
   if (isGlobal(user)) return;
+  // 店舗管理者 (EDITOR): 自分の担当端末に割り当てられているプレイリストなら編集可
+  if (user.role === 'EDITOR') {
+    const assigned = await prisma.player.findFirst({
+      where: {
+        assignedPlaylistId: playlistId,
+        editorAssignments: { some: { editorUserId: user.id } },
+      },
+      select: { id: true },
+    });
+    if (!assigned) throw new ScopeError();
+    return;
+  }
   const row = await prisma.playlist.findUnique({
     where: { id: playlistId },
     select: { createdById: true },
   });
   if (!row || row.createdById !== user.id) throw new ScopeError();
+}
+
+// WBGT 設定の編集可否。ensureCanManagePlayer と違い、店舗管理者 (EDITOR) にも
+// 「担当端末 かつ storeWbgtEnabled が ON」の条件付きで開放する。
+export async function ensureCanEditWbgt(user: AuthedUser, playerId: string): Promise<void> {
+  if (isGlobal(user)) return;
+  const row = await prisma.player.findUnique({
+    where: { id: playerId },
+    select: {
+      createdById: true,
+      storeWbgtEnabled: true,
+      editorAssignments: { where: { editorUserId: user.id }, select: { editorUserId: true } },
+    },
+  });
+  if (!row) throw new ScopeError();
+  if (user.role === 'EDITOR') {
+    if (!row.storeWbgtEnabled || row.editorAssignments.length === 0) throw new ScopeError();
+    return;
+  }
+  if (row.createdById !== user.id) throw new ScopeError();
 }
 
 export async function ensureCanManageAd(user: AuthedUser, adId: string): Promise<void> {

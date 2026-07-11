@@ -369,6 +369,8 @@ model Player {
   // WBGT (熱中症指数) オーバーレイ設定。lib/wbgt.ts の WbgtConfig 形式。
   // {} なら表示無し (デフォルト)。
   wbgtConfigJson     Json         @default("{}")
+  // 店舗管理者 (EDITOR) にこの端末の WBGT 設定を見せる/編集させるか。グローバル管理者が切替。
+  storeWbgtEnabled   Boolean      @default(true)
   // Phase 2: 直近のスクリーンショットアップロード時刻
   lastScreenshotAt   DateTime?
   // ローカル管理者の閲覧スコープ判定に使う「作成者」。既存レコードは null のまま

@@ -1,14 +1,12 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { requireAdmin, isLocalAdmin } from '@/lib/auth';
+import { requireAdmin, isLocalAdmin, isEditor } from '@/lib/auth';
 import { listAssignableAdmins } from '@/lib/admin-scope';
 import { deletePlaylist, assignPlaylistOwner } from '../actions';
-import { PlaylistEditor, type EditorItem, type AvailableAsset } from './editor';
+import { loadPlaylistEditorData } from '../load-editor-data';
+import { PlaylistEditor } from './editor';
 import { SubmitButton } from '@/components/submit-button';
-
-const SIGNED_URL_TTL_SEC = 60 * 30; // 30 min: 編集中に切れにくいよう長めに
 
 export default async function PlaylistDetailPage({
   params,
@@ -16,65 +14,17 @@ export default async function PlaylistDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const user = await requireAdmin();
+  // 店舗管理者 (EDITOR) のプレイリスト編集は端末詳細ページに埋め込んだエディタで行う
+  if (isEditor(user)) notFound();
   const { id } = await params;
-  const playlist = await prisma.playlist.findUnique({
-    where: { id },
-    include: {
-      items: {
-        include: { ad: { include: { org: true } } },
-        orderBy: { orderIndex: 'asc' },
-      },
-    },
-  });
+  const playlist = await prisma.playlist.findUnique({ where: { id } });
   if (!playlist) notFound();
   // ローカル管理者は自分が作成したプレイリストにしかアクセス不可
   if (isLocalAdmin(user) && playlist.createdById !== user.id) notFound();
   const local = isLocalAdmin(user);
   const assignableAdmins = local ? [] : await listAssignableAdmins();
 
-  const opsOrg = await prisma.organization.findFirst({ where: { type: 'ADMIN' } });
-  const opsOrgId = opsOrg?.id ?? null;
-
-  const supabase = createAdminClient();
-  const sign = async (path: string): Promise<string | null> => {
-    const { data, error } = await supabase.storage
-      .from('ads')
-      .createSignedUrl(path, SIGNED_URL_TTL_SEC);
-    return error ? null : data.signedUrl;
-  };
-
-  const initialItems: EditorItem[] = await Promise.all(
-    playlist.items.map(async (it) => ({
-      id: it.id,
-      adId: it.adId,
-      title: it.ad.title,
-      orgName: it.ad.org.name,
-      isHouse: opsOrgId !== null && it.ad.orgId === opsOrgId,
-      mediaType: it.ad.mediaType,
-      mediaUrl: await sign(it.ad.mediaUrl),
-      baseDurationSec: it.ad.durationSec,
-      durationOverride: it.durationOverride,
-      transition: it.transition,
-    })),
-  );
-
-  // 追加可能なアセット = APPROVED な全 Ad (重複は editor 側で除外)
-  const availableAds = await prisma.ad.findMany({
-    where: { status: 'APPROVED' },
-    include: { org: true },
-    orderBy: [{ createdAt: 'desc' }],
-  });
-  const availableAssets: AvailableAsset[] = await Promise.all(
-    availableAds.map(async (a) => ({
-      id: a.id,
-      title: a.title,
-      orgName: a.org.name,
-      isHouse: opsOrgId !== null && a.orgId === opsOrgId,
-      mediaType: a.mediaType,
-      durationSec: a.durationSec,
-      signedUrl: await sign(a.mediaUrl),
-    })),
-  );
+  const { initialItems, availableAssets } = await loadPlaylistEditorData(id);
 
   return (
     <div className="space-y-6">

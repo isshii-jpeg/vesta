@@ -20,53 +20,12 @@ import { prisma } from '@/lib/prisma';
 import { inferMediaType, ALLOWED_MIME } from '@/lib/ads';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { audit } from '@/lib/audit';
+import { findOrCreateAutoPlaylistFor } from '@/lib/auto-playlist';
 
 async function getOpsOrgId(): Promise<string> {
   const org = await prisma.organization.findFirst({ where: { type: 'ADMIN' } });
   if (!org) throw new Error('管理者組織が見つかりません');
   return org.id;
-}
-
-// 命名規約: `自動公開: <端末名>`。複数のローカル管理者が共同で使うケースは
-// 想定せず、Player.createdById = local admin の 1 対 1 関係を前提とする
-// (createdById で playlist owner を引っぱれる)。
-function autoPlaylistName(playerName: string): string {
-  return `自動公開: ${playerName}`;
-}
-
-// 端末の自動プレイリストを取得 (なければ作成)。
-// 「自動プレイリストの所有者」は LOCAL_ADMIN に統一する:
-//  - LOCAL_ADMIN 自身が呼んだとき: ownerId = self
-//  - EDITOR が呼んだとき: ownerId = 親 LOCAL_ADMIN (=> 親と編集者が同じ PL を共用)
-async function findOrCreateAutoPlaylistFor(
-  ownerUserId: string,
-  playerId: string,
-  playerName: string,
-): Promise<string> {
-  const name = autoPlaylistName(playerName);
-  const player = await prisma.player.findUnique({
-    where: { id: playerId },
-    select: {
-      assignedPlaylistId: true,
-      assignedPlaylist: { select: { createdById: true, name: true } },
-    },
-  });
-  // 既存のプレイリストが「正規所有者 (ownerUserId)」のものなら再利用
-  if (player?.assignedPlaylistId && player.assignedPlaylist?.createdById === ownerUserId) {
-    if (player.assignedPlaylist.name !== name) {
-      await prisma.playlist.update({
-        where: { id: player.assignedPlaylistId },
-        data: { name },
-      });
-    }
-    return player.assignedPlaylistId;
-  }
-  // 他人 (manual playlist 等) が割当されていれば新規作成
-  const created = await prisma.playlist.create({
-    data: { name, createdById: ownerUserId },
-    select: { id: true },
-  });
-  return created.id;
 }
 
 // アップロード用の署名 URL を発行 (assets/actions.ts の prepareAssetUpload と同形)。

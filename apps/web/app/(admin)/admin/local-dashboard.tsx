@@ -9,7 +9,7 @@
 
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { type AuthedUser, isEditor } from '@/lib/auth';
+import { type AuthedUser } from '@/lib/auth';
 import { deriveStatus } from '@/lib/player-status';
 import { QuickPublishCard, type QuickPublishDevice } from './quick-publish';
 import { UnpublishButton } from './unpublish-button';
@@ -17,14 +17,9 @@ import { UnpublishButton } from './unpublish-button';
 const RECENT_LIMIT = 10;
 
 export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
-  // 担当端末:
-  // - LOCAL_ADMIN: 自分が createdBy で作った Player
-  // - EDITOR: EditorPlayer で割り当てられた Player
-  const isEd = isEditor(user);
+  // 担当端末: 自分が createdBy で作った Player
   const devicesRaw = await prisma.player.findMany({
-    where: isEd
-      ? { editorAssignments: { some: { editorUserId: user.id } } }
-      : { createdById: user.id },
+    where: { createdById: user.id },
     select: {
       id: true,
       name: true,
@@ -43,12 +38,8 @@ export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
     online: deriveStatus(d.lastSeenAt) === 'ONLINE',
   }));
 
-  // EDITOR の公開は親 LOCAL_ADMIN のプレイリストに積み上がる。
-  // 「直近の公開」逆引きには自分のプレイリストに加えて親のプレイリストも考慮する。
-  const playlistOwnerIds = [user.id];
-  if (isEd && user.parentAdminId) playlistOwnerIds.push(user.parentAdminId);
   const adminPlaylists = await prisma.playlist.findMany({
-    where: { createdById: { in: playlistOwnerIds } },
+    where: { createdById: user.id },
     select: { id: true },
   });
   const adminPlaylistIds = adminPlaylists.map((p) => p.id);
