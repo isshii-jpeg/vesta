@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin, adminScopeWhere, isLocalAdmin, isEditor } from '@/lib/auth';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
@@ -16,17 +15,8 @@ export const dynamic = 'force-dynamic';
 
 export default async function AdminDashboardPage() {
   const user = await requireAdmin();
-  // 店舗管理者 (EDITOR): 担当端末のプレイリスト画面へ直行 (複数 or 0 台なら一覧へ)
-  if (isEditor(user)) {
-    const assignments = await prisma.editorPlayer.findMany({
-      where: { editorUserId: user.id },
-      select: { playerId: true },
-    });
-    if (assignments.length === 1) redirect(`/admin/players/${assignments[0]!.playerId}`);
-    redirect('/admin/players');
-  }
-  // ローカル管理者にはクイック公開ダッシュボードを出す
-  if (isLocalAdmin(user)) {
+  // ローカル管理者と店舗管理者には同じクイック公開ダッシュボードを出す (端末スコープが違うだけ)
+  if (isLocalAdmin(user) || isEditor(user)) {
     return <LocalAdminDashboard user={user} />;
   }
   const scope = adminScopeWhere(user);

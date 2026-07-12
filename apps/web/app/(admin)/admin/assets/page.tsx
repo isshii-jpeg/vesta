@@ -44,8 +44,11 @@ export default async function AssetsPage({
   const view = parseView(sp.view);
   const pathParam = sp.path ?? '';
 
-  // LOCAL_ADMIN / EDITOR は自分の createdById でフィルタ
-  const data = await loadAssetsData(pathParam, local || editor ? user.id : null);
+  // LOCAL_ADMIN / EDITOR は自分の createdById でフィルタ。
+  // EDITOR (店舗管理者) はさらに広告主ブランチ・空の共有フォルダも非表示。
+  const data = await loadAssetsData(pathParam, local || editor ? user.id : null, {
+    storeView: editor,
+  });
   const playlists = editor
     ? []
     : await prisma.playlist.findMany({
@@ -91,10 +94,12 @@ export default async function AssetsPage({
   // - house ルート → null (top-level)
   // - house 実フォルダ → そのフォルダIDを親に
   // - その他 (広告主側など) → 作成ボタン非表示
+  // 店舗管理者はフォルダ作成不可 (フォルダは全管理者共有のため)
   const canCreateFolder =
-    currentNode === null ||
-    currentNode.segment.kind === 'house' ||
-    (currentNode.segment.kind === 'folder' && !currentNode.isVirtual);
+    !editor &&
+    (currentNode === null ||
+      currentNode.segment.kind === 'house' ||
+      (currentNode.segment.kind === 'folder' && !currentNode.isVirtual));
   const newFolderParentId =
     currentNode?.segment.kind === 'folder' ? currentNode.segment.folderId : null;
 

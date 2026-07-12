@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
 import { parseSchedule, isWithinSchedule } from '@/lib/schedule';
@@ -15,13 +16,19 @@ const STATUS_COLOR: Record<string, string> = {
 
 export default async function PlayersListPage() {
   const user = await requireAdmin();
+  const editor = isEditor(user);
   // EDITOR は editorAssignments 経由でスコープ。他は createdById ベース。
-  const playerWhere = isEditor(user) ? editorPlayerScope(user) : adminScopeWhere(user);
+  const playerWhere = editor ? editorPlayerScope(user) : adminScopeWhere(user);
   const players = await prisma.player.findMany({
     where: playerWhere,
     orderBy: { createdAt: 'desc' },
     include: { currentAd: { select: { id: true, title: true } } },
   });
+
+  // 店舗管理者で担当端末が 1 台だけなら、一覧を挟まず詳細 (プレイリスト画面) へ直行
+  if (editor && players.length === 1) {
+    redirect(`/admin/players/${players[0]!.id}`);
+  }
 
   return (
     <div className="space-y-6">
@@ -32,12 +39,14 @@ export default async function PlayersListPage() {
           <h1 className="text-2xl font-bold">端末</h1>
           <p className="mt-1 text-xs text-neutral-500">30秒ごとに自動更新</p>
         </div>
-        <Link
-          href="/admin/players/new"
-          className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-        >
-          + 端末を追加
-        </Link>
+        {!editor && (
+          <Link
+            href="/admin/players/new"
+            className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+          >
+            + 端末を追加
+          </Link>
+        )}
       </div>
 
       {players.length === 0 ? (

@@ -1,8 +1,11 @@
 import Link from 'next/link';
+import { requireLocalAdminOrAbove } from '@/lib/auth';
 import { SubmitButton } from '@/components/submit-button';
 import { createPlayer } from '../actions';
 
-export default function NewPlayerPage() {
+export default async function NewPlayerPage() {
+  // 店舗管理者 (EDITOR) は端末登録不可 → /admin に戻す
+  await requireLocalAdminOrAbove();
   return (
     <div className="max-w-xl space-y-6">
       <div>

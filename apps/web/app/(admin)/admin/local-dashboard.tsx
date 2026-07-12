@@ -9,7 +9,7 @@
 
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { type AuthedUser } from '@/lib/auth';
+import { type AuthedUser, isEditor } from '@/lib/auth';
 import { deriveStatus } from '@/lib/player-status';
 import { QuickPublishCard, type QuickPublishDevice } from './quick-publish';
 import { UnpublishButton } from './unpublish-button';
@@ -17,9 +17,14 @@ import { UnpublishButton } from './unpublish-button';
 const RECENT_LIMIT = 10;
 
 export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
-  // 担当端末: 自分が createdBy で作った Player
+  // 担当端末:
+  // - LOCAL_ADMIN: 自分が createdBy で作った Player
+  // - EDITOR (店舗管理者): EditorPlayer で割り当てられた Player
+  const isEd = isEditor(user);
   const devicesRaw = await prisma.player.findMany({
-    where: { createdById: user.id },
+    where: isEd
+      ? { editorAssignments: { some: { editorUserId: user.id } } }
+      : { createdById: user.id },
     select: {
       id: true,
       name: true,
@@ -38,8 +43,12 @@ export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
     online: deriveStatus(d.lastSeenAt) === 'ONLINE',
   }));
 
+  // EDITOR の公開は親 LOCAL_ADMIN のプレイリストに積み上がる。
+  // 「直近の公開」逆引きには自分のプレイリストに加えて親のプレイリストも考慮する。
+  const playlistOwnerIds = [user.id];
+  if (isEd && user.parentAdminId) playlistOwnerIds.push(user.parentAdminId);
   const adminPlaylists = await prisma.playlist.findMany({
-    where: { createdById: user.id },
+    where: { createdById: { in: playlistOwnerIds } },
     select: { id: true },
   });
   const adminPlaylistIds = adminPlaylists.map((p) => p.id);
@@ -127,12 +136,16 @@ export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
             </dl>
             <div className="mt-3 border-t border-neutral-100 pt-3 text-xs text-neutral-500">
               <Link href="/admin/players" className="hover:underline">
-                端末一覧 →
+                {isEd ? '端末の詳細 (プレイリスト編集) →' : '端末一覧 →'}
               </Link>
-              <span className="mx-2">·</span>
-              <Link href="/admin/playlists" className="hover:underline">
-                プレイリスト →
-              </Link>
+              {!isEd && (
+                <>
+                  <span className="mx-2">·</span>
+                  <Link href="/admin/playlists" className="hover:underline">
+                    プレイリスト →
+                  </Link>
+                </>
+              )}
             </div>
           </section>
         </aside>

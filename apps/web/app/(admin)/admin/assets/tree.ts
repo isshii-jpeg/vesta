@@ -60,7 +60,11 @@ export async function loadAssetsData(
   rawPath: string | undefined,
   // ローカル管理者のスコープ用。指定された場合は createdById がこの id の Ad に絞る。
   scopedToUserId?: string | null,
+  // 店舗管理者 (EDITOR) 向けの絞り込み表示:
+  // 広告主入稿ブランチを出さず、自分のファイルが無い共有フォルダも隠す。
+  opts: { storeView?: boolean } = {},
 ): Promise<AssetsData> {
+  const storeView = opts.storeView === true;
   const [opsOrg, allFolders, allAds, advertiserOrgs] = await Promise.all([
     prisma.organization.findFirst({ where: { type: 'ADMIN' } }),
     prisma.assetFolder.findMany({ orderBy: { name: 'asc' } }),
@@ -69,10 +73,12 @@ export async function loadAssetsData(
       include: { org: true, playlistItems: { select: { playlistId: true } } },
       orderBy: { createdAt: 'desc' },
     }),
-    prisma.organization.findMany({
-      where: { type: 'ADVERTISER' },
-      orderBy: { name: 'asc' },
-    }),
+    storeView
+      ? Promise.resolve([])
+      : prisma.organization.findMany({
+          where: { type: 'ADVERTISER' },
+          orderBy: { name: 'asc' },
+        }),
   ]);
 
   const opsOrgId = opsOrg?.id ?? null;
@@ -158,9 +164,19 @@ export async function loadAssetsData(
   }
 
   const houseTopFolders = childrenByParent.get(null) ?? [];
-  const houseChildren: FolderTreeNode[] = houseTopFolders.map((f) =>
+  let houseChildren: FolderTreeNode[] = houseTopFolders.map((f) =>
     buildHouseFolderNode(f, 'house'),
   );
+  // 店舗管理者ビュー: 自分のファイルが (子孫含め) 1 つも無い共有フォルダは見せない
+  if (storeView) {
+    const pruneEmpty = (nodes: FolderTreeNode[]): FolderTreeNode[] =>
+      nodes.filter((n) => {
+        n.children = pruneEmpty(n.children);
+        n.childFolderCount = n.children.filter((c) => !c.isVirtual).length;
+        return n.adCount > 0 || n.children.length > 0;
+      });
+    houseChildren = pruneEmpty(houseChildren);
+  }
   // 未分類 仮想フォルダ
   const uncategorizedAds = adsByFolderId.get(null) ?? [];
   houseChildren.push({
@@ -176,7 +192,7 @@ export async function loadAssetsData(
   const houseNode: FolderTreeNode = {
     segment: { kind: 'house' },
     pathKey: 'house',
-    label: '管理者素材',
+    label: storeView ? 'マイアセット' : '管理者素材',
     isVirtual: true,
     childFolderCount: houseChildren.filter((c) => !c.isVirtual).length,
     adCount: houseAds.length,
@@ -203,7 +219,8 @@ export async function loadAssetsData(
     children: advertiserChildren,
   };
 
-  const tree: FolderTreeNode[] = [houseNode, advertiserNode];
+  // 店舗管理者ビューでは広告主入稿ブランチ自体を出さない
+  const tree: FolderTreeNode[] = storeView ? [houseNode] : [houseNode, advertiserNode];
 
   // ── path を辿って path 上のノード列を作る ─────────────────────
   const segments = parsePath(rawPath);

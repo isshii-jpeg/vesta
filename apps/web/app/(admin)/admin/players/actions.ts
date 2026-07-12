@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { requireAdmin, requireGlobalAdmin } from '@/lib/auth';
+import { requireAdmin, requireGlobalAdmin, requireLocalAdminOrAbove } from '@/lib/auth';
 import { ensureCanManagePlayer, ensureCanEditWbgt } from '@/lib/admin-scope';
 import { findOrCreateAutoPlaylistFor } from '@/lib/auto-playlist';
 import { prisma } from '@/lib/prisma';
@@ -21,7 +21,8 @@ const CreateSchema = z.object({
 });
 
 export async function createPlayer(formData: FormData) {
-  const user = await requireAdmin();
+  // 端末の登録は LOCAL_ADMIN 以上 (店舗管理者は不可)
+  const user = await requireLocalAdminOrAbove();
   const parsed = CreateSchema.safeParse({
     name: formData.get('name'),
     location: formData.get('location') || undefined,

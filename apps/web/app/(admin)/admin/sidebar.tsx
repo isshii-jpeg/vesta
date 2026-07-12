@@ -16,6 +16,7 @@ function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
     return [
       {
         items: [
+          { href: '/admin', label: 'ダッシュボード' },
           { href: '/admin/players', label: '店舗の端末' },
           { href: '/admin/assets', label: 'アセット' },
         ],
