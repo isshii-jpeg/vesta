@@ -20,7 +20,6 @@ export default async function TeamPage({
     select: { id: true, name: true, location: true },
     orderBy: { name: 'asc' },
   });
-  const playerNameById = new Map(myPlayers.map((p) => [p.id, p.name]));
 
   // 自分の店舗管理者 (EDITOR) 一覧
   const editors = await prisma.user.findMany({
@@ -34,6 +33,20 @@ export default async function TeamPage({
     },
     orderBy: { createdAt: 'asc' },
   });
+
+  // チップ表示用の端末名: 自分のスコープ外の端末 (グローバル管理者が割り当てたもの等) も
+  // 名前を解決する。myPlayers だけだと「(削除済み)」扱いになってしまう。
+  const assignedIds = Array.from(
+    new Set(editors.flatMap((e) => e.editorAssignments.map((a) => a.playerId))),
+  );
+  const assignedPlayers = await prisma.player.findMany({
+    where: { id: { in: assignedIds } },
+    select: { id: true, name: true },
+  });
+  const playerNameById = new Map([
+    ...myPlayers.map((p) => [p.id, p.name] as const),
+    ...assignedPlayers.map((p) => [p.id, p.name] as const),
+  ]);
 
   return (
     <div className="space-y-6">

@@ -103,22 +103,25 @@ export async function inviteEditor(formData: FormData) {
   }
 
   const editorId = result.data!.user!.id;
-  await prisma.user.create({
-    data: {
-      id: editorId,
-      email,
-      orgId: adminOrg!.id,
-      role: 'EDITOR',
-      parentAdminId: me.id,
-    },
-  });
-  await prisma.editorPlayer.createMany({
-    data: allowedPlayers.map((p) => ({
-      editorUserId: editorId,
-      playerId: p.id,
-      invitedById: me.id,
-    })),
-  });
+  // User 作成と担当割当を同一トランザクションに (途中失敗で「0 台担当」が残るのを防ぐ)
+  await prisma.$transaction([
+    prisma.user.create({
+      data: {
+        id: editorId,
+        email,
+        orgId: adminOrg!.id,
+        role: 'EDITOR',
+        parentAdminId: me.id,
+      },
+    }),
+    prisma.editorPlayer.createMany({
+      data: allowedPlayers.map((p) => ({
+        editorUserId: editorId,
+        playerId: p.id,
+        invitedById: me.id,
+      })),
+    }),
+  ]);
   await audit({
     user: me,
     action: 'ADVERTISER_INVITED',
@@ -194,9 +197,13 @@ export async function updateEditorPlayers(editorUserId: string, formData: FormDa
     redirectWithQs({ error: '担当端末の中に閲覧権限の無いものがあります' });
   }
 
-  // 一旦全部消して再作成 (差分計算より単純)
+  // 自分のスコープ内の割当だけを入れ替える。スコープ外 (他の管理者が作成した端末) の
+  // 既存割当は画面のチェックボックスに出ていないため、消してはいけない。
+  // (以前は全削除→再作成だったため、ローカル管理者が保存するとグローバル管理者が
+  //  割り当てた端末の担当が silent に消えていた)
+  const scopedPlayerFilter = me.role === 'ADMIN' ? {} : { player: { createdById: me.id } };
   await prisma.$transaction([
-    prisma.editorPlayer.deleteMany({ where: { editorUserId } }),
+    prisma.editorPlayer.deleteMany({ where: { editorUserId, ...scopedPlayerFilter } }),
     prisma.editorPlayer.createMany({
       data: allowedPlayers.map((p) => ({
         editorUserId,

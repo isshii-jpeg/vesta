@@ -316,6 +316,36 @@ export async function updateStoreWbgtEnabled(playerId: string, formData: FormDat
   revalidatePath(`/admin/players/${playerId}`);
 }
 
+// この端末を担当する店舗管理者 (EDITOR) の割当をまとめて更新する。
+// グローバル管理者専用 (端末詳細ページの「店舗管理者」セクション)。
+export async function updatePlayerEditors(playerId: string, formData: FormData) {
+  const user = await requireGlobalAdmin();
+  const editorIds = formData.getAll('editorIds').map((v) => String(v));
+
+  const player = await prisma.player.findUnique({ where: { id: playerId }, select: { id: true } });
+  if (!player) throw new Error('端末が見つかりません');
+
+  // 指定 id が全て EDITOR であることを検証
+  const editors = await prisma.user.findMany({
+    where: { id: { in: editorIds }, role: 'EDITOR' },
+    select: { id: true },
+  });
+  if (editors.length !== editorIds.length) throw new Error('店舗管理者以外が含まれています');
+
+  await prisma.$transaction([
+    prisma.editorPlayer.deleteMany({ where: { playerId } }),
+    prisma.editorPlayer.createMany({
+      data: editors.map((e) => ({
+        editorUserId: e.id,
+        playerId,
+        invitedById: user.id,
+      })),
+    }),
+  ]);
+  revalidatePath(`/admin/players/${playerId}`);
+  revalidatePath('/admin/team');
+}
+
 // 店舗管理者 (EDITOR) が担当端末のプレイリストを初期化する。
 // 端末にまだプレイリストが割り当てられていない (または他人の手動プレイリストが
 // 割当されている) 場合に、親 LOCAL_ADMIN 所有の自動プレイリストを作成して割り当てる。

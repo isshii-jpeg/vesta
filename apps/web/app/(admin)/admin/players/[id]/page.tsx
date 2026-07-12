@@ -23,10 +23,12 @@ import {
   updatePlayerWbgtConfig,
   updateStoreWbgtEnabled,
   createStorePlaylist,
+  updatePlayerEditors,
   issueSimplePlayerCommand,
   assignPlayerOwner,
   updatePlayerInfo,
 } from '../actions';
+import { displayLoginName } from '@/lib/store-login';
 import { ApiKeyReveal } from './api-key-reveal';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
 import { WbgtConfigForm } from './wbgt-selector';
@@ -107,6 +109,18 @@ export default async function PlayerDetailPage({
   // 担当者プルダウン用の候補 (グローバル管理者のみ表示)
   const globalAdmin = user.role === 'ADMIN';
   const assignableAdmins = globalAdmin ? await listAssignableAdmins() : [];
+  // 店舗管理者の割当 (グローバル管理者のみ編集可能)
+  const allEditors = globalAdmin
+    ? await prisma.user.findMany({
+        where: { role: 'EDITOR' },
+        select: {
+          id: true,
+          email: true,
+          editorAssignments: { where: { playerId: id }, select: { playerId: true } },
+        },
+        orderBy: { email: 'asc' },
+      })
+    : [];
   // 現在の表示プレビュー用 (選択中の都道府県/観測点の最新 WBGT)。
   let wbgtPreview: { wbgtC: number; level: number; measuredAt: Date; label: string } | null = null;
   if (wbgtConfig.prefecture) {
@@ -666,6 +680,48 @@ export default async function PlayerDetailPage({
             </select>
             <SubmitButton pendingText="更新中…">更新</SubmitButton>
           </form>
+        </section>
+      )}
+
+      {/* この端末を担当する店舗管理者 (グローバル管理者のみ操作可能) */}
+      {globalAdmin && (
+        <section className="rounded-lg border border-neutral-200 bg-white p-6">
+          <h2 className="text-lg font-semibold">店舗管理者</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            チェックした店舗管理者が、この端末のプレイリスト編集
+            {player.storeWbgtEnabled ? '・熱中症設定' : ''} を行えるようになります。
+            アカウントの新規作成は
+            <Link href="/admin/team" className="ml-1 text-brand-700 hover:underline">
+              チーム画面
+            </Link>
+            から。
+          </p>
+          {allEditors.length === 0 ? (
+            <p className="mt-4 rounded-md border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500">
+              店舗管理者のアカウントがまだありません
+            </p>
+          ) : (
+            <form action={updatePlayerEditors.bind(null, player.id)} className="mt-4 space-y-3">
+              <ul className="max-h-56 space-y-1 overflow-y-auto rounded-md border border-neutral-200 bg-neutral-50 p-2">
+                {allEditors.map((e) => (
+                  <li key={e.id}>
+                    <label className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-white">
+                      <input
+                        type="checkbox"
+                        name="editorIds"
+                        value={e.id}
+                        key={`pe-${e.id}-${e.editorAssignments.length > 0}`}
+                        defaultChecked={e.editorAssignments.length > 0}
+                        className="h-4 w-4 rounded border-neutral-300"
+                      />
+                      <span className="truncate">{displayLoginName(e.email)}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <SubmitButton pendingText="保存中…">担当を保存</SubmitButton>
+            </form>
+          )}
         </section>
       )}
 
