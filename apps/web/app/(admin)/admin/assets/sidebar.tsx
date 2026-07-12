@@ -11,7 +11,8 @@ export function Sidebar({
   view: ViewMode;
 }) {
   return (
-    <aside className="w-56 shrink-0 space-y-1 rounded-lg border border-neutral-200 bg-white p-2 text-sm">
+    // モバイルではフォルダペインを出さない (パンくず + 中央のフォルダカードで移動できる)
+    <aside className="hidden w-56 shrink-0 space-y-1 rounded-lg border border-neutral-200 bg-white p-2 text-sm md:block">
       <Link
         href={buildHref('', view)}
         className={

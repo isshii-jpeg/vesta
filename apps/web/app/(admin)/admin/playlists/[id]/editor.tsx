@@ -309,7 +309,7 @@ function SortableRow({
     <li
       ref={setNodeRef}
       style={style}
-      className="flex items-stretch gap-3 rounded border border-neutral-200 bg-white p-2 shadow-sm"
+      className="flex items-stretch gap-2 rounded border border-neutral-200 bg-white p-2 shadow-sm sm:gap-3"
     >
       <button
         type="button"
@@ -325,7 +325,7 @@ function SortableRow({
         {index + 1}
       </span>
 
-      <div className="h-16 w-28 shrink-0 overflow-hidden rounded bg-neutral-100">
+      <div className="h-12 w-20 shrink-0 overflow-hidden rounded bg-neutral-100 sm:h-16 sm:w-28">
         {item.mediaUrl ? (
           item.mediaType === 'VIDEO' ? (
             <video

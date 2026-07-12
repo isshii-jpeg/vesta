@@ -46,7 +46,7 @@ export default async function AdminsPage({
 
       {sp.pw && sp.pwEmail && <PasswordReveal email={sp.pwEmail} password={sp.pw} />}
 
-      <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+      <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-neutral-50 text-left text-neutral-600">
             <tr>

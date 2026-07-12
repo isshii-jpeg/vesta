@@ -17,8 +17,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               : 'ADMIN'
         }
       />
-      <main className="flex-1 overflow-x-hidden">
-        <div className="mx-auto max-w-7xl px-8 py-8">{children}</div>
+      {/* モバイルは固定トップバー (h-14) の分だけ上に余白を取る */}
+      <main className="flex-1 overflow-x-hidden pt-14 md:pt-0">
+        <div className="mx-auto max-w-7xl px-4 py-5 md:px-8 md:py-8">{children}</div>
       </main>
     </div>
   );

@@ -153,7 +153,7 @@ export default async function WbgtDashboardPage() {
             WBGT 表示が有効な端末はまだありません。端末詳細から有効化してください。
           </p>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+          <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
             <table className="w-full text-sm">
               <thead className="bg-neutral-50 text-left text-neutral-600">
                 <tr>

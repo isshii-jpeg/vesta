@@ -54,7 +54,60 @@ export default async function PlayersListPage() {
           端末が登録されていません。
         </p>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+        <>
+        {/* モバイル: カード表示 */}
+        <ul className="space-y-3 md:hidden">
+          {players.map((p) => {
+            const status = deriveStatus(p.lastSeenAt);
+            const awake = isWithinSchedule(parseSchedule(p.activeScheduleJson));
+            return (
+              <li key={p.id}>
+                <Link
+                  href={`/admin/players/${p.id}`}
+                  className="flex gap-3 rounded-lg border border-neutral-200 bg-white p-3 active:bg-neutral-50"
+                >
+                  {p.lastScreenshotAt ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={`/api/admin/screenshot/${p.id}`}
+                      alt=""
+                      className="aspect-video w-24 shrink-0 rounded border border-neutral-200 bg-neutral-950 object-cover"
+                    />
+                  ) : (
+                    <div className="aspect-video w-24 shrink-0 rounded border border-dashed border-neutral-300 bg-neutral-50 text-center text-[10px] leading-[3.5] text-neutral-400">
+                      画像なし
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium">
+                      {p.location ?? p.name}
+                    </div>
+                    <div className="mt-0.5 truncate text-xs text-neutral-500">
+                      {p.name}
+                      {p.area ? ` · ${p.area}` : ''}
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className={`rounded px-2 py-0.5 text-xs ${STATUS_COLOR[status]}`}>
+                        {status}
+                      </span>
+                      {!awake && (
+                        <span className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
+                          休止中
+                        </span>
+                      )}
+                      <span className="text-xs text-neutral-500">
+                        {formatLastSeen(p.lastSeenAt)}
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+
+        {/* デスクトップ: テーブル表示 */}
+        <div className="hidden overflow-hidden rounded-lg border border-neutral-200 bg-white md:block">
           <table className="w-full text-sm">
             <thead className="bg-neutral-50 text-left text-neutral-600">
               <tr>
@@ -144,6 +197,7 @@ export default async function PlayersListPage() {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

@@ -51,7 +51,7 @@ export default async function AdvertisersPage({
             まだ広告主がいません。
           </p>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+          <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
             <table className="w-full text-sm">
               <thead className="bg-neutral-50 text-left text-neutral-600">
                 <tr>
@@ -81,7 +81,7 @@ export default async function AdvertisersPage({
       {pendingInvites.length > 0 && (
         <section>
           <h2 className="mb-2 text-sm font-semibold text-neutral-600">招待中 (未承諾)</h2>
-          <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+          <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
             <table className="w-full text-sm">
               <thead className="bg-neutral-50 text-left text-neutral-600">
                 <tr>

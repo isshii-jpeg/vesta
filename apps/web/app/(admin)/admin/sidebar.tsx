@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { BrandMark } from '@/components/brand';
@@ -9,7 +10,7 @@ type NavItem = { href: string; label: string };
 type NavSection = { heading?: string; items: NavItem[] };
 
 // ローカル管理者には自分のスコープに関わるセクションだけ見せる。
-// 店舗管理者 (EDITOR) は「店舗の端末 (プレイリスト編集)」と「アセット」の 2 画面のみ。
+// 店舗管理者 (EDITOR) は「ダッシュボード / 店舗の端末 / アセット」の 3 画面のみ。
 // 広告審査 / 広告主 / 管理者管理はグローバル管理者のみ。
 function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
   if (role === 'EDITOR') {
@@ -66,7 +67,13 @@ export function AdminSidebar({
   userRole: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR';
 }) {
   const pathname = usePathname();
+  const [open, setOpen] = useState(false);
   const SECTIONS = buildSections(userRole);
+
+  // ページ遷移したらドロワーを閉じる
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
 
   const isActive = (href: string) => {
     // /admin の完全一致のみ active (他のページ全部に /admin が前置するため)
@@ -74,52 +81,114 @@ export function AdminSidebar({
     return pathname === href || pathname.startsWith(href + '/');
   };
 
-  return (
-    <aside className="flex h-screen w-60 shrink-0 flex-col border-r border-neutral-200 bg-white">
-      <Link href="/admin" className="flex items-center gap-3 border-b border-neutral-200 px-5 py-4">
-        <BrandMark size={28} variant="icon" />
-        <span className="text-sm font-bold text-neutral-700">管理コンソール</span>
-      </Link>
-
-      <nav className="flex-1 overflow-y-auto px-3 py-4">
-        {SECTIONS.map((section, i) => (
-          <div key={i} className={i > 0 ? 'mt-6' : ''}>
-            {section.heading && (
-              <div className="px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-neutral-400">
-                {section.heading}
-              </div>
-            )}
-            <ul className="space-y-0.5">
-              {section.items.map((item) => {
-                const active = isActive(item.href);
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      className={
-                        active
-                          ? 'block rounded-md bg-brand-50 px-3 py-2 text-sm font-medium text-brand-700'
-                          : 'block rounded-md px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-100'
-                      }
-                    >
-                      {item.label}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
-
-      <div className="border-t border-neutral-200 px-4 py-3 text-xs">
-        <div className="truncate text-neutral-600" title={userEmail}>
-          {userEmail}
+  const nav = (
+    <nav className="flex-1 overflow-y-auto px-3 py-4">
+      {SECTIONS.map((section, i) => (
+        <div key={i} className={i > 0 ? 'mt-6' : ''}>
+          {section.heading && (
+            <div className="px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-neutral-400">
+              {section.heading}
+            </div>
+          )}
+          <ul className="space-y-0.5">
+            {section.items.map((item) => {
+              const active = isActive(item.href);
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className={
+                      active
+                        ? 'block rounded-md bg-brand-50 px-3 py-2.5 text-sm font-medium text-brand-700'
+                        : 'block rounded-md px-3 py-2.5 text-sm text-neutral-700 hover:bg-neutral-100'
+                    }
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         </div>
-        <div className="mt-2">
-          <LogoutButton />
-        </div>
+      ))}
+    </nav>
+  );
+
+  const footer = (
+    <div className="border-t border-neutral-200 px-4 py-3 text-xs">
+      <div className="truncate text-neutral-600" title={userEmail}>
+        {userEmail}
       </div>
-    </aside>
+      <div className="mt-2">
+        <LogoutButton />
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {/* ── モバイル: 固定トップバー (md 未満) ─────────────────── */}
+      <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-neutral-200 bg-white px-4 md:hidden">
+        <Link href="/admin" className="flex min-w-0 items-center gap-2">
+          <BrandMark size={24} variant="icon" />
+          <span className="truncate text-sm font-bold text-neutral-700">管理コンソール</span>
+        </Link>
+        <button
+          type="button"
+          aria-label="メニューを開く"
+          onClick={() => setOpen(true)}
+          className="-mr-2 flex h-11 w-11 items-center justify-center rounded-md text-neutral-700 hover:bg-neutral-100"
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <line x1="4" y1="6" x2="20" y2="6" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="18" x2="20" y2="18" />
+          </svg>
+        </button>
+      </header>
+
+      {/* ── モバイル: ドロワー ─────────────────────────────────── */}
+      {open && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          {/* 背景 (タップで閉じる) */}
+          <div
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
+              <div className="flex items-center gap-3">
+                <BrandMark size={28} variant="icon" />
+                <span className="text-sm font-bold text-neutral-700">管理コンソール</span>
+              </div>
+              <button
+                type="button"
+                aria-label="メニューを閉じる"
+                onClick={() => setOpen(false)}
+                className="-mr-2 flex h-11 w-11 items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-100"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                </svg>
+              </button>
+            </div>
+            {nav}
+            {footer}
+          </aside>
+        </div>
+      )}
+
+      {/* ── デスクトップ: 常設サイドバー (md 以上) ─────────────── */}
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-neutral-200 bg-white md:flex">
+        <Link href="/admin" className="flex items-center gap-3 border-b border-neutral-200 px-5 py-4">
+          <BrandMark size={28} variant="icon" />
+          <span className="text-sm font-bold text-neutral-700">管理コンソール</span>
+        </Link>
+        {nav}
+        {footer}
+      </aside>
+    </>
   );
 }
