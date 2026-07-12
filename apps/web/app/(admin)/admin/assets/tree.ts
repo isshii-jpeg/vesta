@@ -83,17 +83,22 @@ export async function loadAssetsData(
 
   const opsOrgId = opsOrg?.id ?? null;
 
-  // 署名URL を一括発行
-  const supabase = createAdminClient();
+  // 署名URL を一括発行 (1 リクエスト。1 件ずつだと素材数ぶん HTTP 往復が発生して遅い)
   const signed = new Map<string, string | null>();
-  await Promise.all(
-    allAds.map(async (a) => {
-      const { data, error } = await supabase.storage
-        .from('ads')
-        .createSignedUrl(a.mediaUrl, SIGNED_URL_TTL_SEC);
-      signed.set(a.id, error || !data ? null : data.signedUrl);
-    }),
-  );
+  if (allAds.length > 0) {
+    const supabase = createAdminClient();
+    const paths = Array.from(new Set(allAds.map((a) => a.mediaUrl)));
+    const { data } = await supabase.storage
+      .from('ads')
+      .createSignedUrls(paths, SIGNED_URL_TTL_SEC);
+    const byPath = new Map<string, string | null>();
+    for (const row of data ?? []) {
+      byPath.set(row.path ?? '', row.error ? null : row.signedUrl);
+    }
+    for (const a of allAds) {
+      signed.set(a.id, byPath.get(a.mediaUrl) ?? null);
+    }
+  }
 
   function toCard(ad: (typeof allAds)[number]): AssetCard {
     return {

@@ -93,19 +93,25 @@ export default async function PlayerDetailPage({
     ? playlists.find((p) => p.id === activeSlot.playlistId)?.name ?? '(削除済み)'
     : null;
 
-  // 直近のコマンド履歴 (5 件)
-  const recentCommands = await prisma.playerCommand.findMany({
-    where: { playerId: player.id },
-    orderBy: { issuedAt: 'desc' },
-    take: 5,
-  });
+  // 直近のコマンド履歴 (5 件)。リモート操作セクションは店舗管理者には出さないので取得もしない
+  const recentCommands = editor
+    ? []
+    : await prisma.playerCommand.findMany({
+        where: { playerId: player.id },
+        orderBy: { issuedAt: 'desc' },
+        take: 5,
+      });
 
   const wbgtConfig = parseWbgtConfig(player.wbgtConfigJson);
-  // 選択候補となる観測点 (全件をクライアントに渡してフィルタする)。
-  const wbgtSpots = await prisma.wbgtSpot.findMany({
-    select: { wbgtNo: true, prefectureName: true, subregionName: true, spotName: true },
-    orderBy: [{ prefectureName: 'asc' }, { subregionName: 'asc' }, { spotName: 'asc' }],
-  });
+  // WBGT セクションを表示するか (店舗管理者は端末ごとのフラグで出し分け)
+  const showWbgt = !editor || player.storeWbgtEnabled;
+  // 選択候補となる観測点 (全件をクライアントに渡してフィルタする)。表示時のみ取得。
+  const wbgtSpots = showWbgt
+    ? await prisma.wbgtSpot.findMany({
+        select: { wbgtNo: true, prefectureName: true, subregionName: true, spotName: true },
+        orderBy: [{ prefectureName: 'asc' }, { subregionName: 'asc' }, { spotName: 'asc' }],
+      })
+    : [];
   // 担当者プルダウン用の候補 (グローバル管理者のみ表示)
   const globalAdmin = user.role === 'ADMIN';
   const assignableAdmins = globalAdmin ? await listAssignableAdmins() : [];
@@ -123,7 +129,7 @@ export default async function PlayerDetailPage({
     : [];
   // 現在の表示プレビュー用 (選択中の都道府県/観測点の最新 WBGT)。
   let wbgtPreview: { wbgtC: number; level: number; measuredAt: Date; label: string } | null = null;
-  if (wbgtConfig.prefecture) {
+  if (showWbgt && wbgtConfig.prefecture) {
     const cutoff = new Date(Date.now() - 3 * 60 * 60 * 1000);
     if (wbgtConfig.spotCode) {
       const sample = await prisma.wbgtSample.findFirst({
@@ -159,19 +165,18 @@ export default async function PlayerDetailPage({
       }
     }
   }
-  // エリア入力の autocomplete 候補 (自分のスコープ内で既に使われているエリア値)
-  const areaScope =
-    user.role === 'ADMIN'
-      ? {}
-      : user.role === 'EDITOR'
-        ? { editorAssignments: { some: { editorUserId: user.id } } }
-        : { createdById: user.id };
-  const existingAreas = await prisma.player.findMany({
-    where: { ...areaScope, area: { not: null } },
-    select: { area: true },
-    distinct: ['area'],
-    orderBy: { area: 'asc' },
-  });
+  // エリア入力の autocomplete 候補 (設置情報セクションは店舗管理者には出さないので取得もしない)
+  const existingAreas = editor
+    ? []
+    : await prisma.player.findMany({
+        where: {
+          ...(user.role === 'ADMIN' ? {} : { createdById: user.id }),
+          area: { not: null },
+        },
+        select: { area: true },
+        distinct: ['area'],
+        orderBy: { area: 'asc' },
+      });
   const areaOptions = existingAreas
     .map((p) => p.area)
     .filter((a): a is string => a !== null);
@@ -301,6 +306,7 @@ export default async function PlayerDetailPage({
                 playlistId={player.assignedPlaylistId}
                 initialItems={storeEditorData.initialItems}
                 availableAssets={storeEditorData.availableAssets}
+                layout="stacked"
               />
             </div>
           ) : (
@@ -461,7 +467,7 @@ export default async function PlayerDetailPage({
       </>)}
 
       {/* WBGT: 店舗管理者には端末ごとのフラグ (storeWbgtEnabled) が ON のときのみ表示 */}
-      {(!editor || player.storeWbgtEnabled) && (
+      {showWbgt && (
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">熱中症指数 (WBGT) オーバーレイ</h2>
         <p className="mt-1 text-sm text-neutral-600">

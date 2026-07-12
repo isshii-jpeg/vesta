@@ -18,52 +18,58 @@ export async function loadPlaylistEditorData(
     orderBy: { orderIndex: 'asc' },
   });
 
-  const opsOrg = await prisma.organization.findFirst({ where: { type: 'ADMIN' } });
+  // 追加可能なアセット = APPROVED な Ad (重複は editor 側で除外)
+  const [opsOrg, availableAds] = await Promise.all([
+    prisma.organization.findFirst({ where: { type: 'ADMIN' } }),
+    prisma.ad.findMany({
+      where: {
+        status: 'APPROVED',
+        ...(opts.assetsCreatedById ? { createdById: opts.assetsCreatedById } : {}),
+      },
+      include: { org: true },
+      orderBy: [{ createdAt: 'desc' }],
+    }),
+  ]);
   const opsOrgId = opsOrg?.id ?? null;
 
-  const supabase = createAdminClient();
-  const sign = async (path: string): Promise<string | null> => {
-    const { data, error } = await supabase.storage
+  // 署名 URL は一括発行 (1 リクエスト)。1 件ずつだと素材数ぶん HTTP 往復が発生して遅い。
+  const paths = Array.from(
+    new Set([...items.map((it) => it.ad.mediaUrl), ...availableAds.map((a) => a.mediaUrl)]),
+  );
+  const signedByPath = new Map<string, string | null>();
+  if (paths.length > 0) {
+    const supabase = createAdminClient();
+    const { data } = await supabase.storage
       .from('ads')
-      .createSignedUrl(path, SIGNED_URL_TTL_SEC);
-    return error ? null : data.signedUrl;
-  };
+      .createSignedUrls(paths, SIGNED_URL_TTL_SEC);
+    for (const row of data ?? []) {
+      signedByPath.set(row.path ?? '', row.error ? null : row.signedUrl);
+    }
+  }
+  const sign = (path: string): string | null => signedByPath.get(path) ?? null;
 
-  const initialItems: EditorItem[] = await Promise.all(
-    items.map(async (it) => ({
-      id: it.id,
-      adId: it.adId,
-      title: it.ad.title,
-      orgName: it.ad.org.name,
-      isHouse: opsOrgId !== null && it.ad.orgId === opsOrgId,
-      mediaType: it.ad.mediaType,
-      mediaUrl: await sign(it.ad.mediaUrl),
-      baseDurationSec: it.ad.durationSec,
-      durationOverride: it.durationOverride,
-      transition: it.transition,
-    })),
-  );
+  const initialItems: EditorItem[] = items.map((it) => ({
+    id: it.id,
+    adId: it.adId,
+    title: it.ad.title,
+    orgName: it.ad.org.name,
+    isHouse: opsOrgId !== null && it.ad.orgId === opsOrgId,
+    mediaType: it.ad.mediaType,
+    mediaUrl: sign(it.ad.mediaUrl),
+    baseDurationSec: it.ad.durationSec,
+    durationOverride: it.durationOverride,
+    transition: it.transition,
+  }));
 
-  // 追加可能なアセット = APPROVED な Ad (重複は editor 側で除外)
-  const availableAds = await prisma.ad.findMany({
-    where: {
-      status: 'APPROVED',
-      ...(opts.assetsCreatedById ? { createdById: opts.assetsCreatedById } : {}),
-    },
-    include: { org: true },
-    orderBy: [{ createdAt: 'desc' }],
-  });
-  const availableAssets: AvailableAsset[] = await Promise.all(
-    availableAds.map(async (a) => ({
-      id: a.id,
-      title: a.title,
-      orgName: a.org.name,
-      isHouse: opsOrgId !== null && a.orgId === opsOrgId,
-      mediaType: a.mediaType,
-      durationSec: a.durationSec,
-      signedUrl: await sign(a.mediaUrl),
-    })),
-  );
+  const availableAssets: AvailableAsset[] = availableAds.map((a) => ({
+    id: a.id,
+    title: a.title,
+    orgName: a.org.name,
+    isHouse: opsOrgId !== null && a.orgId === opsOrgId,
+    mediaType: a.mediaType,
+    durationSec: a.durationSec,
+    signedUrl: sign(a.mediaUrl),
+  }));
 
   return { initialItems, availableAssets };
 }

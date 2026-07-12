@@ -60,10 +60,13 @@ export function PlaylistEditor({
   playlistId,
   initialItems,
   availableAssets,
+  layout = 'wide',
 }: {
   playlistId: string;
   initialItems: EditorItem[];
   availableAssets: AvailableAsset[];
+  // wide: 2 カラム (プレイリスト詳細用) / stacked: 縦積み (端末詳細への埋め込み用)
+  layout?: 'wide' | 'stacked';
 }) {
   const router = useRouter();
   const [items, setItems] = useState<EditorItem[]>(initialItems);
@@ -129,9 +132,7 @@ export function PlaylistEditor({
   const usedIds = useMemo(() => new Set(items.map((i) => i.adId)), [items]);
   const unusedAssets = availableAssets.filter((a) => !usedIds.has(a.id));
 
-  return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_22rem]">
-      <div className="space-y-6">
+  const orderSection = (
         <section className="rounded-lg border border-neutral-200 bg-white p-5">
           <div className="flex items-center justify-between">
             <div>
@@ -185,7 +186,9 @@ export function PlaylistEditor({
             </DndContext>
           )}
         </section>
+  );
 
+  const previewSection = (
         <section className="rounded-lg border border-neutral-200 bg-white p-5">
           <h2 className="text-lg font-semibold">プレビュー</h2>
           <p className="text-xs text-neutral-500">
@@ -193,9 +196,9 @@ export function PlaylistEditor({
           </p>
           <PreviewPanel items={items} />
         </section>
-      </div>
+  );
 
-      <div className="space-y-4 lg:sticky lg:top-6 lg:self-start">
+  const addPane = (
         <section className="rounded-lg border border-neutral-200 bg-white p-5">
           <h2 className="text-sm font-semibold">アセットを追加</h2>
           <p className="mt-1 text-xs text-neutral-500">
@@ -275,7 +278,27 @@ export function PlaylistEditor({
             </div>
           </details>
         </section>
+  );
+
+  // stacked: 縦積み 1 カラム (端末詳細ページへの埋め込み用。狭いコンテナでもはみ出さない)
+  if (layout === 'stacked') {
+    return (
+      <div className="space-y-6">
+        {orderSection}
+        {addPane}
+        {previewSection}
       </div>
+    );
+  }
+
+  // wide: 2 カラム (プレイリスト詳細ページ用。右にアセット追加を sticky 表示)
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_22rem]">
+      <div className="space-y-6">
+        {orderSection}
+        {previewSection}
+      </div>
+      <div className="space-y-4 lg:sticky lg:top-6 lg:self-start">{addPane}</div>
     </div>
   );
 }
