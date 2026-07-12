@@ -15,12 +15,12 @@ export function LoginForm() {
   return (
     <form action={formAction} className="space-y-4 rounded-lg border border-neutral-200 bg-white p-6 shadow-sm">
       <label className="block">
-        <span className="text-sm font-medium">メールアドレス</span>
+        <span className="text-sm font-medium">メールアドレス または ログインID</span>
         <input
           name="email"
-          type="email"
+          type="text"
           required
-          autoComplete="email"
+          autoComplete="username"
           className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
         />
       </label>

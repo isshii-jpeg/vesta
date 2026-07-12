@@ -1,10 +1,11 @@
 'use server';
 
-// チームメンバー (EDITOR) の招待・担当端末更新・削除を扱う server actions。
+// チームメンバー (EDITOR = 店舗管理者) の作成・担当端末更新・パスワード再設定・削除を
+// 扱う server actions。
 //
-// 招待は管理者招待 (admin/admins/actions.ts) と同じ方式: Supabase Auth に
-// パスワード自動生成でユーザーを作って、Prisma 側にも User レコードを残す。
-// 初期パスワードは UI で 1 度だけ表示。
+// アカウントは「ログインID + パスワード」を管理者が指定して作成する。
+// Supabase Auth はメール前提のため、ID から合成メール (lib/store-login.ts) を
+// 生成して登録する。この宛先にメールが送られることはない。
 
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
@@ -12,7 +13,7 @@ import { z } from 'zod';
 import { requireLocalAdminOrAbove } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { generateRandomPassword } from '@/lib/password-gen';
+import { LOGIN_ID_PATTERN, storeLoginEmail } from '@/lib/store-login';
 import { audit } from '@/lib/audit';
 
 type SupabaseAuthError = { message: string; code?: string; status?: number };
@@ -28,8 +29,15 @@ function redirectWithQs(qs: Record<string, string>) {
   redirect(`/admin/team?${params.toString()}`);
 }
 
+// パスワードは管理者が決めて店舗に共有する。Supabase のデフォルト最小長 (6) より厳しめ。
+const PasswordSchema = z.string().min(8, 'パスワードは8文字以上').max(72);
+
 const CreateSchema = z.object({
-  email: z.string().email(),
+  loginId: z
+    .string()
+    .transform((v) => v.trim().toLowerCase())
+    .pipe(z.string().regex(LOGIN_ID_PATTERN)),
+  password: PasswordSchema,
   // 担当端末 id 配列 (FormData.getAll で配列に)
   playerIds: z.array(z.string().min(1)),
 });
@@ -37,11 +45,18 @@ const CreateSchema = z.object({
 export async function inviteEditor(formData: FormData) {
   const me = await requireLocalAdminOrAbove();
   const parsed = CreateSchema.safeParse({
-    email: formData.get('email'),
+    loginId: formData.get('loginId'),
+    password: formData.get('password'),
     playerIds: formData.getAll('playerIds').map((v) => String(v)),
   });
-  if (!parsed.success) redirectWithQs({ error: '入力内容を確認してください' });
-  const { email, playerIds } = parsed.data!;
+  if (!parsed.success) {
+    redirectWithQs({
+      error:
+        '入力内容を確認してください (ID は英小文字/数字/ハイフン 3〜30 文字、パスワードは 8 文字以上)',
+    });
+  }
+  const { loginId, password, playerIds } = parsed.data!;
+  const email = storeLoginEmail(loginId);
 
   if (playerIds.length === 0) {
     redirectWithQs({ error: '担当する端末を1つ以上選択してください' });
@@ -49,7 +64,7 @@ export async function inviteEditor(formData: FormData) {
 
   // 既存ユーザー重複チェック
   const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) redirectWithQs({ error: 'このメールアドレスは既に登録されています' });
+  if (existing) redirectWithQs({ error: `ログインID「${loginId}」は既に使われています` });
 
   // 担当端末: 招待元が所有しているもの (ADMIN は何でも、LOCAL_ADMIN は自分のみ)
   const allowedPlayers = await prisma.player.findMany({
@@ -73,11 +88,10 @@ export async function inviteEditor(formData: FormData) {
   if (supaExisting) {
     redirectWithQs({
       error:
-        'このメールアドレスは Supabase 側に残っています。Supabase ダッシュボード Auth → Users から削除してから再試行してください',
+        'このログインIDは Supabase 側に残っています。Supabase ダッシュボード Auth → Users から削除してから再試行してください',
     });
   }
 
-  const password = generateRandomPassword(16);
   const result = await supabase.auth.admin.createUser({
     email,
     password,
@@ -114,7 +128,41 @@ export async function inviteEditor(formData: FormData) {
   });
 
   revalidatePath('/admin/team');
-  redirectWithQs({ pw: password, pwEmail: email });
+  redirectWithQs({ ok: `店舗管理者「${loginId}」を作成しました。ID とパスワードを店舗に伝えてください` });
+}
+
+// パスワード再設定 (ローカル管理者が自分の管轄下の店舗管理者に対して実行)
+export async function resetEditorPassword(editorUserId: string, formData: FormData) {
+  const me = await requireLocalAdminOrAbove();
+  const parsed = PasswordSchema.safeParse(formData.get('password'));
+  if (!parsed.success) redirectWithQs({ error: 'パスワードは 8 文字以上で入力してください' });
+
+  const editor = await prisma.user.findUnique({
+    where: { id: editorUserId },
+    select: { role: true, parentAdminId: true, email: true },
+  });
+  if (!editor || editor.role !== 'EDITOR') {
+    redirectWithQs({ error: '対象ユーザーが見つかりません' });
+  }
+  if (me.role !== 'ADMIN' && editor!.parentAdminId !== me.id) {
+    redirectWithQs({ error: '対象の店舗管理者を操作する権限がありません' });
+  }
+
+  const supabase = createAdminClient();
+  const { error } = await supabase.auth.admin.updateUserById(editorUserId, {
+    password: parsed.data!,
+  });
+  if (error) redirectWithQs({ error: `パスワード再設定に失敗しました: ${error.message}` });
+
+  await audit({
+    user: me,
+    action: 'ADVERTISER_INVITED',
+    targetKind: 'user',
+    targetId: editorUserId,
+    meta: { kind: 'editor_password_reset', email: editor!.email },
+  });
+  revalidatePath('/admin/team');
+  redirectWithQs({ ok: 'パスワードを再設定しました。新しいパスワードを店舗に伝えてください' });
 }
 
 // 担当端末の更新

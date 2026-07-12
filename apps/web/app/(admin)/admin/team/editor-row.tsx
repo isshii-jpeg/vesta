@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { updateEditorPlayers, removeEditor } from './actions';
+import { updateEditorPlayers, removeEditor, resetEditorPassword } from './actions';
+import { displayLoginName } from '@/lib/store-login';
 import { SubmitButton } from '@/components/submit-button';
 
 type Player = { id: string; name: string; location: string | null };
@@ -25,9 +26,11 @@ export function EditorRow({
   showParentColumn: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [resettingPw, setResettingPw] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(editor.assignedPlayerIds));
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const loginName = displayLoginName(editor.email);
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -39,7 +42,7 @@ export function EditorRow({
   }
 
   const onDelete = () => {
-    if (!confirm(`店舗管理者 ${editor.email} を削除します。よろしいですか?`)) return;
+    if (!confirm(`店舗管理者 ${loginName} を削除します。よろしいですか?`)) return;
     startTransition(async () => {
       try {
         await removeEditor(editor.id);
@@ -56,7 +59,7 @@ export function EditorRow({
     <li className="py-3">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <div className="truncate text-sm font-medium">{editor.email}</div>
+          <div className="truncate text-sm font-medium">{loginName}</div>
           <div className="text-xs text-neutral-500">
             {new Date(editor.createdAt).toLocaleDateString('ja-JP')} 招待 ·{' '}
             {editor.assignedPlayerIds.length} 台担当
@@ -94,6 +97,13 @@ export function EditorRow({
               </button>
               <button
                 type="button"
+                onClick={() => setResettingPw((v) => !v)}
+                className="rounded border border-neutral-300 px-3 py-1 hover:bg-neutral-50"
+              >
+                パスワード再設定
+              </button>
+              <button
+                type="button"
                 onClick={onDelete}
                 disabled={pending}
                 className="rounded border border-brand-300 px-3 py-1 text-brand-700 hover:bg-brand-50 disabled:opacity-40"
@@ -116,6 +126,31 @@ export function EditorRow({
           )}
         </div>
       </div>
+
+      {resettingPw && !editing && (
+        <form
+          action={resetEditorPassword.bind(null, editor.id)}
+          className="mt-3 flex flex-wrap items-end gap-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3"
+        >
+          <label className="block">
+            <span className="text-xs font-medium">新しいパスワード</span>
+            <input
+              type="text"
+              name="password"
+              required
+              minLength={8}
+              maxLength={72}
+              placeholder="8 文字以上"
+              autoComplete="off"
+              className="mt-1 block w-64 rounded-md border border-neutral-300 px-3 py-1.5 font-mono text-sm"
+            />
+          </label>
+          <SubmitButton size="sm" pendingText="設定中…">再設定</SubmitButton>
+          <span className="text-xs text-neutral-500">
+            設定後、新しいパスワードを店舗に伝えてください。
+          </span>
+        </form>
+      )}
 
       {editing && (
         <form

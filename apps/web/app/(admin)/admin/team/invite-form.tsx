@@ -23,16 +23,40 @@ export function InviteEditorForm({ players }: { players: Player[] }) {
 
   return (
     <form action={inviteEditor} className="space-y-4">
-      <label className="block">
-        <span className="text-sm font-medium">メールアドレス</span>
-        <input
-          type="email"
-          name="email"
-          required
-          placeholder="例: branch.tokyo@example.com"
-          className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
-        />
-      </label>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block">
+          <span className="text-sm font-medium">ログインID</span>
+          <input
+            type="text"
+            name="loginId"
+            required
+            pattern="[a-zA-Z0-9][a-zA-Z0-9\-]{2,29}"
+            title="英小文字/数字/ハイフン 3〜30 文字"
+            placeholder="例: shibuya01"
+            autoComplete="off"
+            className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
+          />
+          <span className="mt-1 block text-xs text-neutral-500">
+            英小文字/数字/ハイフン 3〜30 文字。店舗の人がログイン時に入力します。
+          </span>
+        </label>
+        <label className="block">
+          <span className="text-sm font-medium">パスワード</span>
+          <input
+            type="text"
+            name="password"
+            required
+            minLength={8}
+            maxLength={72}
+            placeholder="8 文字以上"
+            autoComplete="off"
+            className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 font-mono text-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
+          />
+          <span className="mt-1 block text-xs text-neutral-500">
+            ここで決めたパスワードを ID と一緒に店舗へ伝えてください。
+          </span>
+        </label>
+      </div>
 
       <div className="rounded-lg border border-neutral-200 p-3">
         <div className="flex items-center justify-between">
@@ -67,8 +91,8 @@ export function InviteEditorForm({ players }: { players: Player[] }) {
         </ul>
       </div>
 
-      <SubmitButton disabled={selected.size === 0} pendingText="招待中…">
-        店舗管理者を招待 ({selected.size} 台担当)
+      <SubmitButton disabled={selected.size === 0} pendingText="作成中…">
+        店舗管理者を作成 ({selected.size} 台担当)
       </SubmitButton>
     </form>
   );

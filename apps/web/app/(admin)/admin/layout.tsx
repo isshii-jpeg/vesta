@@ -1,4 +1,5 @@
 import { requireAdmin } from '@/lib/auth';
+import { displayLoginName } from '@/lib/store-login';
 import { AdminSidebar } from './sidebar';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -7,7 +8,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   return (
     <div className="flex min-h-screen bg-neutral-50">
       <AdminSidebar
-        userEmail={user.email}
+        userEmail={displayLoginName(user.email)}
         userRole={
           user.role === 'EDITOR'
             ? 'EDITOR'

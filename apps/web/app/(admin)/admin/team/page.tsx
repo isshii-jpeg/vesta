@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import { requireLocalAdminOrAbove } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { PasswordReveal } from '../admins/password-reveal';
 import { InviteEditorForm } from './invite-form';
 import { EditorRow } from './editor-row';
 
@@ -10,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export default async function TeamPage({
   searchParams,
 }: {
-  searchParams: Promise<{ pw?: string; pwEmail?: string; error?: string; ok?: string }>;
+  searchParams: Promise<{ error?: string; ok?: string }>;
 }) {
   const me = await requireLocalAdminOrAbove();
   const sp = await searchParams;
@@ -58,9 +57,7 @@ export default async function TeamPage({
           {sp.ok}
         </div>
       )}
-      {sp.pw && sp.pwEmail && <PasswordReveal email={sp.pwEmail} password={sp.pw} />}
-
-      {/* 招待フォーム */}
+      {/* 作成フォーム */}
       {myPlayers.length === 0 ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
           店舗管理者を招待するには、先に端末を1台以上登録してください。
@@ -70,9 +67,10 @@ export default async function TeamPage({
         </div>
       ) : (
         <section className="rounded-xl border border-neutral-200 bg-white p-6">
-          <h2 className="text-lg font-semibold">+ 店舗管理者を招待</h2>
+          <h2 className="text-lg font-semibold">+ 店舗管理者を作成</h2>
           <p className="mt-1 text-sm text-neutral-600">
-            メールアドレスと担当端末 (通常は店舗の 1 台) を指定すると、初期パスワードを発行します。
+            ログインID・パスワード・担当端末 (通常は店舗の 1 台) を指定してアカウントを作成します。
+            メールアドレスは不要です。
           </p>
           <div className="mt-4">
             <InviteEditorForm players={myPlayers} />
