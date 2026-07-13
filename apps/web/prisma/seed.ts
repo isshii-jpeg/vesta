@@ -100,10 +100,10 @@ async function main() {
   const { data: buckets } = await supabase.storage.listBuckets();
   const hasAdsBucket = buckets?.some((b) => b.name === 'ads');
   if (!hasAdsBucket) {
-    // Free tier 上限は 50MB なのでそれに合わせる (Pro tier 以降で 5GB まで上げ可)
+    // Pro tier 前提で 200MB (5分程度の動画まで)。音声正規化が Vercel /tmp (500MB) で元+正規化後の 2 ファイルを持つためこれ以上は上げない。
     const { error: bErr } = await supabase.storage.createBucket('ads', {
       public: false,
-      fileSizeLimit: 50 * 1024 * 1024, // 50MB
+      fileSizeLimit: 200 * 1024 * 1024, // 200MB
       allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'],
     });
     if (bErr) console.warn(`! createBucket warning: ${bErr.message}`);

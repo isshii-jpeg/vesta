@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { prepareAssetUpload, finalizeAssetUpload } from './actions';
 
-const MAX_BYTES = 50 * 1024 * 1024;
+const MAX_BYTES = 200 * 1024 * 1024;
 
 export type PlaylistOption = { id: string; name: string };
 

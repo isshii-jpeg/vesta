@@ -13,7 +13,7 @@ import { prepareLocalUpload, quickPublishToDevices } from './local-actions';
 
 const UNCATEGORIZED_AREA = '__uncategorized__';
 
-const MAX_BYTES = 50 * 1024 * 1024;
+const MAX_BYTES = 200 * 1024 * 1024;
 
 export type QuickPublishDevice = {
   id: string;

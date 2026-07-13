@@ -10,14 +10,21 @@ import { prisma } from './prisma';
 // 命名規約: `自動公開: <端末名>`。複数のローカル管理者が共同で使うケースは
 // 想定せず、Player.createdById = local admin の 1 対 1 関係を前提とする
 // (createdById で playlist owner を引っぱれる)。
+const AUTO_PREFIX = '自動公開: ';
+
 export function autoPlaylistName(playerName: string): string {
-  return `自動公開: ${playerName}`;
+  return `${AUTO_PREFIX}${playerName}`;
 }
 
 // 端末の自動プレイリストを取得 (なければ作成)。
 // 「自動プレイリストの所有者」は LOCAL_ADMIN に統一する:
 //  - LOCAL_ADMIN 自身が呼んだとき: ownerId = self
 //  - EDITOR (店舗管理者) が呼んだとき: ownerId = 親 LOCAL_ADMIN (=> 親と店舗管理者が同じ PL を共用)
+//
+// 再利用するのは「既にこの用途で作られた自動プレイリスト」だけ。
+// 手動プレイリストが割当されている場合は (自分所有でも) 触らず、内容をコピーした
+// 端末専用プレイリストを新規に分岐させる。共有の手動プレイリストを複数端末に
+// 割当てているとき、1 端末へのクイック公開が他端末に波及しないようにするため。
 export async function findOrCreateAutoPlaylistFor(
   ownerUserId: string,
   playerId: string,
@@ -31,8 +38,12 @@ export async function findOrCreateAutoPlaylistFor(
       assignedPlaylist: { select: { createdById: true, name: true } },
     },
   });
-  // 既存のプレイリストが「正規所有者 (ownerUserId)」のものなら再利用
-  if (player?.assignedPlaylistId && player.assignedPlaylist?.createdById === ownerUserId) {
+  // 割当済みが「正規所有者の自動プレイリスト」なら再利用 (端末名変更にはリネームで追従)
+  if (
+    player?.assignedPlaylistId &&
+    player.assignedPlaylist?.createdById === ownerUserId &&
+    player.assignedPlaylist.name.startsWith(AUTO_PREFIX)
+  ) {
     if (player.assignedPlaylist.name !== name) {
       await prisma.playlist.update({
         where: { id: player.assignedPlaylistId },
@@ -41,10 +52,29 @@ export async function findOrCreateAutoPlaylistFor(
     }
     return player.assignedPlaylistId;
   }
-  // 他人 (manual playlist 等) が割当されていれば新規作成
+  // 手動プレイリスト (自分/他人問わず) or 未割当 → 端末専用プレイリストを新規作成。
+  // 現在割当中のプレイリストがあれば内容をコピーして「今流れているもの」を維持する。
   const created = await prisma.playlist.create({
     data: { name, createdById: ownerUserId },
     select: { id: true },
   });
+  if (player?.assignedPlaylistId) {
+    const items = await prisma.playlistItem.findMany({
+      where: { playlistId: player.assignedPlaylistId },
+      orderBy: { orderIndex: 'asc' },
+      select: { adId: true, durationOverride: true, transition: true },
+    });
+    if (items.length > 0) {
+      await prisma.playlistItem.createMany({
+        data: items.map((it, i) => ({
+          playlistId: created.id,
+          adId: it.adId,
+          orderIndex: i,
+          durationOverride: it.durationOverride,
+          transition: it.transition,
+        })),
+      });
+    }
+  }
   return created.id;
 }

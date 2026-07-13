@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { prepareAdUpload, finalizeAdUpload } from '../actions';
 
-const MAX_BYTES = 50 * 1024 * 1024; // 50MB (Storage bucket と揃える)
+const MAX_BYTES = 200 * 1024 * 1024; // 200MB (Storage bucket と揃える)
 
 export type CampaignOption = { id: string; name: string };
 

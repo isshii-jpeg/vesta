@@ -32,7 +32,7 @@ async function getOpsOrgId(): Promise<string> {
 const PrepareSchema = z.object({
   fileName: z.string().min(1).max(255),
   mimeType: z.string(),
-  sizeBytes: z.number().int().nonnegative().max(50 * 1024 * 1024),
+  sizeBytes: z.number().int().nonnegative().max(200 * 1024 * 1024),
 });
 
 export async function prepareLocalUpload(
