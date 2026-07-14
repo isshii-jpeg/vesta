@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlayerConfig, PlayLogEntry } from '@matchup/shared-types';
+import { parseSchedule, isWithinSchedule, type Schedule } from '@/lib/schedule';
 
 const KEY_STORAGE = 'vesta.player.apiKey';
+// 最後に受信した営業スケジュール。オフライン時のローカル休止判定に使う。
+const SCHEDULE_STORAGE = 'vesta.player.schedule';
 const CONFIG_REFRESH_MS = 5 * 60 * 1000; // 5 min
 const LOG_FLUSH_MS = 30 * 1000; // 30s
 const LOG_FLUSH_THRESHOLD = 10;
@@ -472,6 +475,33 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
 
   const [sleeping, setSleeping] = useState(false);
 
+  // ── 休止判定はローカル主導 ──────────────────────────────────
+  // heartbeat で受信したスケジュールを保持し、端末の時計で判定する
+  // (判定ロジックはサーバと同一の lib/schedule)。これにより WiFi 断や
+  // サーバ障害中でも営業時間どおりに黒画面/復帰できる。localStorage にも
+  // 永続化し、キャッシュからのオフライン起動時にも直近の設定で判定する。
+  const scheduleRef = useRef<Schedule | null>(null);
+
+  useEffect(() => {
+    // 起動時: 前回受信したスケジュールを復元して即判定
+    try {
+      const raw = localStorage.getItem(SCHEDULE_STORAGE);
+      if (raw !== null) {
+        scheduleRef.current = parseSchedule(JSON.parse(raw));
+        setSleeping(!isWithinSchedule(scheduleRef.current));
+      }
+    } catch {
+      // 壊れた JSON は無視 (次の heartbeat で上書きされる)
+    }
+    // 以後 30 秒ごとにローカル時計で再判定 (通信断でも切替が効く)
+    const t = setInterval(() => {
+      if (scheduleRef.current !== null) {
+        setSleeping(!isWithinSchedule(scheduleRef.current));
+      }
+    }, 30_000);
+    return () => clearInterval(t);
+  }, []);
+
   // fetchConfig は heartbeat 中の FORCE_CONFIG_REFRESH コマンドからも呼びたいので
   // ref に逃がす (循環参照を避けるため useCallback の依存は触らない)
   const fetchConfigRef = useRef<typeof fetchConfig | null>(null);
@@ -578,7 +608,19 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
           schedule?: unknown;
           commands?: { id: string; type: string; payloadJson: Record<string, unknown> }[];
         };
-        setSleeping(!!data.sleep);
+        // スケジュールを受信したらローカル保持を更新し、端末時計で判定する
+        // (サーバの sleep フラグはスケジュール未受信時のフォールバック)
+        if (data.schedule !== undefined) {
+          scheduleRef.current = parseSchedule(data.schedule);
+          try {
+            localStorage.setItem(SCHEDULE_STORAGE, JSON.stringify(data.schedule));
+          } catch {
+            // storage full 等は無視 (オフライン起動時の復元が効かないだけ)
+          }
+          setSleeping(!isWithinSchedule(scheduleRef.current));
+        } else {
+          setSleeping(!!data.sleep);
+        }
 
         // Android shell スケジュール反映
         const bridge = (window as unknown as {
