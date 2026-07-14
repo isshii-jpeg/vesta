@@ -9,13 +9,17 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 // apps/web/lib/schedule.ts と同じ形式:
-//   { "daysOfWeek": [0..6], "timeRanges": [{"fromHour":int,"toHour":int}] }
+//   新: { "rules": [{"daysOfWeek":[0..6], "fromHour":int, "toHour":int}] }
+//       (rules があれば優先。マッチする rule が無い曜日は休止)
+//   旧: { "daysOfWeek": [0..6], "timeRanges": [{"fromHour":int,"toHour":int}] }
 // 0=日, 6=土。空配列 / undefined = 全曜日 or 全時間。
 data class Schedule(
     val daysOfWeek: Set<Int>?,
     val timeRanges: List<TimeRange>?,
+    val rules: List<Rule>? = null,
 ) {
     data class TimeRange(val fromHour: Int, val toHour: Int)
+    data class Rule(val daysOfWeek: Set<Int>, val fromHour: Int, val toHour: Int)
 }
 
 private val JST: ZoneId = ZoneId.of("Asia/Tokyo")
@@ -38,38 +42,60 @@ fun parseSchedule(json: String): Schedule {
                 }
             }.takeIf { it.isNotEmpty() }
         }
-        Schedule(dows, trs)
+        val rules: List<Schedule.Rule>? = obj.optJSONArray("rules")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { r ->
+                    val days = r.optJSONArray("daysOfWeek")?.let { dArr ->
+                        (0 until dArr.length()).mapNotNull { j ->
+                            val n = dArr.optInt(j, -1)
+                            if (n in 0..6) n else null
+                        }.toSet()
+                    } ?: emptySet()
+                    val from = r.optInt("fromHour", -1)
+                    val to = r.optInt("toHour", -1)
+                    if (days.isNotEmpty() && from in 0..23 && to in 0..24) {
+                        Schedule.Rule(days, from, to)
+                    } else null
+                }
+            }.takeIf { it.isNotEmpty() }
+        }
+        Schedule(dows, trs, rules)
     } catch (_: Exception) {
         Schedule(null, null)
     }
 }
+
+private fun hourInRange(hour: Int, fromHour: Int, toHour: Int): Boolean =
+    if (fromHour <= toHour) hour in fromHour until toHour
+    else hour >= fromHour || hour < toHour
 
 // 0=日, 1=月, ..., 6=土
 private fun dayOfWeekIndex(d: DayOfWeek): Int = d.value % 7
 
 fun isAwakeAt(schedule: Schedule, now: ZonedDateTime): Boolean {
     val jstNow = now.withZoneSameInstant(JST)
+    val dow = dayOfWeekIndex(jstNow.dayOfWeek)
+    val hour = jstNow.hour
+
+    // 新形式: rules があればそれだけで判定 (マッチする rule が無い曜日は休止)
+    if (schedule.rules != null) {
+        return schedule.rules.any { r -> dow in r.daysOfWeek && hourInRange(hour, r.fromHour, r.toHour) }
+    }
+
     if (schedule.daysOfWeek != null) {
-        if (dayOfWeekIndex(jstNow.dayOfWeek) !in schedule.daysOfWeek) return false
+        if (dow !in schedule.daysOfWeek) return false
     }
     if (schedule.timeRanges != null) {
-        val hour = jstNow.hour
-        val ok = schedule.timeRanges.any { tr ->
-            if (tr.fromHour <= tr.toHour) {
-                hour in tr.fromHour until tr.toHour
-            } else {
-                hour >= tr.fromHour || hour < tr.toHour
-            }
-        }
+        val ok = schedule.timeRanges.any { tr -> hourInRange(hour, tr.fromHour, tr.toHour) }
         if (!ok) return false
     }
     return true
 }
 
 // 「次に awake 状態が反転する時刻」を返す。スケジュールが空なら null。
-// 探索は分刻みではなく時刻境界 (各 timeRange の fromHour/toHour / 曜日の 00:00) のみで行う。
+// 探索は分刻みではなく時刻境界 (各 rule/timeRange の fromHour/toHour / 曜日の 00:00) のみで行う。
 fun nextTransitionAt(schedule: Schedule, now: ZonedDateTime): ZonedDateTime? {
-    if (schedule.daysOfWeek == null && schedule.timeRanges == null) return null
+    if (schedule.daysOfWeek == null && schedule.timeRanges == null && schedule.rules == null) return null
     val jstNow = now.withZoneSameInstant(JST)
     val currentlyAwake = isAwakeAt(schedule, jstNow)
 
@@ -82,6 +108,10 @@ fun nextTransitionAt(schedule: Schedule, now: ZonedDateTime): ZonedDateTime? {
         val hours = mutableSetOf<Int>()
         hours.add(0)
         schedule.timeRanges?.forEach {
+            hours.add(it.fromHour)
+            hours.add(it.toHour)
+        }
+        schedule.rules?.forEach {
             hours.add(it.fromHour)
             hours.add(it.toHour)
         }

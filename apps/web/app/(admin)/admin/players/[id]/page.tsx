@@ -4,7 +4,13 @@ import { prisma } from '@/lib/prisma';
 import { requireAdmin, adminScopeWhere, isLocalAdmin, isEditor } from '@/lib/auth';
 import { listAssignableAdmins } from '@/lib/admin-scope';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
-import { parseSchedule, isWithinSchedule, describeSchedule } from '@/lib/schedule';
+import {
+  parseSchedule,
+  isWithinSchedule,
+  describeSchedule,
+  isEmptySchedule,
+  scheduleToPerDay,
+} from '@/lib/schedule';
 import { parsePlaylistSlots, currentSlot, describeSlot } from '@/lib/playlist-slots';
 import {
   PREFECTURES,
@@ -181,13 +187,8 @@ export default async function PlayerDetailPage({
     .map((p) => p.area)
     .filter((a): a is string => a !== null);
 
-  const isAlwaysOn =
-    (!schedule.daysOfWeek || schedule.daysOfWeek.length === 0) &&
-    (!schedule.timeRanges || schedule.timeRanges.length === 0);
-  const currentTimeRange = schedule.timeRanges?.[0];
-  const fromHour = currentTimeRange?.fromHour ?? 9;
-  const toHour = currentTimeRange?.toHour ?? 22;
-  const selectedDows = new Set(schedule.daysOfWeek ?? [0, 1, 2, 3, 4, 5, 6]);
+  const isAlwaysOn = isEmptySchedule(schedule);
+  const perDay = scheduleToPerDay(schedule);
   const dayLabels = ['日', '月', '火', '水', '木', '金', '土'];
 
   return (
@@ -539,8 +540,8 @@ export default async function PlayerDetailPage({
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">営業スケジュール</h2>
         <p className="mt-1 text-sm text-neutral-600">
-          稼働させる曜日と時間帯を指定します。範囲外は端末側で黒画面に切替 (= 休止)。
-          時間は JST、終了時刻は exclusive (例: 22 = 21:59:59 まで)。
+          曜日ごとに稼働する時間帯を指定します。チェックを外した曜日は終日休止。
+          範囲外は端末側で黒画面に切替 (= 休止)。時間は JST、終了時刻は exclusive (例: 22 = 21:59:59 まで)。
         </p>
         <form action={updatePlayerSchedule.bind(null, player.id)} className="mt-4 space-y-4">
           <label className="flex items-center gap-2">
@@ -553,51 +554,52 @@ export default async function PlayerDetailPage({
             />
             <span className="text-sm font-medium">常時稼働 (休止しない)</span>
           </label>
-          <div className="space-y-3 rounded-md border border-neutral-200 bg-neutral-50 p-4">
-            <div>
-              <span className="text-sm font-medium">曜日</span>
-              <div className="mt-2 flex flex-wrap gap-3">
-                {dayLabels.map((label, i) => (
-                  <label key={i} className="flex items-center gap-1 text-sm">
+          <div className="rounded-md border border-neutral-200 bg-neutral-50 p-4">
+            <div className="space-y-2">
+              {dayLabels.map((label, i) => {
+                const d = perDay[i]!;
+                return (
+                  <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
+                    <label className="flex w-16 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        name="dayActive"
+                        value={i}
+                        key={`da-${i}-${d.active}`}
+                        defaultChecked={d.active}
+                        className="h-4 w-4 rounded border-neutral-300"
+                      />
+                      <span className={`font-medium ${i === 0 ? 'text-brand-700' : i === 6 ? 'text-blue-700' : ''}`}>
+                        {label}
+                      </span>
+                    </label>
                     <input
-                      type="checkbox"
-                      name="daysOfWeek"
-                      value={i}
-                      key={`dow-${i}-${selectedDows.has(i)}`}
-                      defaultChecked={selectedDows.has(i)}
-                      className="h-4 w-4 rounded border-neutral-300"
+                      type="number"
+                      name={`from-${i}`}
+                      min={0}
+                      max={23}
+                      key={`from-${i}-${d.fromHour}`}
+                      defaultValue={d.fromHour}
+                      className="w-16 rounded border border-neutral-300 px-2 py-1 text-right"
                     />
-                    {label}
-                  </label>
-                ))}
-              </div>
+                    <span>:00 〜</span>
+                    <input
+                      type="number"
+                      name={`to-${i}`}
+                      min={0}
+                      max={24}
+                      key={`to-${i}-${d.toHour}`}
+                      defaultValue={d.toHour}
+                      className="w-16 rounded border border-neutral-300 px-2 py-1 text-right"
+                    />
+                    <span>:00</span>
+                  </div>
+                );
+              })}
             </div>
-            <div className="flex items-center gap-2 text-sm">
-              <span className="font-medium">時間帯</span>
-              <input
-                type="number"
-                name="fromHour"
-                min={0}
-                max={24}
-                key={`from-${fromHour}`}
-                defaultValue={fromHour}
-                className="w-16 rounded border border-neutral-300 px-2 py-1 text-right"
-              />
-              <span>:00 〜</span>
-              <input
-                type="number"
-                name="toHour"
-                min={0}
-                max={24}
-                key={`to-${toHour}`}
-                defaultValue={toHour}
-                className="w-16 rounded border border-neutral-300 px-2 py-1 text-right"
-              />
-              <span>:00</span>
-              <span className="ml-2 text-xs text-neutral-500">
-                ※ from &gt; to なら overnight (例 22→6 = 22:00-翌6:00)
-              </span>
-            </div>
+            <p className="mt-3 text-xs text-neutral-500">
+              ※ 開始 &gt; 終了 なら overnight (例 22→6 = 22:00-翌6:00)。「常時稼働」がオンのときは下の設定より優先されます。
+            </p>
           </div>
           <SubmitButton pendingText="保存中…">スケジュールを保存</SubmitButton>
         </form>

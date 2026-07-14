@@ -9,6 +9,7 @@ import { findOrCreateAutoPlaylistFor } from '@/lib/auto-playlist';
 import { prisma } from '@/lib/prisma';
 import { generateApiKey } from '@/lib/api-key';
 import { PlaylistSlotsSchema } from '@/lib/playlist-slots';
+import { perDayToRules } from '@/lib/schedule';
 import { WbgtConfigSchema, PREFECTURES } from '@/lib/wbgt';
 import { audit } from '@/lib/audit';
 import type { PlayerCommandType } from '@prisma/client';
@@ -126,29 +127,16 @@ export async function updatePlayerAssignment(playerId: string, formData: FormDat
   revalidatePath(`/admin/players/${playerId}`);
 }
 
-// 営業スケジュール (lib/schedule.ts 形式) を保存。
-// 「常時稼働」= 空 schema。それ以外は曜日 (0-6) と時間帯 (fromHour-toHour) を指定。
+// 営業スケジュール (lib/schedule.ts の rules 形式) を保存。
+// 「常時稼働」= 空 schema。それ以外は曜日ごとに営業チェック + 時間帯 (from-to) を指定。
 const HourSchema = z.coerce.number().int().min(0).max(24);
-const ScheduleFormSchema = z.object({
-  alwaysOn: z.string().optional(),
-  daysOfWeek: z.array(z.coerce.number().int().min(0).max(6)).optional(),
-  fromHour: HourSchema.optional(),
-  toHour: HourSchema.optional(),
-});
 
 export async function updatePlayerSchedule(playerId: string, formData: FormData) {
   const user = await requireAdmin();
   await ensureCanManagePlayer(user, playerId);
-  const parsed = ScheduleFormSchema.safeParse({
-    alwaysOn: formData.get('alwaysOn') ?? undefined,
-    daysOfWeek: formData.getAll('daysOfWeek').map((v) => v as string),
-    fromHour: formData.get('fromHour') ?? undefined,
-    toHour: formData.get('toHour') ?? undefined,
-  });
-  if (!parsed.success) throw new Error('スケジュール入力に誤りがあります');
 
   // 「常時稼働」チェック時は空 JSON で保存 (= sleep 無し)
-  if (parsed.data.alwaysOn === 'on') {
+  if (formData.get('alwaysOn') === 'on') {
     await prisma.player.update({
       where: { id: playerId },
       data: { activeScheduleJson: {} },
@@ -157,21 +145,35 @@ export async function updatePlayerSchedule(playerId: string, formData: FormData)
     return;
   }
 
-  const { daysOfWeek, fromHour, toHour } = parsed.data;
-  const schedule: {
-    daysOfWeek?: number[];
-    timeRanges?: { fromHour: number; toHour: number }[];
-  } = {};
-  if (daysOfWeek && daysOfWeek.length > 0 && daysOfWeek.length < 7) {
-    schedule.daysOfWeek = daysOfWeek;
+  // 曜日別フォーム: dayActive (checked な曜日の値配列) + from-<dow> / to-<dow>
+  const activeDays = new Set(
+    formData
+      .getAll('dayActive')
+      .map((v) => Number(v))
+      .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6),
+  );
+  if (activeDays.size === 0) {
+    throw new Error(
+      '営業する曜日を1日以上選択してください (全日休止にしたい場合は「常時稼働」をオフにして全曜日を 0:00〜0:00 に設定)',
+    );
   }
-  if (fromHour !== undefined && toHour !== undefined && (fromHour !== 0 || toHour !== 24)) {
-    schedule.timeRanges = [{ fromHour, toHour }];
-  }
+  const perDay = Array.from({ length: 7 }, (_, dow) => {
+    const from = HourSchema.safeParse(formData.get(`from-${dow}`) ?? undefined);
+    const to = HourSchema.safeParse(formData.get(`to-${dow}`) ?? undefined);
+    if (activeDays.has(dow) && (!from.success || !to.success)) {
+      throw new Error('スケジュール入力に誤りがあります');
+    }
+    return {
+      active: activeDays.has(dow),
+      fromHour: from.success ? Math.min(from.data, 23) : 9,
+      toHour: to.success ? to.data : 22,
+    };
+  });
 
+  const rules = perDayToRules(perDay);
   await prisma.player.update({
     where: { id: playerId },
-    data: { activeScheduleJson: schedule },
+    data: { activeScheduleJson: { rules } },
   });
   revalidatePath(`/admin/players/${playerId}`);
 }
