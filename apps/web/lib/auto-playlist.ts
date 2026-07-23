@@ -38,21 +38,30 @@ export async function findOrCreateAutoPlaylistFor(
       assignedPlaylist: { select: { createdById: true, name: true } },
     },
   });
-  // 割当済みが「正規所有者の自動プレイリスト」なら再利用 (端末名変更にはリネームで追従)
+  // 割当済みが「正規所有者の自動プレイリスト」なら再利用 (端末名変更にはリネームで追従)。
+  // ただし旧モデル (管理者ごとに 1 つの共有自動プレイリスト) の名残などで、同じ
+  // 自動プレイリストが他端末にも割当たっていることがある。共有中に再利用すると
+  // この端末への公開が他端末に波及するので、この端末だけが使っている場合に限る。
   if (
     player?.assignedPlaylistId &&
     player.assignedPlaylist?.createdById === ownerUserId &&
     player.assignedPlaylist.name.startsWith(AUTO_PREFIX)
   ) {
-    if (player.assignedPlaylist.name !== name) {
-      await prisma.playlist.update({
-        where: { id: player.assignedPlaylistId },
-        data: { name },
-      });
+    const sharedWithOthers = await prisma.player.count({
+      where: { assignedPlaylistId: player.assignedPlaylistId, id: { not: playerId } },
+    });
+    if (sharedWithOthers === 0) {
+      if (player.assignedPlaylist.name !== name) {
+        await prisma.playlist.update({
+          where: { id: player.assignedPlaylistId },
+          data: { name },
+        });
+      }
+      return player.assignedPlaylistId;
     }
-    return player.assignedPlaylistId;
   }
-  // 手動プレイリスト (自分/他人問わず) or 未割当 → 端末専用プレイリストを新規作成。
+  // 手動プレイリスト (自分/他人問わず)・共有中の自動プレイリスト・未割当
+  // → 端末専用プレイリストを新規作成。
   // 現在割当中のプレイリストがあれば内容をコピーして「今流れているもの」を維持する。
   const created = await prisma.playlist.create({
     data: { name, createdById: ownerUserId },

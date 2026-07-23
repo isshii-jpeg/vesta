@@ -118,25 +118,28 @@ export async function quickPublishToDevices(input: {
   });
 
   // 3. 端末ごとに: 自動プレイリストを取得/作成 → 末尾に追加 → 端末を割当
-  for (const dev of ownedDevices) {
-    const playlistId = await findOrCreateAutoPlaylistFor(playlistOwnerId, dev.id, dev.name);
-    const last = await prisma.playlistItem.findFirst({
-      where: { playlistId },
-      orderBy: { orderIndex: 'desc' },
-      select: { orderIndex: true },
-    });
-    await prisma.playlistItem.create({
-      data: {
-        playlistId,
-        adId: ad.id,
-        orderIndex: (last?.orderIndex ?? -1) + 1,
-      },
-    });
-    await prisma.player.update({
-      where: { id: dev.id },
-      data: { mode: 'PLAYLIST', assignedPlaylistId: playlistId },
-    });
-  }
+  //    (端末間は独立なので並列に処理する)
+  await Promise.all(
+    ownedDevices.map(async (dev) => {
+      const playlistId = await findOrCreateAutoPlaylistFor(playlistOwnerId, dev.id, dev.name);
+      const last = await prisma.playlistItem.findFirst({
+        where: { playlistId },
+        orderBy: { orderIndex: 'desc' },
+        select: { orderIndex: true },
+      });
+      await prisma.playlistItem.create({
+        data: {
+          playlistId,
+          adId: ad.id,
+          orderIndex: (last?.orderIndex ?? -1) + 1,
+        },
+      });
+      await prisma.player.update({
+        where: { id: dev.id },
+        data: { mode: 'PLAYLIST', assignedPlaylistId: playlistId },
+      });
+    }),
+  );
 
   await audit({
     user,
