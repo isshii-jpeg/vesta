@@ -52,7 +52,7 @@ export default async function AssetsPage({
   const playlists = editor
     ? []
     : await prisma.playlist.findMany({
-        where: adminScopeWhere(user),
+        where: { ...adminScopeWhere(user), deviceLocal: false },
         orderBy: { createdAt: 'desc' },
         select: { id: true, name: true },
       });

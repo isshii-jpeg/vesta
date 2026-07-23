@@ -455,6 +455,9 @@ model Playlist {
   id          String   @id @default(cuid())
   name        String
   createdById String
+  // クイック公開が管理する「端末専用の配信内容リスト」。
+  // プレイリスト一覧・割当プルダウンには出さず、端末詳細ページからのみ編集する。
+  deviceLocal Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

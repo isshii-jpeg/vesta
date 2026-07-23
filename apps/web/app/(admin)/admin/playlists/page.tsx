@@ -7,8 +7,10 @@ export default async function PlaylistsListPage() {
   const user = await requireAdmin();
   // EDITOR にはプレイリスト概念を見せない (彼らはダッシュボードのクイック公開を使う)
   if (isEditor(user)) redirect('/admin');
+  // deviceLocal (クイック公開の端末専用リスト) は一覧に出さない。
+  // 端末詳細ページの「この端末の配信内容」から編集する。
   const playlists = await prisma.playlist.findMany({
-    where: adminScopeWhere(user),
+    where: { ...adminScopeWhere(user), deviceLocal: false },
     include: {
       _count: { select: { items: true, players: true } },
       createdBy: { select: { email: true } },

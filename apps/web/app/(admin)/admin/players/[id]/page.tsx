@@ -62,7 +62,11 @@ export default async function PlayerDetailPage({
         currentAd: { select: { id: true, title: true } },
       },
     }),
-    prisma.playlist.findMany({ where: adminScopeWhere(user), orderBy: { name: 'asc' } }),
+    // deviceLocal (クイック公開の端末専用リスト) は割当/スロットの選択肢に出さない
+    prisma.playlist.findMany({
+      where: { ...adminScopeWhere(user), deviceLocal: false },
+      orderBy: { name: 'asc' },
+    }),
     prisma.ruleset.findMany({ orderBy: { name: 'asc' } }),
   ]);
   if (!player) notFound();
@@ -78,11 +82,19 @@ export default async function PlayerDetailPage({
     if (!assigned) notFound();
   }
 
-  // 店舗管理者向け: 端末のプレイリスト編集エディタ用データ。
-  // 追加候補は自分がアップロードしたアセットのみ。
+  // 端末の配信内容エディタ用データ:
+  // - 店舗管理者 (EDITOR): 割当プレイリストを常に編集できる (追加候補は自分のアセットのみ)
+  // - LOCAL_ADMIN / ADMIN: 割当が deviceLocal (クイック公開の端末専用リスト) のとき
+  //   のみここで編集する (手動プレイリストはプレイリスト画面から)
+  const showDeviceContentEditor =
+    !!player.assignedPlaylistId &&
+    (editor || player.assignedPlaylist?.deviceLocal === true);
   const storeEditorData =
-    editor && player.assignedPlaylistId
-      ? await loadPlaylistEditorData(player.assignedPlaylistId, { assetsCreatedById: user.id })
+    showDeviceContentEditor && player.assignedPlaylistId
+      ? await loadPlaylistEditorData(
+          player.assignedPlaylistId,
+          user.role === 'ADMIN' ? {} : { assetsCreatedById: user.id },
+        )
       : null;
 
   const liveStatus = deriveStatus(player.lastSeenAt);
@@ -293,13 +305,17 @@ export default async function PlayerDetailPage({
         )}
       </section>
 
-      {/* 店舗管理者向け: この端末のプレイリスト編集 */}
-      {editor && (
+      {/* この端末の配信内容:
+          - 店舗管理者 (EDITOR): 常にここで編集 (無ければ作成ボタン)
+          - LOCAL_ADMIN / ADMIN: 割当が端末専用リスト (クイック公開) のときのみ表示 */}
+      {(editor || showDeviceContentEditor) && (
         <section className="rounded-lg border border-neutral-200 bg-white p-6">
-          <h2 className="text-lg font-semibold">プレイリスト</h2>
+          <h2 className="text-lg font-semibold">この端末の配信内容</h2>
           <p className="mt-1 text-sm text-neutral-600">
             この端末で再生する素材の追加・削除・並べ替えができます。
-            新しい素材は「アセット」画面からアップロードしてください。
+            {editor
+              ? '新しい素材は「アセット」画面からアップロードしてください。'
+              : 'ダッシュボードのクイック公開で追加した素材もここに入ります。'}
           </p>
           {player.assignedPlaylistId && storeEditorData ? (
             <div className="mt-4">
@@ -313,10 +329,10 @@ export default async function PlayerDetailPage({
           ) : (
             <div className="mt-4 rounded-md border border-dashed border-neutral-300 p-8 text-center">
               <p className="text-sm text-neutral-500">
-                この端末にはまだプレイリストがありません。
+                この端末にはまだ配信内容がありません。
               </p>
               <form action={createStorePlaylist.bind(null, player.id)} className="mt-4">
-                <SubmitButton pendingText="作成中…">プレイリストを作成</SubmitButton>
+                <SubmitButton pendingText="作成中…">配信リストを作成</SubmitButton>
               </form>
             </div>
           )}
@@ -439,12 +455,23 @@ export default async function PlayerDetailPage({
               className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
             >
               <option value="">— 未割当 —</option>
+              {/* 端末専用リスト割当中はそれを選択肢として残す (他端末のものは選べない) */}
+              {player.assignedPlaylist?.deviceLocal && (
+                <option value={player.assignedPlaylistId!}>
+                  この端末の配信内容 (クイック公開)
+                </option>
+              )}
               {playlists.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
               ))}
             </select>
+            {player.assignedPlaylist?.deviceLocal && (
+              <span className="mt-1 block text-xs text-neutral-500">
+                現在はクイック公開の端末専用リストを再生中です。手動プレイリストに切り替えると、クイック公開の内容は再生されなくなります。
+              </span>
+            )}
           </label>
           <label className="block">
             <span className="text-sm font-medium">ルールセット (DYNAMIC モード用)</span>
@@ -540,8 +567,9 @@ export default async function PlayerDetailPage({
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">営業スケジュール</h2>
         <p className="mt-1 text-sm text-neutral-600">
-          曜日ごとに稼働する時間帯を指定します。チェックを外した曜日は終日休止。
-          範囲外は端末側で黒画面に切替 (= 休止)。時間は JST、終了時刻は exclusive (例: 22 = 21:59:59 まで)。
+          曜日ごとに稼働する時間帯を分単位で指定します。チェックを外した曜日は終日休止。
+          範囲外は端末側で黒画面に切替 (= 休止)。時間は JST、終了時刻は含まれません
+          (例: 21:45 = 21:44:59 まで)。終了を 00:00 にすると深夜 0 時 (24:00) までです。
         </p>
         <form action={updatePlayerSchedule.bind(null, player.id)} className="mt-4 space-y-4">
           <label className="flex items-center gap-2">
@@ -574,31 +602,26 @@ export default async function PlayerDetailPage({
                       </span>
                     </label>
                     <input
-                      type="number"
+                      type="time"
                       name={`from-${i}`}
-                      min={0}
-                      max={23}
-                      key={`from-${i}-${d.fromHour}`}
-                      defaultValue={d.fromHour}
-                      className="w-16 rounded border border-neutral-300 px-2 py-1 text-right"
+                      key={`from-${i}-${d.fromHour}-${d.fromMinute}`}
+                      defaultValue={formatTimeValue(d.fromHour, d.fromMinute)}
+                      className="rounded border border-neutral-300 px-2 py-1"
                     />
-                    <span>:00 〜</span>
+                    <span>〜</span>
                     <input
-                      type="number"
+                      type="time"
                       name={`to-${i}`}
-                      min={0}
-                      max={24}
-                      key={`to-${i}-${d.toHour}`}
-                      defaultValue={d.toHour}
-                      className="w-16 rounded border border-neutral-300 px-2 py-1 text-right"
+                      key={`to-${i}-${d.toHour}-${d.toMinute}`}
+                      defaultValue={formatTimeValue(d.toHour, d.toMinute)}
+                      className="rounded border border-neutral-300 px-2 py-1"
                     />
-                    <span>:00</span>
                   </div>
                 );
               })}
             </div>
             <p className="mt-3 text-xs text-neutral-500">
-              ※ 開始 &gt; 終了 なら overnight (例 22→6 = 22:00-翌6:00)。「常時稼働」がオンのときは下の設定より優先されます。
+              ※ 開始 &gt; 終了 なら翌日まで稼働 (例 22:00〜06:00 = 翌朝6時まで)。「常時稼働」がオンのときは下の設定より優先されます。
             </p>
           </div>
           <SubmitButton pendingText="保存中…">スケジュールを保存</SubmitButton>
@@ -760,6 +783,13 @@ export default async function PlayerDetailPage({
       )}
     </div>
   );
+}
+
+// <input type="time"> 用の "HH:MM"。DB 上の 24:00 (終端) は 00:00 として表示する
+// (保存時に 00:00 → 24:00 へ戻される)。
+function formatTimeValue(hour: number, minute: number): string {
+  const h = hour === 24 ? 0 : hour;
+  return `${String(h).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
 function CommandButton({

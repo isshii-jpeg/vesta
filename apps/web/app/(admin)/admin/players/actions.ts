@@ -117,6 +117,20 @@ export async function updatePlayerAssignment(playerId: string, formData: FormDat
   const rulesetId = (formData.get('rulesetId') as string) || null;
   AssignSchema.parse({ playlistId, rulesetId });
 
+  // 端末専用リスト (deviceLocal) を他の端末に割り当てることは禁止する。
+  // 共有すると 1 端末へのクイック公開が他端末に波及してしまうため。
+  // (既にこの端末自身に割当済みの deviceLocal をそのまま保存し直すのは OK)
+  if (playlistId && playlistId !== '') {
+    const [pl, current] = await Promise.all([
+      prisma.playlist.findUnique({ where: { id: playlistId }, select: { deviceLocal: true } }),
+      prisma.player.findUnique({ where: { id: playerId }, select: { assignedPlaylistId: true } }),
+    ]);
+    if (!pl) throw new Error('プレイリストが見つかりません');
+    if (pl.deviceLocal && current?.assignedPlaylistId !== playlistId) {
+      throw new Error('端末専用の配信内容リストは他の端末に割り当てられません');
+    }
+  }
+
   await prisma.player.update({
     where: { id: playerId },
     data: {
@@ -129,7 +143,15 @@ export async function updatePlayerAssignment(playerId: string, formData: FormDat
 
 // 営業スケジュール (lib/schedule.ts の rules 形式) を保存。
 // 「常時稼働」= 空 schema。それ以外は曜日ごとに営業チェック + 時間帯 (from-to) を指定。
-const HourSchema = z.coerce.number().int().min(0).max(24);
+// 時刻は <input type="time"> の "HH:MM" 形式 (分単位)。
+const TimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+function parseTimeField(value: FormDataEntryValue | null): { hour: number; minute: number } | null {
+  const parsed = TimeSchema.safeParse(value ?? undefined);
+  if (!parsed.success) return null;
+  const [h, m] = parsed.data.split(':').map(Number);
+  return { hour: h!, minute: m! };
+}
 
 export async function updatePlayerSchedule(playerId: string, formData: FormData) {
   const user = await requireAdmin();
@@ -158,15 +180,22 @@ export async function updatePlayerSchedule(playerId: string, formData: FormData)
     );
   }
   const perDay = Array.from({ length: 7 }, (_, dow) => {
-    const from = HourSchema.safeParse(formData.get(`from-${dow}`) ?? undefined);
-    const to = HourSchema.safeParse(formData.get(`to-${dow}`) ?? undefined);
-    if (activeDays.has(dow) && (!from.success || !to.success)) {
+    const from = parseTimeField(formData.get(`from-${dow}`));
+    const to = parseTimeField(formData.get(`to-${dow}`));
+    if (activeDays.has(dow) && (!from || !to)) {
       throw new Error('スケジュール入力に誤りがあります');
     }
+    // 終了 "00:00" は 24:00 (その日の終わり) として扱う。
+    // ただし開始 = 終了 (例 0:00〜0:00) はゼロ長 = その日休止のまま維持する。
+    // それ以外で 開始 > 終了 なら overnight (翌日まで) として評価される。
+    const sameTime = !!from && !!to && from.hour === to.hour && from.minute === to.minute;
+    const toIsMidnight = to !== null && to.hour === 0 && to.minute === 0 && !sameTime;
     return {
       active: activeDays.has(dow),
-      fromHour: from.success ? Math.min(from.data, 23) : 9,
-      toHour: to.success ? to.data : 22,
+      fromHour: from?.hour ?? 9,
+      fromMinute: from?.minute ?? 0,
+      toHour: to ? (toIsMidnight ? 24 : to.hour) : 22,
+      toMinute: toIsMidnight ? 0 : to?.minute ?? 0,
     };
   });
 
@@ -197,6 +226,7 @@ export async function updatePlayerPlaylistSlots(playerId: string, formData: Form
   for (const s of slots) {
     const exists = await prisma.playlist.findUnique({ where: { id: s.playlistId } });
     if (!exists) throw new Error(`プレイリストが見つかりません: ${s.playlistId}`);
+    if (exists.deviceLocal) throw new Error('端末専用の配信内容リストはスロットに指定できません');
     if (s.fromHour === s.toHour) throw new Error('from と to が同じ時刻のスロットは保存できません');
   }
 
