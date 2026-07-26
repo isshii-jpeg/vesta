@@ -561,6 +561,7 @@ function PreviewPanel({
               autoPlay={playing}
               muted
               playsInline
+              preload="metadata"
               onLoadedMetadata={(e) => {
                 setVideoDur(e.currentTarget.duration || 0);
                 setVideoTime(e.currentTarget.currentTime || 0);
@@ -610,16 +611,17 @@ function PreviewPanel({
         </div>
       </div>
 
-      {/* 動画シークバー */}
+      {/* 動画シークバー。videoDur が未取得 (再生前) でも表示だけはしておく。 */}
       {isVideo && (
         <div className="flex items-center gap-2 text-[11px] text-neutral-600">
-          <span className="tabular-nums">{fmtClock(videoTime)}</span>
+          <span className="w-9 shrink-0 tabular-nums">{fmtClock(videoTime)}</span>
           <input
             type="range"
             min={0}
-            max={videoDur || 0}
+            max={videoDur > 0 ? videoDur : 100}
             step={0.1}
-            value={Math.min(videoTime, videoDur || 0)}
+            disabled={videoDur <= 0}
+            value={videoDur > 0 ? Math.min(videoTime, videoDur) : 0}
             onChange={(e) => {
               const t = Number(e.target.value);
               setVideoTime(t);
@@ -628,9 +630,9 @@ function PreviewPanel({
             }}
             onPointerDown={() => setSeeking(true)}
             onPointerUp={() => setSeeking(false)}
-            className="h-1 flex-1 cursor-pointer accent-brand-600"
+            className="flex-1 cursor-pointer accent-brand-600 disabled:cursor-default disabled:opacity-50"
           />
-          <span className="tabular-nums">{fmtClock(videoDur)}</span>
+          <span className="w-9 shrink-0 text-right tabular-nums">{fmtClock(videoDur)}</span>
         </div>
       )}
 
