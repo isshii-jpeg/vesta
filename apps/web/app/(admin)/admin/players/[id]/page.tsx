@@ -18,7 +18,9 @@ import {
   parseWbgtConfig,
   levelFromC,
   LEVEL_LABEL,
+  resolveScale,
 } from '@/lib/wbgt';
+import type { WbgtPreviewOverlay } from '../../playlists/[id]/editor';
 import { AutoRefresh } from '@/components/auto-refresh';
 import {
   updatePlayerMode,
@@ -203,6 +205,29 @@ export default async function PlayerDetailPage({
   const perDay = scheduleToPerDay(schedule);
   const dayLabels = ['日', '月', '火', '水', '木', '金', '土'];
 
+  // 配信内容プレビューに重ねる WBGT オーバーレイ (WBGT が ON のときのみ)。
+  // 実測値があればそれを、無ければ位置・見た目確認用のプレースホルダを表示する。
+  const wbgtSpotName = wbgtConfig.spotCode
+    ? wbgtSpots.find((s) => s.wbgtNo === wbgtConfig.spotCode)?.spotName ?? null
+    : null;
+  const wbgtOverlay: WbgtPreviewOverlay | null =
+    showWbgt && wbgtConfig.enabled && wbgtConfig.prefecture
+      ? {
+          prefecture: wbgtConfig.prefecture,
+          spotName: wbgtSpotName,
+          wbgtC: wbgtPreview?.wbgtC ?? 28.5,
+          level: (wbgtPreview?.level ?? 4) as 1 | 2 | 3 | 4 | 5,
+          levelLabel: wbgtPreview
+            ? LEVEL_LABEL[wbgtPreview.level as 1 | 2 | 3 | 4 | 5]
+            : LEVEL_LABEL[4],
+          showSpotName: wbgtConfig.showSpotName,
+          showLevelLabel: wbgtConfig.showLevelLabel,
+          showCredit: wbgtConfig.showCredit,
+          position: wbgtConfig.position,
+          scale: resolveScale(wbgtConfig),
+        }
+      : null;
+
   return (
     <div className="max-w-3xl space-y-6">
       <AutoRefresh intervalMs={30_000} />
@@ -324,6 +349,7 @@ export default async function PlayerDetailPage({
                 initialItems={storeEditorData.initialItems}
                 availableAssets={storeEditorData.availableAssets}
                 layout="stacked"
+                wbgtOverlay={wbgtOverlay}
               />
             </div>
           ) : (

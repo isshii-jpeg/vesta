@@ -83,18 +83,22 @@ export async function addPlaylistItem(playlistId: string, formData: FormData) {
   });
   const nextIndex = (last?.orderIndex ?? -1) + 1;
 
+  const ad = await prisma.ad.findUnique({
+    where: { id: parsed.data.adId },
+    select: { title: true, mediaType: true },
+  });
+  if (!ad) throw new Error('広告が見つかりません');
+  // 秒数指定は画像のみ。動画は素材の長さで再生するため durationOverride は付けない。
+  const durationOverride = ad.mediaType === 'VIDEO' ? null : parsed.data.durationOverride ?? null;
+
   await prisma.playlistItem.create({
     data: {
       playlistId,
       adId: parsed.data.adId,
       orderIndex: nextIndex,
-      durationOverride: parsed.data.durationOverride ?? null,
+      durationOverride,
       transition: parsed.data.transition ?? Transition.NONE,
     },
-  });
-  const ad = await prisma.ad.findUnique({
-    where: { id: parsed.data.adId },
-    select: { title: true },
   });
   await auditPlaylistChange(user, playlistId, 'add', {
     adId: parsed.data.adId,
@@ -211,24 +215,26 @@ export async function updatePlaylistItem(
   const parsed = UpdateItemSchema.safeParse(patch);
   if (!parsed.success) throw new Error('更新内容が不正です');
 
-  const item = await prisma.playlistItem.findUnique({ where: { id: itemId } });
+  const item = await prisma.playlistItem.findUnique({
+    where: { id: itemId },
+    include: { ad: { select: { title: true, mediaType: true } } },
+  });
   if (!item || item.playlistId !== playlistId) {
     throw new Error('アイテムが見つかりません');
   }
+  // 動画に秒数を指定しようとしても無視する (再生時間は素材の長さで固定)
+  const isVideo = item.ad.mediaType === 'VIDEO';
 
   await prisma.playlistItem.update({
     where: { id: itemId },
     data: {
       ...(parsed.data.transition !== undefined && { transition: parsed.data.transition }),
-      ...(parsed.data.durationOverride !== undefined && {
-        durationOverride: parsed.data.durationOverride,
-      }),
+      ...(!isVideo && parsed.data.durationOverride !== undefined
+        ? { durationOverride: parsed.data.durationOverride }
+        : {}),
     },
   });
-  const ad = await prisma.ad.findUnique({
-    where: { id: item.adId },
-    select: { title: true },
-  });
+  const ad = item.ad;
   await auditPlaylistChange(user, playlistId, 'update', {
     adId: item.adId,
     adTitle: ad?.title,

@@ -27,6 +27,21 @@ import {
   addPlaylistItem,
 } from '../actions';
 import { AssetUploadForm } from '../../assets/upload-form';
+import { WbgtBadge, badgePositionStyle } from '@/components/wbgt-badge';
+
+// プレビュー上に重ねる WBGT オーバーレイ (端末詳細で WBGT が ON のときだけ渡す)。
+export type WbgtPreviewOverlay = {
+  prefecture: string;
+  spotName: string | null;
+  wbgtC: number;
+  level: 1 | 2 | 3 | 4 | 5;
+  levelLabel: string;
+  showSpotName: boolean;
+  showLevelLabel: boolean;
+  showCredit: boolean;
+  position: 'TOP_RIGHT' | 'BOTTOM_RIGHT' | 'TOP_LEFT' | 'BOTTOM_LEFT';
+  scale: number; // resolveScale() の結果 (vmin 倍率)
+};
 
 export type EditorItem = {
   id: string;
@@ -61,12 +76,15 @@ export function PlaylistEditor({
   initialItems,
   availableAssets,
   layout = 'wide',
+  wbgtOverlay = null,
 }: {
   playlistId: string;
   initialItems: EditorItem[];
   availableAssets: AvailableAsset[];
   // wide: 2 カラム (プレイリスト詳細用) / stacked: 縦積み (端末詳細への埋め込み用)
   layout?: 'wide' | 'stacked';
+  // 端末詳細で WBGT が ON のとき、プレビューに重ねて表示する
+  wbgtOverlay?: WbgtPreviewOverlay | null;
 }) {
   const router = useRouter();
   const [items, setItems] = useState<EditorItem[]>(initialItems);
@@ -192,9 +210,9 @@ export function PlaylistEditor({
         <section className="rounded-lg border border-neutral-200 bg-white p-5">
           <h2 className="text-lg font-semibold">プレビュー</h2>
           <p className="text-xs text-neutral-500">
-            このプレイリストをそのまま再生 (トランジション・秒数も含む)。実機の見え方を確認できます。
+            このプレイリストをそのまま再生 (トランジション・画像秒数も含む)。実機の見え方を確認できます。
           </p>
-          <PreviewPanel items={items} />
+          <PreviewPanel items={items} wbgtOverlay={wbgtOverlay} />
         </section>
   );
 
@@ -228,33 +246,23 @@ export function PlaylistEditor({
                   ))}
                 </select>
               </label>
-              <div className="grid grid-cols-2 gap-2">
-                <label>
-                  <span className="text-xs text-neutral-600">尺override</span>
-                  <input
-                    name="durationOverride"
-                    type="number"
-                    min={1}
-                    max={600}
-                    placeholder="秒"
-                    className="mt-1 block w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
-                  />
-                </label>
-                <label>
-                  <span className="text-xs text-neutral-600">遷移</span>
-                  <select
-                    name="transition"
-                    defaultValue={Transition.NONE}
-                    className="mt-1 block w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
-                  >
-                    {Object.values(Transition).map((t) => (
-                      <option key={t} value={t}>
-                        {TRANSITION_LABEL[t]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
+              <label className="block">
+                <span className="text-xs text-neutral-600">遷移</span>
+                <select
+                  name="transition"
+                  defaultValue={Transition.NONE}
+                  className="mt-1 block w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                >
+                  {Object.values(Transition).map((t) => (
+                    <option key={t} value={t}>
+                      {TRANSITION_LABEL[t]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="text-[11px] text-neutral-500">
+                画像の表示秒数は追加後に一覧で設定できます。動画は素材の長さで再生されます。
+              </p>
               <button
                 type="submit"
                 className="w-full rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700"
@@ -382,42 +390,50 @@ function SortableRow({
           <span className="text-xs text-neutral-500">{item.mediaType}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1 text-xs text-neutral-600">
-            <span>秒数</span>
-            <input
-              type="number"
-              min={1}
-              max={600}
-              value={item.durationOverride ?? item.baseDurationSec}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                onPatchLocal({ durationOverride: Number.isFinite(v) && v > 0 ? v : null });
-              }}
-              onBlur={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isFinite(v) || v <= 0) {
-                  onCommitDuration(null);
-                } else if (v === item.baseDurationSec) {
-                  onCommitDuration(null);
-                } else {
-                  onCommitDuration(v);
-                }
-              }}
-              className="w-20 rounded border border-neutral-300 px-2 py-0.5 text-xs"
-            />
-            {item.durationOverride && (
-              <button
-                type="button"
-                onClick={() => {
-                  onPatchLocal({ durationOverride: null });
-                  onCommitDuration(null);
+          {/* 秒数指定は画像のみ。動画は素材の長さで再生されるため指定不可。 */}
+          {item.mediaType === 'VIDEO' ? (
+            <span className="flex items-center gap-1 text-xs text-neutral-500">
+              <span>再生時間</span>
+              <span className="rounded bg-neutral-100 px-2 py-0.5">動画の長さ (自動)</span>
+            </span>
+          ) : (
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
+              <span>表示秒数</span>
+              <input
+                type="number"
+                min={1}
+                max={600}
+                value={item.durationOverride ?? item.baseDurationSec}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  onPatchLocal({ durationOverride: Number.isFinite(v) && v > 0 ? v : null });
                 }}
-                className="text-[10px] text-neutral-500 underline hover:text-brand-700"
-              >
-                素材尺に戻す
-              </button>
-            )}
-          </label>
+                onBlur={(e) => {
+                  const v = Number(e.target.value);
+                  if (!Number.isFinite(v) || v <= 0) {
+                    onCommitDuration(null);
+                  } else if (v === item.baseDurationSec) {
+                    onCommitDuration(null);
+                  } else {
+                    onCommitDuration(v);
+                  }
+                }}
+                className="w-20 rounded border border-neutral-300 px-2 py-0.5 text-xs"
+              />
+              {item.durationOverride && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPatchLocal({ durationOverride: null });
+                    onCommitDuration(null);
+                  }}
+                  className="text-[10px] text-neutral-500 underline hover:text-brand-700"
+                >
+                  素材尺に戻す
+                </button>
+              )}
+            </label>
+          )}
 
           <label className="flex items-center gap-1 text-xs text-neutral-600">
             <span>遷移</span>
@@ -450,34 +466,78 @@ function SortableRow({
   );
 }
 
-function PreviewPanel({ items }: { items: EditorItem[] }) {
+function fmtClock(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) sec = 0;
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function PreviewPanel({
+  items,
+  wbgtOverlay,
+}: {
+  items: EditorItem[];
+  wbgtOverlay?: WbgtPreviewOverlay | null;
+}) {
   const playable = items.filter((i) => i.mediaUrl);
   const [playing, setPlaying] = useState(false);
   const [step, setStep] = useState(0);
   const [fadeIn, setFadeIn] = useState(true);
+  // 動画のシーク用: 現在位置と長さ (秒)
+  const [videoTime, setVideoTime] = useState(0);
+  const [videoDur, setVideoDur] = useState(0);
+  const [seeking, setSeeking] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  const current = playable.length > 0 ? playable[step % playable.length] : null;
+  const len = playable.length;
+  const current = len > 0 ? playable[step % len]! : null;
+  const isVideo = current?.mediaType === 'VIDEO';
+  // 動画要素の key は「アイテム id」だけにする。同一アイテムのループ時に
+  // 再マウントさせない (再マウントすると読み込み中の黒画面が一瞬挟まるため)。
+  const mediaKey = current?.id ?? 'none';
 
-  // フェード: 各アイテム表示の冒頭 ~400ms かけて opacity 0→1
-  // (現状は in だけ。out は次アイテム描画で自然に上書きされる)
+  const advance = () => setStep((s) => s + 1);
+
+  // 次アイテムへ進む共通処理。playable が 1 件だけなら「同じ動画をその場で
+  // 頭出しして再生」= 再マウントせずシームレスにループする。
+  const handleEnded = () => {
+    const v = videoRef.current;
+    if (len <= 1 && isVideo && v) {
+      v.currentTime = 0;
+      void v.play();
+      return;
+    }
+    advance();
+  };
+
+  // フェード (画像のみ): 表示の冒頭 ~400ms かけて opacity 0→1。
+  // 動画にフェードを掛けると再生位置操作と干渉して黒くなることがあるので画像に限定。
   useEffect(() => {
-    if (!playing || !current) return;
+    if (!playing || !current || isVideo) return;
     setFadeIn(false);
     const t = requestAnimationFrame(() => setFadeIn(true));
     return () => cancelAnimationFrame(t);
-  }, [playing, current, step]);
+  }, [playing, current, step, isVideo]);
 
-  // 画像はタイマーで次へ、動画は onEnded
+  // 画像はタイマーで次へ (durationOverride or 素材尺)。動画は onEnded まで待つ。
   useEffect(() => {
-    if (!playing || !current) return;
-    if (current.mediaType === 'VIDEO') return; // <video> onEnded で進む
+    if (!playing || !current || isVideo) return;
     const dur = (current.durationOverride ?? current.baseDurationSec) * 1000;
-    const t = setTimeout(() => setStep((s) => s + 1), dur);
+    const t = setTimeout(advance, dur);
     return () => clearTimeout(t);
-  }, [playing, current, step]);
+  }, [playing, current, step, isVideo]);
 
-  if (playable.length === 0) {
+  // playing 状態を実際の <video> に反映 (シークバー操作後の再生継続などのため)
+  useEffect(() => {
+    if (!isVideo) return;
+    const v = videoRef.current;
+    if (!v) return;
+    if (playing) void v.play().catch(() => {});
+    else v.pause();
+  }, [playing, isVideo, mediaKey]);
+
+  if (len === 0) {
     return (
       <div className="mt-3 flex aspect-video w-full items-center justify-center rounded bg-neutral-100 text-sm text-neutral-500">
         プレビューできるアイテムがありません
@@ -485,30 +545,40 @@ function PreviewPanel({ items }: { items: EditorItem[] }) {
     );
   }
 
-  const opacity = current?.transition === 'FADE' && playing ? (fadeIn ? 1 : 0) : 1;
-  const transitionStyle = current?.transition === 'FADE' ? 'opacity 400ms ease-in-out' : 'none';
+  const opacity = !isVideo && current?.transition === 'FADE' && playing ? (fadeIn ? 1 : 0) : 1;
+  const transitionStyle =
+    !isVideo && current?.transition === 'FADE' ? 'opacity 400ms ease-in-out' : 'none';
 
   return (
     <div className="mt-3 space-y-2">
       <div className="relative aspect-video w-full overflow-hidden rounded bg-black">
         {current ? (
-          current.mediaType === 'VIDEO' ? (
+          isVideo ? (
             <video
-              key={`${current.id}-${step}`}
+              key={mediaKey}
               ref={videoRef}
               src={current.mediaUrl ?? ''}
               autoPlay={playing}
               muted
               playsInline
-              onEnded={() => setStep((s) => s + 1)}
-              onError={() => setStep((s) => s + 1)}
-              style={{ opacity, transition: transitionStyle }}
+              onLoadedMetadata={(e) => {
+                setVideoDur(e.currentTarget.duration || 0);
+                setVideoTime(e.currentTarget.currentTime || 0);
+              }}
+              onTimeUpdate={(e) => {
+                if (!seeking) setVideoTime(e.currentTarget.currentTime);
+              }}
+              onEnded={handleEnded}
+              onError={() => {
+                // 複数アイテムのときだけ次へスキップ。1 件だけなら無限リロードを避ける。
+                if (len > 1) advance();
+              }}
               className="h-full w-full object-contain"
             />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              key={`${current.id}-${step}`}
+              key={`${mediaKey}-${step}`}
               src={current.mediaUrl ?? ''}
               alt={current.title}
               style={{ opacity, transition: transitionStyle }}
@@ -517,10 +587,52 @@ function PreviewPanel({ items }: { items: EditorItem[] }) {
           )
         ) : null}
 
+        {/* WBGT オーバーレイ (端末詳細で ON のとき) */}
+        {wbgtOverlay && (
+          <div style={{ position: 'absolute', ...badgePositionStyle(wbgtOverlay.position, '8px') }}>
+            <WbgtBadge
+              prefecture={wbgtOverlay.prefecture}
+              spotName={wbgtOverlay.spotName}
+              wbgtC={wbgtOverlay.wbgtC}
+              level={wbgtOverlay.level}
+              levelLabel={wbgtOverlay.levelLabel}
+              showSpotName={wbgtOverlay.showSpotName}
+              showLevelLabel={wbgtOverlay.showLevelLabel}
+              showCredit={wbgtOverlay.showCredit}
+              scale={wbgtOverlay.scale * 0.5}
+              unit="em"
+            />
+          </div>
+        )}
+
         <div className="absolute left-2 top-2 rounded bg-black/60 px-2 py-0.5 text-[10px] text-white">
-          {(step % playable.length) + 1} / {playable.length} · {current?.title}
+          {(step % len) + 1} / {len} · {current?.title}
         </div>
       </div>
+
+      {/* 動画シークバー */}
+      {isVideo && (
+        <div className="flex items-center gap-2 text-[11px] text-neutral-600">
+          <span className="tabular-nums">{fmtClock(videoTime)}</span>
+          <input
+            type="range"
+            min={0}
+            max={videoDur || 0}
+            step={0.1}
+            value={Math.min(videoTime, videoDur || 0)}
+            onChange={(e) => {
+              const t = Number(e.target.value);
+              setVideoTime(t);
+              const v = videoRef.current;
+              if (v) v.currentTime = t;
+            }}
+            onPointerDown={() => setSeeking(true)}
+            onPointerUp={() => setSeeking(false)}
+            className="h-1 flex-1 cursor-pointer accent-brand-600"
+          />
+          <span className="tabular-nums">{fmtClock(videoDur)}</span>
+        </div>
+      )}
 
       <div className="flex items-center gap-2">
         <button
@@ -535,6 +647,7 @@ function PreviewPanel({ items }: { items: EditorItem[] }) {
           onClick={() => {
             setStep(0);
             setPlaying(false);
+            setVideoTime(0);
           }}
           className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50"
         >
@@ -542,7 +655,7 @@ function PreviewPanel({ items }: { items: EditorItem[] }) {
         </button>
         <button
           type="button"
-          onClick={() => setStep((s) => s + 1)}
+          onClick={advance}
           className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50"
         >
           次へ ⏭
