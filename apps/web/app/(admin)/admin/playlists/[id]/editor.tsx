@@ -481,61 +481,111 @@ function PreviewPanel({
   wbgtOverlay?: WbgtPreviewOverlay | null;
 }) {
   const playable = items.filter((i) => i.mediaUrl);
-  const [playing, setPlaying] = useState(false);
-  const [step, setStep] = useState(0);
-  const [fadeIn, setFadeIn] = useState(true);
-  // 動画のシーク用: 現在位置と長さ (秒)
-  const [videoTime, setVideoTime] = useState(0);
-  const [videoDur, setVideoDur] = useState(0);
-  const [seeking, setSeeking] = useState(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
   const len = playable.length;
-  const current = len > 0 ? playable[step % len]! : null;
+
+  const [playing, setPlaying] = useState(false);
+  const [idx, setIdx] = useState(0); // 現在再生中のアイテム index (0..len-1)
+  const [elapsed, setElapsed] = useState(0); // 現在アイテム内の経過秒 (描画用)
+  // 動画の実測尺 (id -> 秒)。読み込めたらタイムラインに反映する。
+  const [videoDurById, setVideoDurById] = useState<Record<string, number>>({});
+  const [fadeIn, setFadeIn] = useState(true);
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const elapsedRef = useRef(0); // 現在アイテム内の経過秒 (rAF 用の実体)
+  // 動画にまたいでシークしたとき、その動画の loadedmetadata で currentTime に適用する値
+  const pendingSeekRef = useRef<number | null>(null);
+  const seekingRef = useRef(false);
+
+  const safeIdx = len > 0 ? idx % len : 0;
+  const current = len > 0 ? playable[safeIdx]! : null;
   const isVideo = current?.mediaType === 'VIDEO';
-  // 動画要素の key は「アイテム id」だけにする。同一アイテムのループ時に
-  // 再マウントさせない (再マウントすると読み込み中の黒画面が一瞬挟まるため)。
-  const mediaKey = current?.id ?? 'none';
 
-  const advance = () => setStep((s) => s + 1);
-
-  // 次アイテムへ進む共通処理。playable が 1 件だけなら「同じ動画をその場で
-  // 頭出しして再生」= 再マウントせずシームレスにループする。
-  const handleEnded = () => {
-    const v = videoRef.current;
-    if (len <= 1 && isVideo && v) {
-      v.currentTime = 0;
-      void v.play();
-      return;
+  // 各アイテムの尺 (秒)。画像は durationOverride ?? 素材尺、動画は実測尺 (無ければ素材尺)。
+  const durationOf = (it: EditorItem): number =>
+    it.mediaType === 'VIDEO'
+      ? videoDurById[it.id] ?? it.baseDurationSec
+      : it.durationOverride ?? it.baseDurationSec;
+  const durations = playable.map(durationOf);
+  const total = durations.reduce((a, b) => a + b, 0);
+  // 各アイテムの開始オフセット (累積和)
+  const starts: number[] = [];
+  {
+    let acc = 0;
+    for (const d of durations) {
+      starts.push(acc);
+      acc += d;
     }
-    advance();
+  }
+  const curDur = len > 0 ? durations[safeIdx]! : 0;
+  const globalTime = (starts[safeIdx] ?? 0) + Math.min(elapsed, curDur);
+
+  // 指定 index / オフセット(秒) へジャンプする。動画なら loadedmetadata で currentTime を当てる。
+  const goTo = (nextIdx: number, offsetSec: number) => {
+    const n = len > 0 ? ((nextIdx % len) + len) % len : 0;
+    const target = playable[n];
+    elapsedRef.current = offsetSec;
+    setElapsed(offsetSec);
+    if (target?.mediaType === 'VIDEO') {
+      if (n === safeIdx && videoRef.current) {
+        // 同じ動画内シーク → 即適用 (再マウントなし)
+        videoRef.current.currentTime = offsetSec;
+      } else {
+        pendingSeekRef.current = offsetSec; // 別アイテムへ → mount 後に適用
+      }
+    }
+    setIdx(n);
   };
 
-  // フェード (画像のみ): 表示の冒頭 ~400ms かけて opacity 0→1。
-  // 動画にフェードを掛けると再生位置操作と干渉して黒くなることがあるので画像に限定。
+  const goNext = () => goTo(safeIdx + 1, 0);
+
+  // 再生ループ: 画像は経過時間で自前カウント、動画は <video> の currentTime を読む。
+  useEffect(() => {
+    if (!playing || len === 0) return;
+    let prev = performance.now();
+    let raf = 0;
+    const tick = () => {
+      const now = performance.now();
+      const dt = (now - prev) / 1000;
+      prev = now;
+      const cur = playable[safeIdx];
+      if (cur) {
+        if (cur.mediaType === 'VIDEO') {
+          const v = videoRef.current;
+          if (v && !seekingRef.current) elapsedRef.current = v.currentTime;
+          // 動画の切替は onEnded で行う
+        } else if (!seekingRef.current) {
+          elapsedRef.current += dt;
+          if (elapsedRef.current >= durationOf(cur)) {
+            goTo(safeIdx + 1, 0);
+            prev = performance.now();
+          }
+        }
+        setElapsed(elapsedRef.current);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // durations を deps に含め、尺の変化 (override/実測) を再評価する
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, safeIdx, len, total]);
+
+  // フェード (画像のみ)。動画は再生位置操作と干渉するので掛けない。
   useEffect(() => {
     if (!playing || !current || isVideo) return;
     setFadeIn(false);
     const t = requestAnimationFrame(() => setFadeIn(true));
     return () => cancelAnimationFrame(t);
-  }, [playing, current, step, isVideo]);
+  }, [playing, current, isVideo, safeIdx]);
 
-  // 画像はタイマーで次へ (durationOverride or 素材尺)。動画は onEnded まで待つ。
-  useEffect(() => {
-    if (!playing || !current || isVideo) return;
-    const dur = (current.durationOverride ?? current.baseDurationSec) * 1000;
-    const t = setTimeout(advance, dur);
-    return () => clearTimeout(t);
-  }, [playing, current, step, isVideo]);
-
-  // playing 状態を実際の <video> に反映 (シークバー操作後の再生継続などのため)
+  // playing 状態を実際の <video> に反映
   useEffect(() => {
     if (!isVideo) return;
     const v = videoRef.current;
     if (!v) return;
     if (playing) void v.play().catch(() => {});
     else v.pause();
-  }, [playing, isVideo, mediaKey]);
+  }, [playing, isVideo, current?.id]);
 
   if (len === 0) {
     return (
@@ -549,13 +599,20 @@ function PreviewPanel({
   const transitionStyle =
     !isVideo && current?.transition === 'FADE' ? 'opacity 400ms ease-in-out' : 'none';
 
+  const seekTo = (t: number) => {
+    // t (通し秒) が入るアイテムを二分探索的に線形で特定
+    let j = 0;
+    while (j < len - 1 && t >= starts[j + 1]!) j++;
+    goTo(j, Math.max(0, t - starts[j]!));
+  };
+
   return (
     <div className="mt-3 space-y-2">
       <div className="relative aspect-video w-full overflow-hidden rounded bg-black">
         {current ? (
           isVideo ? (
             <video
-              key={mediaKey}
+              key={current.id}
               ref={videoRef}
               src={current.mediaUrl ?? ''}
               autoPlay={playing}
@@ -563,23 +620,24 @@ function PreviewPanel({
               playsInline
               preload="metadata"
               onLoadedMetadata={(e) => {
-                setVideoDur(e.currentTarget.duration || 0);
-                setVideoTime(e.currentTarget.currentTime || 0);
+                const d = e.currentTarget.duration || 0;
+                setVideoDurById((m) => (m[current.id] === d ? m : { ...m, [current.id]: d }));
+                // 別アイテムからまたいでシークしてきた場合はここで位置を適用
+                if (pendingSeekRef.current != null) {
+                  e.currentTarget.currentTime = Math.min(pendingSeekRef.current, d || 0);
+                  pendingSeekRef.current = null;
+                }
               }}
-              onTimeUpdate={(e) => {
-                if (!seeking) setVideoTime(e.currentTarget.currentTime);
-              }}
-              onEnded={handleEnded}
+              onEnded={goNext}
               onError={() => {
-                // 複数アイテムのときだけ次へスキップ。1 件だけなら無限リロードを避ける。
-                if (len > 1) advance();
+                if (len > 1) goNext();
               }}
               className="h-full w-full object-contain"
             />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              key={`${mediaKey}-${step}`}
+              key={current.id}
               src={current.mediaUrl ?? ''}
               alt={current.title}
               style={{ opacity, transition: transitionStyle }}
@@ -607,34 +665,30 @@ function PreviewPanel({
         )}
 
         <div className="absolute left-2 top-2 rounded bg-black/60 px-2 py-0.5 text-[10px] text-white">
-          {(step % len) + 1} / {len} · {isVideo ? '🎬' : '🖼️'} {current?.title}
+          {safeIdx + 1} / {len} · {isVideo ? '🎬' : '🖼️'} {current?.title}
         </div>
       </div>
 
-      {/* 動画シークバー。videoDur が未取得 (再生前) でも表示だけはしておく。 */}
-      {isVideo && (
-        <div className="flex items-center gap-2 text-[11px] text-neutral-600">
-          <span className="w-9 shrink-0 tabular-nums">{fmtClock(videoTime)}</span>
-          <input
-            type="range"
-            min={0}
-            max={videoDur > 0 ? videoDur : 100}
-            step={0.1}
-            disabled={videoDur <= 0}
-            value={videoDur > 0 ? Math.min(videoTime, videoDur) : 0}
-            onChange={(e) => {
-              const t = Number(e.target.value);
-              setVideoTime(t);
-              const v = videoRef.current;
-              if (v) v.currentTime = t;
-            }}
-            onPointerDown={() => setSeeking(true)}
-            onPointerUp={() => setSeeking(false)}
-            className="flex-1 cursor-pointer accent-brand-600 disabled:cursor-default disabled:opacity-50"
-          />
-          <span className="w-9 shrink-0 text-right tabular-nums">{fmtClock(videoDur)}</span>
-        </div>
-      )}
+      {/* プレイリスト全体のシークバー (画像=尺ぶんの区間 + 動画をつなげた通しタイムライン) */}
+      <div className="flex items-center gap-2 text-[11px] text-neutral-600">
+        <span className="w-9 shrink-0 tabular-nums">{fmtClock(globalTime)}</span>
+        <input
+          type="range"
+          min={0}
+          max={total > 0 ? total : 1}
+          step={0.1}
+          value={Math.min(globalTime, total)}
+          onChange={(e) => seekTo(Number(e.target.value))}
+          onPointerDown={() => {
+            seekingRef.current = true;
+          }}
+          onPointerUp={() => {
+            seekingRef.current = false;
+          }}
+          className="flex-1 cursor-pointer accent-brand-600"
+        />
+        <span className="w-9 shrink-0 text-right tabular-nums">{fmtClock(total)}</span>
+      </div>
 
       <div className="flex items-center gap-2">
         <button
@@ -647,9 +701,8 @@ function PreviewPanel({
         <button
           type="button"
           onClick={() => {
-            setStep(0);
             setPlaying(false);
-            setVideoTime(0);
+            goTo(0, 0);
           }}
           className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50"
         >
@@ -657,7 +710,7 @@ function PreviewPanel({
         </button>
         <button
           type="button"
-          onClick={advance}
+          onClick={goNext}
           className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50"
         >
           次へ ⏭
