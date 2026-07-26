@@ -135,6 +135,7 @@ enum AuditAction {
   PLAYER_API_KEY_ROTATED
   PLAYER_COMMAND_ISSUED       // リモート操作コマンド発行
   PLAYER_JS_EXECUTED          // JS Console から任意コード実行 (フルアクセス相当)
+  PLAYLIST_ITEM_CHANGED       // プレイリスト内容の追加/削除/並べ替え/更新 (meta.op で区別)
   // オーディエンスデータアクセス (Phase 4)
   AUDIENCE_VIEWED
   AUDIENCE_EXPORTED
@@ -181,6 +182,8 @@ model User {
   // EDITOR の場合のみ。招待した LOCAL_ADMIN の id。
   // EDITOR が自動公開で使う playlist の所有者 (= 親管理者) を引くのにも使う。
   parentAdminId String?
+  // 「今日のレポート」メールを毎晩受け取るか (ADMIN 向け設定)
+  dailyReportEnabled Boolean @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

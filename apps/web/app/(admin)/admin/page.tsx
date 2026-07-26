@@ -10,6 +10,9 @@ import {
 } from '@/lib/wbgt';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { LocalAdminDashboard } from './local-dashboard';
+import { DailyReportToggle } from './daily-report-toggle';
+import { describePlaylistChange } from '@/lib/playlist-audit';
+import { isEmailConfigured } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
 
@@ -113,6 +116,47 @@ export default async function AdminDashboardPage() {
     take: 6,
   });
 
+  // プレイリスト更新フィード + 日次レポート設定 (グローバル管理者のみ)
+  const [recentPlaylistChanges, selfSettings] = await Promise.all([
+    prisma.auditLog.findMany({
+      where: { action: 'PLAYLIST_ITEM_CHANGED' },
+      orderBy: { occurredAt: 'desc' },
+      take: 12,
+      select: { id: true, occurredAt: true, userId: true, userEmail: true, metaJson: true },
+    }),
+    prisma.user.findUnique({
+      where: { id: user.id },
+      select: { dailyReportEnabled: true },
+    }),
+  ]);
+  // 変更者が店舗管理者 (EDITOR) かどうかをまとめて解決
+  const changeUserIds = [
+    ...new Set(recentPlaylistChanges.map((c) => c.userId).filter((v): v is string => !!v)),
+  ];
+  const changeUserRoles = new Map(
+    (
+      await prisma.user.findMany({
+        where: { id: { in: changeUserIds } },
+        select: { id: true, role: true },
+      })
+    ).map((u) => [u.id, u.role]),
+  );
+  const playlistFeed = recentPlaylistChanges.map((c) => {
+    const meta = (c.metaJson ?? {}) as Record<string, unknown>;
+    return {
+      id: c.id,
+      at: c.occurredAt,
+      by: c.userEmail ?? 'システム',
+      isStore: c.userId ? changeUserRoles.get(c.userId) === 'EDITOR' : false,
+      summary: describePlaylistChange({
+        op: meta.op as string | undefined,
+        adTitle: meta.adTitle as string | undefined,
+        playlistName: meta.playlistName as string | undefined,
+        deviceNames: meta.deviceNames as string[] | undefined,
+      }),
+    };
+  });
+
   return (
     <div className="space-y-8">
       <AutoRefresh intervalMs={30_000} />
@@ -165,6 +209,47 @@ export default async function AdminDashboardPage() {
             hint="直近のリモートコマンド"
           />
         )}
+      </div>
+
+      {/* 店舗の更新フィード + 日次レポート設定 */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        <section className="rounded-lg border border-neutral-200 bg-white p-6 lg:col-span-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold">店舗の更新</h2>
+            <span className="text-xs text-neutral-500">プレイリストの追加・削除・並べ替え</span>
+          </div>
+          {playlistFeed.length === 0 ? (
+            <p className="mt-4 text-sm text-neutral-500">最近の更新はありません</p>
+          ) : (
+            <ul className="mt-4 divide-y divide-neutral-100">
+              {playlistFeed.map((c) => (
+                <li key={c.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
+                  <div className="flex min-w-0 items-start gap-2">
+                    {c.isStore && (
+                      <span className="mt-0.5 shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                        店舗
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate">{c.summary}</div>
+                      <div className="text-xs text-neutral-500">{c.by}</div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-xs text-neutral-400">
+                    {formatLastSeen(c.at)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <div className="space-y-4">
+          <DailyReportToggle
+            initialEnabled={selfSettings?.dailyReportEnabled ?? false}
+            emailConfigured={isEmailConfigured()}
+          />
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

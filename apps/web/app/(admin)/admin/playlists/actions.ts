@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { Transition } from '@prisma/client';
 import { requireAdmin, requireGlobalAdmin } from '@/lib/auth';
 import { ensureCanManagePlaylist } from '@/lib/admin-scope';
+import { auditPlaylistChange } from '@/lib/playlist-audit';
 import { prisma } from '@/lib/prisma';
 
 const NameSchema = z.object({ name: z.string().min(1).max(100) });
@@ -91,13 +92,29 @@ export async function addPlaylistItem(playlistId: string, formData: FormData) {
       transition: parsed.data.transition ?? Transition.NONE,
     },
   });
+  const ad = await prisma.ad.findUnique({
+    where: { id: parsed.data.adId },
+    select: { title: true },
+  });
+  await auditPlaylistChange(user, playlistId, 'add', {
+    adId: parsed.data.adId,
+    adTitle: ad?.title,
+  });
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
 
 export async function removePlaylistItem(playlistId: string, itemId: string) {
   const user = await requireAdmin();
   await ensureCanManagePlaylist(user, playlistId);
+  const item = await prisma.playlistItem.findUnique({
+    where: { id: itemId },
+    select: { adId: true, ad: { select: { title: true } } },
+  });
   await prisma.playlistItem.delete({ where: { id: itemId } });
+  await auditPlaylistChange(user, playlistId, 'remove', {
+    adId: item?.adId,
+    adTitle: item?.ad.title,
+  });
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
 
@@ -128,6 +145,7 @@ export async function movePlaylistItem(
       data: { orderIndex: target.orderIndex },
     }),
   ]);
+  await auditPlaylistChange(user, playlistId, 'reorder');
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
 
@@ -173,6 +191,7 @@ export async function reorderPlaylistItems(playlistId: string, itemIds: string[]
     ),
   ]);
 
+  await auditPlaylistChange(user, playlistId, 'reorder');
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
 
@@ -205,6 +224,14 @@ export async function updatePlaylistItem(
         durationOverride: parsed.data.durationOverride,
       }),
     },
+  });
+  const ad = await prisma.ad.findUnique({
+    where: { id: item.adId },
+    select: { title: true },
+  });
+  await auditPlaylistChange(user, playlistId, 'update', {
+    adId: item.adId,
+    adTitle: ad?.title,
   });
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
