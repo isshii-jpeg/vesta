@@ -607,7 +607,7 @@ function PreviewPanel({
         )}
 
         <div className="absolute left-2 top-2 rounded bg-black/60 px-2 py-0.5 text-[10px] text-white">
-          {(step % len) + 1} / {len} · {current?.title}
+          {(step % len) + 1} / {len} · {isVideo ? '🎬' : '🖼️'} {current?.title}
         </div>
       </div>
 
