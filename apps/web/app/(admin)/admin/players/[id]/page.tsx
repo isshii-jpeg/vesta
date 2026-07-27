@@ -33,6 +33,7 @@ import {
   createStorePlaylist,
   updatePlayerEditors,
   issueSimplePlayerCommand,
+  issuePlayerHardReset,
   assignPlayerOwner,
   updatePlayerInfo,
 } from '../actions';
@@ -678,6 +679,27 @@ export default async function PlayerDetailPage({
           <CommandButton playerId={player.id} type="RESET_PLAYBACK" label="再生リセット" desc="プレイリストの先頭から再開" />
           <CommandButton playerId={player.id} type="CLEAR_CACHE" label="キャッシュクリア" desc="HTTP キャッシュ削除" />
         </div>
+        <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3">
+          <h3 className="text-sm font-semibold text-amber-900">強制リセット</h3>
+          <p className="mt-1 text-xs text-amber-800">
+            「再読込」を押しても古いプレイリストが回り続ける端末向け。WebView の
+            HTTP キャッシュを迂回して、新しい URL で起動し直します。実行から約 5 秒後に画面が一瞬暗転します。
+          </p>
+          <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
+            <HardResetButton
+              playerId={player.id}
+              mode="reload"
+              label="強制リセット"
+              desc="キャッシュを迂回して再起動 (素材は保持)"
+            />
+            <HardResetButton
+              playerId={player.id}
+              mode="reload_with_media"
+              label="素材ごと再取得"
+              desc="全素材を落とし直す。回線が細いと復帰に時間がかかります"
+            />
+          </div>
+        </div>
         {recentCommands.length > 0 && (
           <div className="mt-5">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">直近 5 件</h3>
@@ -832,6 +854,28 @@ function CommandButton({
   return (
     <form action={issueSimplePlayerCommand.bind(null, playerId)}>
       <input type="hidden" name="type" value={type} />
+      <CommandSubmitButton label={label} desc={desc} />
+    </form>
+  );
+}
+
+// 中身固定の EVAL_JS を送る強制リセットボタン。新しい command type を足すと、
+// 古い JS のまま動いている端末が unknown command type で FAILED にしてしまうため、
+// 既存クライアントが解釈できる EVAL_JS に載せている (lib/player-hard-reset.ts)。
+function HardResetButton({
+  playerId,
+  mode,
+  label,
+  desc,
+}: {
+  playerId: string;
+  mode: 'reload' | 'reload_with_media';
+  label: string;
+  desc: string;
+}) {
+  return (
+    <form action={issuePlayerHardReset.bind(null, playerId)}>
+      <input type="hidden" name="mode" value={mode} />
       <CommandSubmitButton label={label} desc={desc} />
     </form>
   );

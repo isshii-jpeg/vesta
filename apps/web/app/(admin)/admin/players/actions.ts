@@ -11,6 +11,7 @@ import { generateApiKey } from '@/lib/api-key';
 import { PlaylistSlotsSchema } from '@/lib/playlist-slots';
 import { perDayToRules } from '@/lib/schedule';
 import { WbgtConfigSchema, PREFECTURES } from '@/lib/wbgt';
+import { hardResetCodeFor } from '@/lib/player-hard-reset';
 import { audit } from '@/lib/audit';
 import type { PlayerCommandType } from '@prisma/client';
 
@@ -424,6 +425,39 @@ export async function issueSimplePlayerCommand(playerId: string, formData: FormD
     targetKind: 'player',
     targetId: playerId,
     meta: { type },
+  });
+  revalidatePath(`/admin/players/${playerId}`);
+}
+
+// 強制リセット。中身が固定された EVAL_JS をボタンから発行する。
+// RELOAD が効かない端末 (WebView の HTTP キャッシュから古いバンドルで復帰してしまう
+// ケース) 向けの最終手段。詳細は lib/player-hard-reset.ts。
+const HardResetSchema = z.enum(['reload', 'reload_with_media']);
+
+export async function issuePlayerHardReset(playerId: string, formData: FormData) {
+  const user = await requireAdmin();
+  await ensureCanManagePlayer(user, playerId);
+  const mode = HardResetSchema.parse(formData.get('mode'));
+  const player = await prisma.player.findUnique({ where: { id: playerId } });
+  if (!player) throw new Error('端末が見つかりません');
+
+  const code = hardResetCodeFor(mode);
+  const cmd = await prisma.playerCommand.create({
+    data: {
+      playerId,
+      type: 'EVAL_JS',
+      payloadJson: { code },
+      issuedById: user.id,
+      issuedByEmail: user.email,
+    },
+  });
+  // 実体は任意コード実行なので、監査は JS Console と同じ扱いにする
+  await audit({
+    user,
+    action: 'PLAYER_JS_EXECUTED',
+    targetKind: 'player',
+    targetId: playerId,
+    meta: { commandId: cmd.id, kind: 'hard_reset', mode, codeLen: code.length },
   });
   revalidatePath(`/admin/players/${playerId}`);
 }
