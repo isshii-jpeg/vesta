@@ -124,6 +124,29 @@ export async function evictAdsNotIn(currentAdIds: Set<string>): Promise<void> {
   }
 }
 
+// メモリ index と Cache Storage の両方を空にする。
+// CLEAR_CACHE コマンドが Cache Storage しか消していなかったため、モジュールレベルの
+// memoryIndex に残った blob URL がヒットし続けて「クリアしたのに何も変わらない」
+// 状態になっていた。両方消して初めてキャッシュを捨てたことになる。
+export async function clearAllCachedMedia(): Promise<void> {
+  for (const entry of memoryIndex.values()) {
+    try {
+      URL.revokeObjectURL(entry.blobUrl);
+    } catch {
+      // noop
+    }
+  }
+  memoryIndex.clear();
+  const cache = await openCache();
+  if (!cache) return;
+  try {
+    const keys = await cache.keys();
+    for (const req of keys) await cache.delete(req);
+  } catch (e) {
+    console.warn('[media-cache] clearAll failed', e);
+  }
+}
+
 export function getCacheStats(): { count: number; bytes: number } {
   let bytes = 0;
   for (const e of memoryIndex.values()) bytes += e.bytes;

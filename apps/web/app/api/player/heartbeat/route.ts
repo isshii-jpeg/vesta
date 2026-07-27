@@ -15,6 +15,12 @@ const BodySchema = z
   .object({
     currentAdId: z.string().nullable().optional(),
     lastError: z.string().max(500).nullable().optional(),
+    // 端末が実際に握っている配信内容の自己申告。古いクライアントは送ってこないので
+    // 全て optional。未送信のフィールドは既存値を触らない。
+    clientPlaylistId: z.string().max(200).nullable().optional(),
+    clientFingerprint: z.string().max(100).nullable().optional(),
+    clientItemCount: z.number().int().nonnegative().max(10000).nullable().optional(),
+    clientConfigOkAt: z.string().datetime().nullable().optional(),
   })
   .partial();
 
@@ -38,6 +44,10 @@ export async function POST(request: Request) {
     currentAdId?: string | null;
     currentAdStartedAt?: Date | null;
     lastError?: string | null;
+    clientPlaylistId?: string | null;
+    clientFingerprint?: string | null;
+    clientItemCount?: number | null;
+    clientConfigOkAt?: Date | null;
   } = { lastSeenAt: new Date() };
 
   if (body.currentAdId !== undefined) {
@@ -49,6 +59,12 @@ export async function POST(request: Request) {
   }
   if (body.lastError !== undefined) {
     data.lastError = body.lastError;
+  }
+  if (body.clientPlaylistId !== undefined) data.clientPlaylistId = body.clientPlaylistId;
+  if (body.clientFingerprint !== undefined) data.clientFingerprint = body.clientFingerprint;
+  if (body.clientItemCount !== undefined) data.clientItemCount = body.clientItemCount;
+  if (body.clientConfigOkAt !== undefined) {
+    data.clientConfigOkAt = body.clientConfigOkAt ? new Date(body.clientConfigOkAt) : null;
   }
 
   await prisma.player.update({

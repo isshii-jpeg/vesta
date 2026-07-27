@@ -13,6 +13,14 @@ const LOG_FLUSH_THRESHOLD = 10;
 const HEARTBEAT_MS = 60 * 1000; // 60s — lib/player-status.ts の 3min しきい値とセット
 const SCREENSHOT_INTERVAL_MS = 20 * 1000; // 20s。MatchUpBridge.captureScreen が存在する時のみ
 
+// ── config 取得のデッドマンスイッチ ──
+// config 取得が失敗しても、メディアは Cache Storage から再生できてしまい、heartbeat は
+// 別リクエストなので通り続ける。結果「管理画面では健全に見えるのに、端末は古い内容を
+// 永久に回している」状態が成立していた。時間で必ず気づける/自力で復帰できるようにする。
+const CONFIG_STALE_WARN_MS = 15 * 60 * 1000; // 15分: 画面に警告を出す
+const CONFIG_STALE_RELOAD_MS = 30 * 60 * 1000; // 30分: キャッシュを迂回して自己再起動
+const STALE_CHECK_MS = 60 * 1000;
+
 // 動画ロード/codec init 中に Chromium が描画するデフォルト ▶ オーバーレイを抑える
 // ための「空 poster」。1x1 透明 SVG。
 const EMPTY_POSTER =
@@ -235,6 +243,7 @@ import { resolveScale } from '@/lib/wbgt';
 import {
   getCachedMediaUrl,
   evictAdsNotIn,
+  clearAllCachedMedia,
   getCacheStats,
   getStorageQuota,
   requestPersistentStorage,
@@ -390,6 +399,18 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
   // heartbeat 用: status を deps に入れると interval が毎回作り直されるので ref で参照
   const lastErrorRef = useRef<string | null>(null);
 
+  // config 取得が最後に成功した時刻。失敗し続けているかの判定と、heartbeat での
+  // 自己申告に使う。null = 起動後まだ一度も成功していない。
+  const configOkAtRef = useRef<Date | null>(null);
+  // 実際に画面へ適用済みの配信内容 (resolvedItems の元)。config を受け取っただけの
+  // 段階とは区別する — メディア解決が詰まると両者が乖離し、それ自体が診断材料になる。
+  const appliedRef = useRef<{ playlistId: string; fingerprint: string; itemCount: number } | null>(
+    null,
+  );
+  // heartbeat が最後に成功した時刻。自己再起動の判断に使う (下記 useEffect 参照)。
+  const heartbeatOkAtRef = useRef<Date | null>(null);
+  const [configStaleMs, setConfigStaleMs] = useState(0);
+
   // ── config 取得 ──
   const fetchConfig = useCallback(async () => {
     try {
@@ -406,6 +427,8 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
         return;
       }
       const data = (await res.json()) as PlayerConfig;
+      configOkAtRef.current = new Date();
+      setConfigStaleMs(0);
       setConfig(data);
       setStatus((s) => ({
         ...s,
@@ -428,6 +451,33 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     const t = setInterval(fetchConfig, CONFIG_REFRESH_MS);
     return () => clearInterval(t);
   }, [fetchConfig]);
+
+  // デッドマンスイッチ: config 取得が長時間成功していないなら、黙って古い内容を
+  // 流し続けずに警告を出し、さらに続くなら自己再起動する。
+  // 起動直後に一度も成功していない場合は mount 時刻を起点にする。
+  //
+  // 自己再起動は「heartbeat は通っているのに config だけ落ちている」ときに限る。
+  // 回線ごと死んでいる場合に再起動すると、ドキュメントの取得に失敗してエラー画面に
+  // なり、キャッシュから再生できていたはずの内容まで失う。オフライン耐性は
+  // メディアキャッシュの存在意義そのものなので、そこは壊さない。
+  useEffect(() => {
+    const bootedAt = Date.now();
+    let reloading = false;
+    const t = setInterval(() => {
+      const now = Date.now();
+      const age = now - (configOkAtRef.current?.getTime() ?? bootedAt);
+      setConfigStaleMs(age);
+      const heartbeatAlive =
+        heartbeatOkAtRef.current !== null && now - heartbeatOkAtRef.current.getTime() < 5 * 60 * 1000;
+      if (age >= CONFIG_STALE_RELOAD_MS && heartbeatAlive && !reloading) {
+        reloading = true;
+        // location.reload() だと WebView の HTTP キャッシュから古いバンドルで
+        // 戻ってくることがあるため、クエリを変えて別 URL として読み直す。
+        window.location.replace(`/player?v=${Date.now()}`);
+      }
+    }, STALE_CHECK_MS);
+    return () => clearInterval(t);
+  }, []);
 
   // ── log flush ──
   const flushLogs = useCallback(async () => {
@@ -532,12 +582,17 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
             result = 'config refreshed';
             break;
           case 'CLEAR_CACHE':
-            // localStorage を残しつつ、Cache Storage / Service Worker のキャッシュをクリア
+            // localStorage を残しつつ、Cache Storage / Service Worker のキャッシュをクリア。
+            // media-cache のメモリ index も必ず一緒に捨てる — Cache Storage だけ消しても
+            // モジュールレベルの blob URL がヒットし続けて実質何も変わらなかった。
+            await clearAllCachedMedia();
             if ('caches' in window) {
               const names = await caches.keys();
               await Promise.all(names.map((n) => caches.delete(n)));
             }
-            result = 'cache cleared';
+            // 表示中の item は revoke 済みの blob URL を握っているので、
+            // そのまま続けると壊れた画像が出る。再起動して作り直す。
+            result = 'cache cleared (memory index + cache storage), reloading';
             break;
           case 'RESET_PLAYBACK':
             setStepRef.current(0);
@@ -577,9 +632,13 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
       } catch {
         // ack 失敗時はサーバ側で expire ロジックに任せる
       }
-      // RELOAD は ack を送ってからリロードする (location.reload で fetch がキャンセルされないよう)
-      if (ok && cmd.type === 'RELOAD') {
-        window.location.reload();
+      // 再起動系は ack を送り終えてから遷移する (fetch が途中でキャンセルされると
+      // completedAt が埋まらず、次の heartbeat で同じコマンドが再配信されてループする)。
+      // location.reload() ではなくクエリを変えた replace を使う理由: Android shell は
+      // cacheMode = LOAD_DEFAULT なので、reload だとドキュメントと JS チャンクが
+      // WebView の HTTP キャッシュから返り、古いバンドルのまま復帰することがある。
+      if (ok && (cmd.type === 'RELOAD' || cmd.type === 'CLEAR_CACHE')) {
+        window.location.replace(`/player?v=${Date.now()}`);
       }
     },
     [apiKey],
@@ -600,9 +659,17 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
         body: JSON.stringify({
           currentAdId: playing?.adId ?? null,
           lastError: lastErrorRef.current,
+          // 端末が「実際に画面へ適用している」内容を自己申告する。サーバ側が
+          // 配信したつもりの指紋と突き合わせれば、古い内容で回っていることが
+          // 管理画面から一目で分かる。
+          clientPlaylistId: appliedRef.current?.playlistId ?? null,
+          clientFingerprint: appliedRef.current?.fingerprint ?? null,
+          clientItemCount: appliedRef.current?.itemCount ?? null,
+          clientConfigOkAt: configOkAtRef.current?.toISOString() ?? null,
         }),
       });
       if (res.ok) {
+        heartbeatOkAtRef.current = new Date();
         const data = (await res.json()) as {
           sleep?: boolean;
           schedule?: unknown;
@@ -743,6 +810,13 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     const raw = config?.playlist?.items ?? [];
     if (raw.length === 0) {
       setResolvedItems([]);
+      appliedRef.current = config?.playlist
+        ? {
+            playlistId: config.playlist.id,
+            fingerprint: config.playlist.fingerprint ?? '',
+            itemCount: 0,
+          }
+        : null;
       void evictAdsNotIn(new Set());
       return;
     }
@@ -757,6 +831,16 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
       }
       if (cancelled) return;
       setResolvedItems(resolved);
+      // ここで初めて「端末が実際に握っている内容」が更新される。config を受け取った
+      // だけの時点とは区別する — メディア解決が詰まると両者が乖離し、その乖離自体が
+      // 管理画面から見える診断材料になる。
+      if (config?.playlist) {
+        appliedRef.current = {
+          playlistId: config.playlist.id,
+          fingerprint: config.playlist.fingerprint ?? '',
+          itemCount: resolved.length,
+        };
+      }
       setCachePending(false);
       setCacheStats(getCacheStats());
       void getStorageQuota().then((q) => {
@@ -884,6 +968,18 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
             onError={() => onItemComplete(false)}
           />
         </>
+      )}
+
+      {/* config が長時間取得できていないことを画面上で明示する。
+          黙って古い内容を流し続けるのが今までの最大の問題だった。
+          休止中は黒画面を維持したいので出さない。 */}
+      {!sleeping && configStaleMs >= CONFIG_STALE_WARN_MS && (
+        <div
+          className="fixed left-3 top-3 rounded bg-brand-900/85 px-3 py-1.5 text-xs text-brand-100"
+          style={{ zIndex: 45 }}
+        >
+          設定を {Math.floor(configStaleMs / 60000)} 分取得できていません — 表示内容が古い可能性があります
+        </div>
       )}
 
       {/* WBGT オーバーレイ (sleep より下のレイヤ。sleep 中は黒画面に隠される) */}

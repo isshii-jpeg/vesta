@@ -13,8 +13,11 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticatePlayer } from '@/lib/player-auth';
-import { isWithinSchedule, parseSchedule } from '@/lib/schedule';
-import { parsePlaylistSlots, currentSlot } from '@/lib/playlist-slots';
+import {
+  resolvePlayerPlaylist,
+  isAdRunning,
+  SIGNED_URL_TTL_SEC,
+} from '@/lib/player-config';
 import {
   PREFECTURE_TO_PREF_CDS,
   parseWbgtConfig,
@@ -22,22 +25,8 @@ import {
   LEVEL_LABEL,
 } from '@/lib/wbgt';
 import type { PlayerConfig } from '@matchup/shared-types';
-import type { Ad, Campaign } from '@prisma/client';
-
-const SIGNED_URL_TTL_SEC = 60 * 60; // 1h
 
 export const dynamic = 'force-dynamic';
-
-type AdWithCampaign = Ad & { campaign: Campaign | null };
-
-function isAdRunning(ad: AdWithCampaign, now: Date): boolean {
-  if (!ad.campaign) return true; // 独立広告は常時OK
-  const c = ad.campaign;
-  if (c.status !== 'ACTIVE') return false;
-  if (now < c.startDate || now > c.endDate) return false;
-  if (!isWithinSchedule(parseSchedule(c.scheduleJson), now)) return false;
-  return true;
-}
 
 export async function GET(request: Request) {
   const player = await authenticatePlayer(request);
@@ -62,46 +51,20 @@ export async function GET(request: Request) {
   };
 
   // ── PLAYLIST モード ──
-  // 時間帯別スロットがマッチすればそれを優先、なければ default の assignedPlaylistId
-  const slots = parsePlaylistSlots(player.playlistSlotsJson);
-  const matchedSlot = currentSlot(slots, now);
-  const playlistIdToUse = matchedSlot?.playlistId ?? player.assignedPlaylistId;
-  let playlistOut: PlayerConfig['playlist'] = null;
-  if (playlistIdToUse) {
-    const pl = await prisma.playlist.findUnique({
-      where: { id: playlistIdToUse },
-      include: {
-        items: {
-          include: { ad: { include: { campaign: true } } },
-          orderBy: { orderIndex: 'asc' },
-          where: { ad: { status: { in: ['APPROVED', 'SCHEDULED', 'LIVE'] } } },
-        },
-      },
-    });
-    if (pl) {
-      const items = await Promise.all(
-        pl.items
-          .filter((it) => isAdRunning(it.ad, now))
-          .map(async (it) => {
-            const url = await sign(it.ad.mediaUrl);
-            return url
-              ? {
-                  adId: it.ad.id,
-                  mediaUrl: url,
-                  mediaType: it.ad.mediaType,
-                  durationSec: it.durationOverride ?? it.ad.durationSec,
-                  orderIndex: it.orderIndex,
-                  transition: it.transition,
-                }
-              : null;
-          }),
-      );
-      playlistOut = {
-        id: pl.id,
-        items: items.filter((i): i is NonNullable<typeof i> => i !== null),
-      };
-    }
-  }
+  // 解決は lib/player-config.ts に集約 (管理画面が同じ計算を再現できるようにするため)
+  const resolved = await resolvePlayerPlaylist(player, now);
+  const playlistOut: PlayerConfig['playlist'] = resolved
+    ? {
+        id: resolved.playlistId,
+        fingerprint: resolved.fingerprint,
+        items: resolved.items,
+        droppedItems: resolved.dropped.map((d) => ({
+          adId: d.adId,
+          adTitle: d.adTitle,
+          reason: d.reason,
+        })),
+      }
+    : null;
 
   // ── DYNAMIC モード ──
   let rulesetOut: PlayerConfig['ruleset'] = null;

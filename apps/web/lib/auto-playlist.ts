@@ -64,8 +64,17 @@ export async function findOrCreateAutoPlaylistFor(
   // 手動プレイリスト (自分/他人問わず)・共有中の端末専用プレイリスト・未割当
   // → 端末専用プレイリストを新規作成。
   // 現在割当中のプレイリストがあれば内容をコピーして「今流れているもの」を維持する。
+  //
+  // 注意: これは端末の割当を差し替える破壊的な分岐で、以後は分岐元を編集しても
+  // この端末には一切届かなくなる。どこから分かれたかを forkedFromPlaylistId に
+  // 残して、管理画面で追えるようにする。
   const created = await prisma.playlist.create({
-    data: { name, createdById: ownerUserId, deviceLocal: true },
+    data: {
+      name,
+      createdById: ownerUserId,
+      deviceLocal: true,
+      forkedFromPlaylistId: player?.assignedPlaylistId ?? null,
+    },
     select: { id: true },
   });
   if (player?.assignedPlaylistId) {

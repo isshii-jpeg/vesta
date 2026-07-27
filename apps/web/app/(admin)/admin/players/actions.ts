@@ -12,6 +12,7 @@ import { PlaylistSlotsSchema } from '@/lib/playlist-slots';
 import { perDayToRules } from '@/lib/schedule';
 import { WbgtConfigSchema, PREFECTURES } from '@/lib/wbgt';
 import { hardResetCodeFor } from '@/lib/player-hard-reset';
+import { enqueueConfigRefreshForPlayers } from '@/lib/player-refresh';
 import { audit } from '@/lib/audit';
 import type { PlayerCommandType } from '@prisma/client';
 
@@ -139,6 +140,8 @@ export async function updatePlayerAssignment(playerId: string, formData: FormDat
       assignedRulesetId: rulesetId === '' ? null : rulesetId,
     },
   });
+  // 割当変更は「端末に何が出るか」が変わる操作なので、5分ポーリングを待たせない
+  await enqueueConfigRefreshForPlayers([playerId], user);
   revalidatePath(`/admin/players/${playerId}`);
 }
 

@@ -363,6 +363,15 @@ model Player {
   currentAdId        String?
   currentAdStartedAt DateTime?
   lastError          String?
+  // ── 端末が自己申告する実行時状態 (heartbeat で更新) ──
+  // 「サーバが配信したつもりの内容」と「端末が実際に握っている内容」を突き合わせる
+  // ためのもの。これが無いと、端末が古い config のまま無言で回り続けても検知できない。
+  clientPlaylistId   String?
+  clientFingerprint  String?
+  clientItemCount    Int?
+  // 端末側で config 取得が最後に成功した時刻。lastSeenAt (heartbeat 到達) と
+  // 乖離していたら、heartbeat は通るのに config だけ失敗し続けている状態。
+  clientConfigOkAt   DateTime?
   // 営業時間スケジュール (lib/schedule.ts の Schema)。
   // 空 ({}) = 常時稼働 (= スリープ無し)。外れる時間帯は Player が黒画面オーバーレイで休止。
   activeScheduleJson Json         @default("{}")
@@ -461,12 +470,20 @@ model Playlist {
   // クイック公開が管理する「端末専用の配信内容リスト」。
   // プレイリスト一覧・割当プルダウンには出さず、端末詳細ページからのみ編集する。
   deviceLocal Boolean  @default(false)
+  // クイック公開が手動プレイリストから分岐して作られた場合の分岐元。
+  // 分岐は端末の割当を差し替えるので、元リストを編集しても端末に届かなくなる。
+  // どこから分かれたのかを管理画面に出すために保持する。
+  forkedFromPlaylistId String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  createdBy User           @relation("PlaylistCreatedBy", fields: [createdById], references: [id])
-  items     PlaylistItem[]
-  players   Player[]
+  createdBy  User           @relation("PlaylistCreatedBy", fields: [createdById], references: [id])
+  forkedFrom Playlist?      @relation("PlaylistFork", fields: [forkedFromPlaylistId], references: [id], onDelete: SetNull)
+  forks      Playlist[]     @relation("PlaylistFork")
+  items      PlaylistItem[]
+  players    Player[]
+
+  @@index([forkedFromPlaylistId])
 }
 
 model PlaylistItem {

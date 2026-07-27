@@ -21,6 +21,7 @@ import { inferMediaType, ALLOWED_MIME } from '@/lib/ads';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { audit } from '@/lib/audit';
 import { findOrCreateAutoPlaylistFor } from '@/lib/auto-playlist';
+import { enqueueConfigRefreshForPlayers } from '@/lib/player-refresh';
 
 async function getOpsOrgId(): Promise<string> {
   const org = await prisma.organization.findFirst({ where: { type: 'ADMIN' } });
@@ -139,6 +140,12 @@ export async function quickPublishToDevices(input: {
         data: { mode: 'PLAYLIST', assignedPlaylistId: playlistId },
       });
     }),
+  );
+
+  // 公開内容を最大 1 分で端末に届ける (5 分ポーリング待ちを解消)
+  await enqueueConfigRefreshForPlayers(
+    ownedDevices.map((d) => d.id),
+    user,
   );
 
   await audit({

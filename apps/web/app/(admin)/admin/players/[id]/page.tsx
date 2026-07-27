@@ -21,6 +21,7 @@ import {
   resolveScale,
 } from '@/lib/wbgt';
 import type { WbgtPreviewOverlay } from '../../playlists/[id]/editor';
+import { resolvePlayerPlaylist } from '@/lib/player-config';
 import { AutoRefresh } from '@/components/auto-refresh';
 import {
   updatePlayerMode,
@@ -60,7 +61,7 @@ export default async function PlayerDetailPage({
     prisma.player.findUnique({
       where: { id },
       include: {
-        assignedPlaylist: true,
+        assignedPlaylist: { include: { forkedFrom: { select: { id: true, name: true } } } },
         assignedRuleset: true,
         currentAd: { select: { id: true, title: true } },
       },
@@ -98,6 +99,19 @@ export default async function PlayerDetailPage({
           player.assignedPlaylistId,
           user.role === 'ADMIN' ? {} : { assetsCreatedById: user.id },
         )
+      : null;
+
+  // 「今この端末に配信されるはずの内容」を、端末が叩くのと同じロジックで再算出する。
+  // 端末が heartbeat で自己申告してきた指紋と突き合わせ、古い内容で回っていないか見る。
+  const expected = await resolvePlayerPlaylist(player, new Date());
+  const clientFingerprint = player.clientFingerprint;
+  // 指紋未申告 = 旧バンドルのまま動いている端末 (判定不能)
+  const clientReporting = clientFingerprint !== null && clientFingerprint !== '';
+  const inSync = clientReporting && clientFingerprint === (expected?.fingerprint ?? null);
+  // heartbeat は通っているのに config 取得だけ失敗し続けている状態を検出する
+  const configLagMs =
+    player.lastSeenAt && player.clientConfigOkAt
+      ? player.lastSeenAt.getTime() - player.clientConfigOkAt.getTime()
       : null;
 
   const liveStatus = deriveStatus(player.lastSeenAt);
@@ -655,6 +669,123 @@ export default async function PlayerDetailPage({
         </form>
       </section>
 
+      {/* 「配信したつもりの内容」と「端末が実際に握っている内容」を並べる。
+          これが無かったせいで、端末が古い config のまま回り続けても検知できなかった。 */}
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">配信の同期状態</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          サーバが今この端末に配信する内容と、端末が heartbeat で自己申告してきた内容の突き合わせです。
+        </p>
+
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <div className="rounded-md border border-neutral-200 bg-neutral-50 p-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+              サーバが配信する内容
+            </h3>
+            {expected ? (
+              <dl className="mt-2 space-y-1 text-sm">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-neutral-600">リスト</dt>
+                  <dd className="text-right font-medium">
+                    {expected.deviceLocal ? 'この端末の配信内容' : expected.playlistName}
+                    {expected.fromSlot && (
+                      <span className="ml-1 text-xs text-amber-700">(時間帯スロット)</span>
+                    )}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-neutral-600">素材数</dt>
+                  <dd>{expected.items.length} 件</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-neutral-600">指紋</dt>
+                  <dd className="font-mono text-xs">{expected.fingerprint}</dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="mt-2 text-sm text-neutral-500">未割当 (配信内容なし)</p>
+            )}
+          </div>
+
+          <div className="rounded-md border border-neutral-200 bg-neutral-50 p-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+              端末が再生している内容
+            </h3>
+            {clientReporting ? (
+              <dl className="mt-2 space-y-1 text-sm">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-neutral-600">素材数</dt>
+                  <dd>{player.clientItemCount ?? '—'} 件</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-neutral-600">指紋</dt>
+                  <dd className="font-mono text-xs">{clientFingerprint}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-neutral-600">最終 config 成功</dt>
+                  <dd>
+                    {player.clientConfigOkAt
+                      ? player.clientConfigOkAt.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })
+                      : '—'}
+                  </dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="mt-2 text-sm text-neutral-500">
+                未申告。端末が古いバンドルのまま動いています。「強制リセット」で新しい版に載せ替えてください。
+              </p>
+            )}
+          </div>
+        </div>
+
+        {clientReporting && (
+          <div
+            className={
+              'mt-3 rounded-md px-3 py-2 text-sm ' +
+              (inSync ? 'bg-emerald-50 text-emerald-800' : 'bg-brand-50 text-brand-800')
+            }
+          >
+            {inSync
+              ? '一致 — 端末は最新の配信内容で再生しています。'
+              : '不一致 — 端末は古い配信内容のまま再生しています。「強制リセット」で作り直してください。'}
+          </div>
+        )}
+
+        {configLagMs !== null && configLagMs > 15 * 60 * 1000 && (
+          <div className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            heartbeat は届いているのに、config 取得は {Math.floor(configLagMs / 60000)} 分成功していません。
+            端末は再生できていても、配信内容の更新を受け取れていない状態です。
+          </div>
+        )}
+
+        {expected && expected.dropped.length > 0 && (
+          <div className="mt-3 rounded-md border border-brand-200 bg-brand-50 p-3">
+            <h3 className="text-sm font-semibold text-brand-900">
+              配信できない素材 {expected.dropped.length} 件
+            </h3>
+            <p className="mt-1 text-xs text-brand-800">
+              リストには入っていますが、ストレージに実体が無いため端末に送れていません。
+              アップロードし直してください。
+            </p>
+            <ul className="mt-2 space-y-1">
+              {expected.dropped.map((d) => (
+                <li key={d.adId} className="text-xs text-brand-900">
+                  <span className="font-medium">{d.adTitle}</span>{' '}
+                  <span className="font-mono text-brand-700">{d.mediaPath}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {player.assignedPlaylist?.forkedFrom && (
+          <p className="mt-3 text-xs text-neutral-500">
+            この端末専用リストは「{player.assignedPlaylist.forkedFrom.name}」から分岐して作られました。
+            分岐元を編集してもこの端末には反映されません。
+          </p>
+        )}
+      </section>
+
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <div className="flex items-center justify-between">
           <div>
@@ -677,7 +808,7 @@ export default async function PlayerDetailPage({
           <CommandButton playerId={player.id} type="RELOAD" label="再読込" desc="WebView 全体をリロード" />
           <CommandButton playerId={player.id} type="FORCE_CONFIG_REFRESH" label="設定再取得" desc="config を即時更新" />
           <CommandButton playerId={player.id} type="RESET_PLAYBACK" label="再生リセット" desc="プレイリストの先頭から再開" />
-          <CommandButton playerId={player.id} type="CLEAR_CACHE" label="キャッシュクリア" desc="HTTP キャッシュ削除" />
+          <CommandButton playerId={player.id} type="CLEAR_CACHE" label="キャッシュクリア" desc="素材キャッシュを削除して再起動" />
         </div>
         <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3">
           <h3 className="text-sm font-semibold text-amber-900">強制リセット</h3>

@@ -7,6 +7,7 @@ import { Transition } from '@prisma/client';
 import { requireAdmin, requireGlobalAdmin } from '@/lib/auth';
 import { ensureCanManagePlaylist } from '@/lib/admin-scope';
 import { auditPlaylistChange } from '@/lib/playlist-audit';
+import { enqueueConfigRefreshForPlaylist } from '@/lib/player-refresh';
 import { prisma } from '@/lib/prisma';
 
 const NameSchema = z.object({ name: z.string().min(1).max(100) });
@@ -57,6 +58,7 @@ export async function assignPlaylistOwner(playlistId: string, formData: FormData
     where: { id: playlistId },
     data: { createdById: ownerId },
   });
+  // 担当者 (createdById) の変更は配信内容に影響しないので config 再取得は積まない
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
 
@@ -104,6 +106,7 @@ export async function addPlaylistItem(playlistId: string, formData: FormData) {
     adId: parsed.data.adId,
     adTitle: ad?.title,
   });
+  await enqueueConfigRefreshForPlaylist(playlistId, user);
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
 
@@ -119,6 +122,7 @@ export async function removePlaylistItem(playlistId: string, itemId: string) {
     adId: item?.adId,
     adTitle: item?.ad.title,
   });
+  await enqueueConfigRefreshForPlaylist(playlistId, user);
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
 
@@ -150,6 +154,7 @@ export async function movePlaylistItem(
     }),
   ]);
   await auditPlaylistChange(user, playlistId, 'reorder');
+  await enqueueConfigRefreshForPlaylist(playlistId, user);
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
 
@@ -196,6 +201,7 @@ export async function reorderPlaylistItems(playlistId: string, itemIds: string[]
   ]);
 
   await auditPlaylistChange(user, playlistId, 'reorder');
+  await enqueueConfigRefreshForPlaylist(playlistId, user);
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
 
@@ -239,5 +245,6 @@ export async function updatePlaylistItem(
     adId: item.adId,
     adTitle: ad?.title,
   });
+  await enqueueConfigRefreshForPlaylist(playlistId, user);
   revalidatePath(`/admin/playlists/${playlistId}`);
 }

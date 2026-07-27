@@ -65,6 +65,10 @@ export const PlayerConfigSchema = z.object({
   playlist: z
     .object({
       id: z.string(),
+      // 配信内容の指紋。端末は heartbeat でこれをそのまま返し、管理画面が
+      // 「今配信されるはずの指紋」と突き合わせて古い内容で回っていないか判定する。
+      // 署名 URL は 1 時間で変わるので指紋には含まれない。
+      fingerprint: z.string().optional(),
       items: z.array(
         z.object({
           adId: z.string(),
@@ -75,6 +79,11 @@ export const PlayerConfigSchema = z.object({
           transition: TransitionSchema,
         }),
       ),
+      // 配信意図はあったが署名 URL を発行できず端末に送れなかった素材。
+      // 端末側では使わないが、疎通確認とデバッグのために載せる。
+      droppedItems: z
+        .array(z.object({ adId: z.string(), adTitle: z.string(), reason: z.string() }))
+        .optional(),
     })
     .nullable(),
   ruleset: z
