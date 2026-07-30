@@ -22,6 +22,7 @@ import {
 } from '@/lib/wbgt';
 import type { WbgtPreviewOverlay } from '../../playlists/[id]/editor';
 import { resolvePlayerPlaylist } from '@/lib/player-config';
+import { loadPlayerSettingChanges } from '@/lib/player-settings-audit';
 import { AutoRefresh } from '@/components/auto-refresh';
 import {
   updatePlayerMode,
@@ -104,6 +105,7 @@ export default async function PlayerDetailPage({
   // 「今この端末に配信されるはずの内容」を、端末が叩くのと同じロジックで再算出する。
   // 端末が heartbeat で自己申告してきた指紋と突き合わせ、古い内容で回っていないか見る。
   const expected = await resolvePlayerPlaylist(player, new Date());
+  const settingChanges = await loadPlayerSettingChanges(player.id);
   const clientFingerprint = player.clientFingerprint;
   // 指紋未申告 = 旧バンドルのまま動いている端末 (判定不能)
   const clientReporting = clientFingerprint !== null && clientFingerprint !== '';
@@ -486,6 +488,14 @@ export default async function PlayerDetailPage({
           PLAYLIST モード時はプレイリスト、DYNAMIC モード時はルールセットが使われます
           (両方同時に割り当てておいてもOK)。時間帯スロットでマッチしない時のフォールバックです。
         </p>
+        {/* スロットが勝っているときに黙って無視されると、ここを直しても端末が変わらない。
+            設定を触る場所にも必ず出す。 */}
+        {expected?.fromSlot && (
+          <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            現在は<strong>時間帯スロットが優先</strong>されていて、この割当は使われていません。
+            端末は「{expected.playlistName}」を再生中です。上の「時間帯別プレイリスト」を確認してください。
+          </p>
+        )}
         <form action={updatePlayerAssignment.bind(null, player.id)} className="mt-4 space-y-3">
           <label className="block">
             <span className="text-sm font-medium">プレイリスト (PLAYLIST モード用)</span>
@@ -784,6 +794,32 @@ export default async function PlayerDetailPage({
             分岐元を編集してもこの端末には反映されません。
           </p>
         )}
+
+        {/* 「誰も設定した覚えがない」を追えるようにする。割当・スロット・モード・
+            スケジュールはどれも端末の表示を変える操作なのに記録が無かった。 */}
+        <div className="mt-5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+            設定変更履歴
+          </h3>
+          {settingChanges.length === 0 ? (
+            <p className="mt-2 text-xs text-neutral-500">
+              記録がありません (記録は 2026-07-30 の更新以降の変更のみ)。
+            </p>
+          ) : (
+            <ul className="mt-2 divide-y divide-neutral-100 rounded-md border border-neutral-200 bg-neutral-50">
+              {settingChanges.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-baseline gap-x-2 px-3 py-2 text-xs">
+                  <span className="font-medium">{c.field}</span>
+                  <span className="text-neutral-700">{c.summary}</span>
+                  <span className="ml-auto text-neutral-500">
+                    {c.by} ·{' '}
+                    {new Date(c.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </section>
 
       <section className="rounded-lg border border-neutral-200 bg-white p-6">

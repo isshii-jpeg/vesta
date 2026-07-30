@@ -58,13 +58,40 @@ export function PlaylistSlotsEditor({
     );
   };
 
+  // スロットを 1 件でも入れると、その時間帯は「割当 (デフォルト)」が完全に無視される。
+  // これを知らずに保存すると、割当をいくら直しても端末が変わらない状態になる。
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    if (slots.length > 0) {
+      const hours = slots
+        .map((s) => `${String(s.fromHour).padStart(2, '0')}:00-${String(s.toHour).padStart(2, '0')}:00`)
+        .join(', ');
+      const ok = window.confirm(
+        `時間帯スロットを ${slots.length} 件保存します (${hours})。\n\n` +
+          'この時間帯は「割当 (デフォルト)」より優先され、割当のプレイリストは再生されません。\n' +
+          '割当を変更しても端末の表示は変わらなくなります。よろしいですか?',
+      );
+      if (!ok) {
+        e.preventDefault();
+        return;
+      }
+    }
+    setSubmitting(true);
+  };
+
   return (
     <form
       action={updatePlayerPlaylistSlots.bind(null, playerId)}
-      onSubmit={() => setSubmitting(true)}
+      onSubmit={handleSubmit}
       className="space-y-4"
     >
       <input type="hidden" name="slots" value={JSON.stringify(slots)} />
+
+      {slots.length > 0 && (
+        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          スロットがある時間帯は、下の「割当 (デフォルト)」は<strong>再生されません</strong>。
+          終日デフォルトを使いたい場合は、スロットを全て削除して保存してください。
+        </p>
+      )}
 
       {slots.length === 0 ? (
         <p className="rounded-md border border-dashed border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-500">

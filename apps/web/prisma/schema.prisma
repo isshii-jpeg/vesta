@@ -136,6 +136,7 @@ enum AuditAction {
   PLAYER_COMMAND_ISSUED       // リモート操作コマンド発行
   PLAYER_JS_EXECUTED          // JS Console から任意コード実行 (フルアクセス相当)
   PLAYLIST_ITEM_CHANGED       // プレイリスト内容の追加/削除/並べ替え/更新 (meta.op で区別)
+  PLAYER_SETTINGS_CHANGED     // 端末設定 (割当/時間帯スロット/モード/スケジュール) の変更。meta.field と before/after
   // オーディエンスデータアクセス (Phase 4)
   AUDIENCE_VIEWED
   AUDIENCE_EXPORTED

@@ -14,6 +14,26 @@ export type AuditEntry = {
   meta?: Record<string, unknown>;
 };
 
+// 端末設定の変更を before/after つきで記録する。
+// 「端末に何が出るか」を変える操作 (割当・時間帯スロット・モード・稼働スケジュール) は
+// 全てここを通す。値が変わっていないときは書かない (保存ボタン連打でログが埋まらないよう)。
+export async function auditPlayerSetting(
+  user: AuthedUser | null,
+  playerId: string,
+  field: 'assignment' | 'playlistSlots' | 'mode' | 'schedule',
+  before: unknown,
+  after: unknown,
+): Promise<void> {
+  if (JSON.stringify(before) === JSON.stringify(after)) return;
+  await audit({
+    user,
+    action: 'PLAYER_SETTINGS_CHANGED',
+    targetKind: 'player',
+    targetId: playerId,
+    meta: { field, before, after },
+  });
+}
+
 export async function audit(entry: AuditEntry): Promise<void> {
   try {
     await prisma.auditLog.create({

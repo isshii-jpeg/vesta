@@ -8,12 +8,12 @@ import { ensureCanManagePlayer, ensureCanEditWbgt } from '@/lib/admin-scope';
 import { findOrCreateAutoPlaylistFor } from '@/lib/auto-playlist';
 import { prisma } from '@/lib/prisma';
 import { generateApiKey } from '@/lib/api-key';
-import { PlaylistSlotsSchema } from '@/lib/playlist-slots';
+import { PlaylistSlotsSchema, parsePlaylistSlots } from '@/lib/playlist-slots';
 import { perDayToRules } from '@/lib/schedule';
 import { WbgtConfigSchema, PREFECTURES } from '@/lib/wbgt';
 import { hardResetCodeFor } from '@/lib/player-hard-reset';
 import { enqueueConfigRefreshForPlayers } from '@/lib/player-refresh';
-import { audit } from '@/lib/audit';
+import { audit, auditPlayerSetting } from '@/lib/audit';
 import type { PlayerCommandType } from '@prisma/client';
 
 const CreateSchema = z.object({
@@ -86,7 +86,12 @@ export async function updatePlayerMode(playerId: string, formData: FormData) {
   const user = await requireAdmin();
   await ensureCanManagePlayer(user, playerId);
   const mode = ModeSchema.parse(formData.get('mode'));
+  const before = await prisma.player.findUnique({
+    where: { id: playerId },
+    select: { mode: true },
+  });
   await prisma.player.update({ where: { id: playerId }, data: { mode } });
+  await auditPlayerSetting(user, playerId, 'mode', before?.mode ?? null, mode);
   revalidatePath(`/admin/players/${playerId}`);
 }
 
@@ -133,13 +138,16 @@ export async function updatePlayerAssignment(playerId: string, formData: FormDat
     }
   }
 
-  await prisma.player.update({
+  const before = await prisma.player.findUnique({
     where: { id: playerId },
-    data: {
-      assignedPlaylistId: playlistId === '' ? null : playlistId,
-      assignedRulesetId: rulesetId === '' ? null : rulesetId,
-    },
+    select: { assignedPlaylistId: true, assignedRulesetId: true },
   });
+  const after = {
+    assignedPlaylistId: playlistId === '' ? null : playlistId,
+    assignedRulesetId: rulesetId === '' ? null : rulesetId,
+  };
+  await prisma.player.update({ where: { id: playerId }, data: after });
+  await auditPlayerSetting(user, playerId, 'assignment', before, after);
   // 割当変更は「端末に何が出るか」が変わる操作なので、5分ポーリングを待たせない
   await enqueueConfigRefreshForPlayers([playerId], user);
   revalidatePath(`/admin/players/${playerId}`);
@@ -162,11 +170,22 @@ export async function updatePlayerSchedule(playerId: string, formData: FormData)
   await ensureCanManagePlayer(user, playerId);
 
   // 「常時稼働」チェック時は空 JSON で保存 (= sleep 無し)
+  const scheduleBefore = await prisma.player.findUnique({
+    where: { id: playerId },
+    select: { activeScheduleJson: true },
+  });
   if (formData.get('alwaysOn') === 'on') {
     await prisma.player.update({
       where: { id: playerId },
       data: { activeScheduleJson: {} },
     });
+    await auditPlayerSetting(
+      user,
+      playerId,
+      'schedule',
+      scheduleBefore?.activeScheduleJson ?? null,
+      {},
+    );
     revalidatePath(`/admin/players/${playerId}`);
     return;
   }
@@ -208,6 +227,13 @@ export async function updatePlayerSchedule(playerId: string, formData: FormData)
     where: { id: playerId },
     data: { activeScheduleJson: { rules } },
   });
+  await auditPlayerSetting(
+    user,
+    playerId,
+    'schedule',
+    scheduleBefore?.activeScheduleJson ?? null,
+    { rules },
+  );
   revalidatePath(`/admin/players/${playerId}`);
 }
 
@@ -225,6 +251,10 @@ export async function updatePlayerPlaylistSlots(playerId: string, formData: Form
     throw new Error('slots JSON が不正です');
   }
   const slots = PlaylistSlotsSchema.parse(parsed);
+  const before = await prisma.player.findUnique({
+    where: { id: playerId },
+    select: { playlistSlotsJson: true },
+  });
 
   // 参照先 playlist が存在するか念のためチェック (自前 join なので serial で OK、数は少ない)
   for (const s of slots) {
@@ -238,6 +268,15 @@ export async function updatePlayerPlaylistSlots(playerId: string, formData: Form
     where: { id: playerId },
     data: { playlistSlotsJson: slots },
   });
+  // スロットは割当を上書きするので、「誰がいつ入れたか」を必ず追えるようにする
+  await auditPlayerSetting(
+    user,
+    playerId,
+    'playlistSlots',
+    parsePlaylistSlots(before?.playlistSlotsJson),
+    slots,
+  );
+  await enqueueConfigRefreshForPlayers([playerId], user);
   revalidatePath(`/admin/players/${playerId}`);
 }
 
