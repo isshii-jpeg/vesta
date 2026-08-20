@@ -1,11 +1,8 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import {
-  PREFECTURE_TO_PREF_CDS,
-  parseWbgtConfig,
-  levelFromC,
-  LEVEL_LABEL,
-} from '@/lib/wbgt';
+import { WBGT_SOURCE_META, parseWbgtConfig, LEVEL_LABEL } from '@/lib/wbgt';
+import { getTokyoWbgtSourceState } from '@/lib/wbgt-source';
+import { loadWbgtResolveContext, resolveWbgtFromContext } from '@/lib/wbgt-resolve';
 import { deriveStatus } from '@/lib/player-status';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { requireAdmin, adminScopeWhere, isEditor, editorPlayerScope } from '@/lib/auth';
@@ -33,87 +30,42 @@ const LEVEL_BADGE: Record<1 | 2 | 3 | 4 | 5, string> = {
 
 export default async function WbgtDashboardPage() {
   const user = await requireAdmin();
+  const globalAdmin = user.role === 'ADMIN';
   const where = isEditor(user) ? editorPlayerScope(user) : adminScopeWhere(user);
   const players = await prisma.player.findMany({
     where,
     orderBy: { createdAt: 'desc' },
   });
 
-  // 全端末分の最新 WBGT を取得 (まとめてクエリ → メモリで突合)。
-  // 全 prefCd × 直近 3 時間のサンプル + 端末別 spotCode の追加クエリだけで済む。
-  const cutoff = new Date(Date.now() - 3 * 60 * 60 * 1000);
-  const allSamples = await prisma.wbgtSample.findMany({
-    where: { measuredAt: { gte: cutoff } },
-    orderBy: { measuredAt: 'desc' },
-  });
-  const spotMaster = await prisma.wbgtSpot.findMany({
-    select: { wbgtNo: true, spotName: true },
-  });
-  const spotNameOf = new Map(spotMaster.map((s) => [s.wbgtNo, s.spotName]));
+  // 全端末分の最新 WBGT を取得。端末ごとにクエリすると N+1 になるので、
+  // 直近ぶんを 1 回だけ引いて lib/wbgt-resolve.ts でメモリ突合する。
+  // 取得元 (環境省 / 東京暑さマップ) の判定も同じところに寄せてあるので、
+  // ここは切替を意識しなくてよい。
+  const sourceState = await getTokyoWbgtSourceState();
+  const ctx = await loadWbgtResolveContext(sourceState.source);
 
   const rows: Row[] = players.map((p) => {
     const cfg = parseWbgtConfig(p.wbgtConfigJson);
     const online = deriveStatus(p.lastSeenAt);
-    if (!cfg.enabled || !cfg.prefecture) {
-      return {
-        player: { id: p.id, name: p.name, location: p.location },
-        enabled: false,
-        prefecture: cfg.prefecture ?? null,
-        source: '—',
-        wbgtC: null,
-        level: null,
-        measuredAt: null,
-        online,
-      };
-    }
-
-    if (cfg.spotCode) {
-      const samples = allSamples.filter((s) => s.wbgtNo === cfg.spotCode);
-      const sample = samples[0]; // 既に desc
-      const wbgtC = sample?.wbgtC ?? null;
-      return {
-        player: { id: p.id, name: p.name, location: p.location },
-        enabled: true,
-        prefecture: cfg.prefecture,
-        source: spotNameOf.get(cfg.spotCode)
-          ? `${spotNameOf.get(cfg.spotCode)} 観測点`
-          : `観測点 #${cfg.spotCode}`,
-        wbgtC,
-        level: wbgtC !== null ? levelFromC(wbgtC) : null,
-        measuredAt: sample?.measuredAt ?? null,
-        online,
-      };
-    }
-
-    // 都道府県最大値モード
-    const prefCds = new Set(PREFECTURE_TO_PREF_CDS[cfg.prefecture]);
-    const inPref = allSamples.filter((s) => prefCds.has(s.prefCd));
-    const latestAt = inPref[0]?.measuredAt ?? null;
-    if (!latestAt) {
-      return {
-        player: { id: p.id, name: p.name, location: p.location },
-        enabled: true,
-        prefecture: cfg.prefecture,
-        source: `${cfg.prefecture} 最大値`,
-        wbgtC: null,
-        level: null,
-        measuredAt: null,
-        online,
-      };
-    }
-    const latestBatch = inPref.filter(
-      (s) => s.measuredAt.getTime() === latestAt.getTime(),
-    );
-    const maxC = Math.max(...latestBatch.map((s) => s.wbgtC));
-    return {
+    const base = {
       player: { id: p.id, name: p.name, location: p.location },
-      enabled: true,
-      prefecture: cfg.prefecture,
-      source: `${cfg.prefecture} 最大値`,
-      wbgtC: maxC,
-      level: levelFromC(maxC),
-      measuredAt: latestAt,
+      prefecture: cfg.prefecture ?? null,
       online,
+    };
+    if (!cfg.enabled || !cfg.prefecture) {
+      return { ...base, enabled: false, source: '—', wbgtC: null, level: null, measuredAt: null };
+    }
+    const resolved = resolveWbgtFromContext(ctx, cfg);
+    if (!resolved) {
+      return { ...base, enabled: true, source: `${cfg.prefecture} (データ未取得)`, wbgtC: null, level: null, measuredAt: null };
+    }
+    return {
+      ...base,
+      enabled: true,
+      source: resolved.label,
+      wbgtC: resolved.wbgtC,
+      level: resolved.level,
+      measuredAt: resolved.measuredAt,
     };
   });
 
@@ -133,9 +85,18 @@ export default async function WbgtDashboardPage() {
         <div>
           <h1 className="text-2xl font-bold">熱中症指数 (WBGT)</h1>
           <p className="mt-1 text-xs text-neutral-500">
-            30秒ごとに自動更新 · データ提供: 環境省 熱中症予防情報サイト
+            30秒ごとに自動更新 · 全国: {WBGT_SOURCE_META.MOE.label} · 東京都:{' '}
+            {WBGT_SOURCE_META[sourceState.source].label}
           </p>
         </div>
+        {globalAdmin && (
+          <Link
+            href="/admin/system/wbgt-source"
+            className="shrink-0 rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
+          >
+            取得元を切り替える
+          </Link>
+        )}
       </div>
 
       {enabledRows.length > 0 && (

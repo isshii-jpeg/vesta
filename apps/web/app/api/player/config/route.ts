@@ -18,12 +18,9 @@ import {
   isAdRunning,
   SIGNED_URL_TTL_SEC,
 } from '@/lib/player-config';
-import {
-  PREFECTURE_TO_PREF_CDS,
-  parseWbgtConfig,
-  levelFromC,
-  LEVEL_LABEL,
-} from '@/lib/wbgt';
+import { parseWbgtConfig } from '@/lib/wbgt';
+import { resolveWbgt } from '@/lib/wbgt-resolve';
+import { getTokyoWbgtSource } from '@/lib/wbgt-source';
 import type { PlayerConfig } from '@matchup/shared-types';
 
 export const dynamic = 'force-dynamic';
@@ -106,54 +103,22 @@ export async function GET(request: Request) {
 
   // ── WBGT オーバーレイ ──
   // 端末設定で enabled かつ prefecture 指定があれば最新値を返す。
-  // spotCode が指定されていればその観測点の値を、無ければ都道府県内最大値 (安全側) を使う。
+  // どの取得元 (環境省 / 東京暑さマップ) を見るか・観測点指定か都道府県最大値かは
+  // lib/wbgt-resolve.ts に集約してある。
   let wbgtOut: PlayerConfig['wbgt'] = null;
   const wbgtCfg = parseWbgtConfig(player.wbgtConfigJson);
   if (wbgtCfg.enabled && wbgtCfg.prefecture) {
-    const cutoff = new Date(now.getTime() - 3 * 60 * 60 * 1000);
-    let resolved: { wbgtC: number; measuredAt: Date; spotName?: string } | null = null;
-
-    if (wbgtCfg.spotCode) {
-      // 観測点指定モード
-      const sample = await prisma.wbgtSample.findFirst({
-        where: { wbgtNo: wbgtCfg.spotCode, measuredAt: { gte: cutoff } },
-        orderBy: { measuredAt: 'desc' },
-      });
-      if (sample) {
-        const spot = await prisma.wbgtSpot.findUnique({ where: { wbgtNo: wbgtCfg.spotCode } });
-        resolved = {
-          wbgtC: sample.wbgtC,
-          measuredAt: sample.measuredAt,
-          spotName: spot?.spotName,
-        };
-      }
-    } else {
-      // 都道府県最大値モード
-      const prefCds = PREFECTURE_TO_PREF_CDS[wbgtCfg.prefecture];
-      const samples = await prisma.wbgtSample.findMany({
-        where: { prefCd: { in: prefCds }, measuredAt: { gte: cutoff } },
-        orderBy: { measuredAt: 'desc' },
-        take: 200,
-      });
-      if (samples.length > 0) {
-        const latestAt = samples[0]!.measuredAt;
-        const latestBatch = samples.filter(
-          (s) => s.measuredAt.getTime() === latestAt.getTime(),
-        );
-        const maxC = Math.max(...latestBatch.map((s) => s.wbgtC));
-        resolved = { wbgtC: maxC, measuredAt: latestAt };
-      }
-    }
-
-    if (resolved) {
-      const level = levelFromC(resolved.wbgtC);
+    const resolvedWbgt = await resolveWbgt(wbgtCfg, await getTokyoWbgtSource(), now);
+    if (resolvedWbgt) {
       wbgtOut = {
         prefecture: wbgtCfg.prefecture,
-        spotName: resolved.spotName,
-        wbgtC: Math.round(resolved.wbgtC * 10) / 10,
-        level,
-        levelLabel: LEVEL_LABEL[level],
-        measuredAt: resolved.measuredAt.toISOString(),
+        spotName: resolvedWbgt.spotName ?? undefined,
+        source: resolvedWbgt.source,
+        creditText: resolvedWbgt.creditText,
+        wbgtC: resolvedWbgt.wbgtC,
+        level: resolvedWbgt.level,
+        levelLabel: resolvedWbgt.levelLabel,
+        measuredAt: resolvedWbgt.measuredAt.toISOString(),
         position: wbgtCfg.position,
         size: wbgtCfg.size,
         sizeScale: wbgtCfg.sizeScale,

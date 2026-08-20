@@ -14,12 +14,13 @@ import {
 import { parsePlaylistSlots, currentSlot, describeSlot } from '@/lib/playlist-slots';
 import {
   PREFECTURES,
-  PREFECTURE_TO_PREF_CDS,
+  WBGT_SOURCE_META,
   parseWbgtConfig,
-  levelFromC,
   LEVEL_LABEL,
   resolveScale,
 } from '@/lib/wbgt';
+import { getTokyoWbgtSource, sourceForPrefecture } from '@/lib/wbgt-source';
+import { resolveWbgt } from '@/lib/wbgt-resolve';
 import type { WbgtPreviewOverlay } from '../../playlists/[id]/editor';
 import { resolvePlayerPlaylist } from '@/lib/player-config';
 import { loadPlayerSettingChanges } from '@/lib/player-settings-audit';
@@ -145,10 +146,18 @@ export default async function PlayerDetailPage({
   // 選択候補となる観測点 (全件をクライアントに渡してフィルタする)。表示時のみ取得。
   const wbgtSpots = showWbgt
     ? await prisma.wbgtSpot.findMany({
-        select: { wbgtNo: true, prefectureName: true, subregionName: true, spotName: true },
+        select: {
+          wbgtNo: true,
+          prefectureName: true,
+          subregionName: true,
+          spotName: true,
+          source: true,
+        },
         orderBy: [{ prefectureName: 'asc' }, { subregionName: 'asc' }, { spotName: 'asc' }],
       })
     : [];
+  // 東京都の取得元 (環境省 / 東京暑さマップ)。観測点プルダウンとプレビューの出典表記に効く。
+  const tokyoWbgtSource = showWbgt ? await getTokyoWbgtSource() : 'MOE';
   // 担当者プルダウン用の候補 (グローバル管理者のみ表示)
   const globalAdmin = user.role === 'ADMIN';
   const assignableAdmins = globalAdmin ? await listAssignableAdmins() : [];
@@ -165,43 +174,11 @@ export default async function PlayerDetailPage({
       })
     : [];
   // 現在の表示プレビュー用 (選択中の都道府県/観測点の最新 WBGT)。
-  let wbgtPreview: { wbgtC: number; level: number; measuredAt: Date; label: string } | null = null;
-  if (showWbgt && wbgtConfig.prefecture) {
-    const cutoff = new Date(Date.now() - 3 * 60 * 60 * 1000);
-    if (wbgtConfig.spotCode) {
-      const sample = await prisma.wbgtSample.findFirst({
-        where: { wbgtNo: wbgtConfig.spotCode, measuredAt: { gte: cutoff } },
-        orderBy: { measuredAt: 'desc' },
-      });
-      const spot = wbgtSpots.find((s) => s.wbgtNo === wbgtConfig.spotCode);
-      if (sample) {
-        wbgtPreview = {
-          wbgtC: Math.round(sample.wbgtC * 10) / 10,
-          level: levelFromC(sample.wbgtC),
-          measuredAt: sample.measuredAt,
-          label: spot ? `${spot.spotName} 観測点` : `観測点 #${wbgtConfig.spotCode}`,
-        };
-      }
-    } else {
-      const prefCds = PREFECTURE_TO_PREF_CDS[wbgtConfig.prefecture];
-      const samples = await prisma.wbgtSample.findMany({
-        where: { prefCd: { in: prefCds }, measuredAt: { gte: cutoff } },
-        orderBy: { measuredAt: 'desc' },
-        take: 200,
-      });
-      if (samples.length > 0) {
-        const latestAt = samples[0]!.measuredAt;
-        const latestBatch = samples.filter((s) => s.measuredAt.getTime() === latestAt.getTime());
-        const maxC = Math.max(...latestBatch.map((s) => s.wbgtC));
-        wbgtPreview = {
-          wbgtC: Math.round(maxC * 10) / 10,
-          level: levelFromC(maxC),
-          measuredAt: latestAt,
-          label: `${wbgtConfig.prefecture} 内最大値`,
-        };
-      }
-    }
-  }
+  // 端末に実際に配る値と同じ計算を通す (lib/wbgt-resolve.ts)。
+  const wbgtPreview =
+    showWbgt && wbgtConfig.prefecture
+      ? await resolveWbgt(wbgtConfig, tokyoWbgtSource)
+      : null;
   // エリア入力の autocomplete 候補 (設置情報セクションは店舗管理者には出さないので取得もしない)
   const existingAreas = editor
     ? []
@@ -224,9 +201,7 @@ export default async function PlayerDetailPage({
 
   // 配信内容プレビューに重ねる WBGT オーバーレイ (WBGT が ON のときのみ)。
   // 実測値があればそれを、無ければ位置・見た目確認用のプレースホルダを表示する。
-  const wbgtSpotName = wbgtConfig.spotCode
-    ? wbgtSpots.find((s) => s.wbgtNo === wbgtConfig.spotCode)?.spotName ?? null
-    : null;
+  const wbgtSpotName = wbgtPreview?.spotName ?? null;
   const wbgtOverlay: WbgtPreviewOverlay | null =
     showWbgt && wbgtConfig.enabled && wbgtConfig.prefecture
       ? {
@@ -234,9 +209,10 @@ export default async function PlayerDetailPage({
           spotName: wbgtSpotName,
           wbgtC: wbgtPreview?.wbgtC ?? 28.5,
           level: (wbgtPreview?.level ?? 4) as 1 | 2 | 3 | 4 | 5,
-          levelLabel: wbgtPreview
-            ? LEVEL_LABEL[wbgtPreview.level as 1 | 2 | 3 | 4 | 5]
-            : LEVEL_LABEL[4],
+          levelLabel: wbgtPreview?.levelLabel ?? LEVEL_LABEL[4],
+          creditText:
+            wbgtPreview?.creditText ??
+            WBGT_SOURCE_META[sourceForPrefecture(wbgtConfig.prefecture, tokyoWbgtSource)].credit,
           showSpotName: wbgtConfig.showSpotName,
           showLevelLabel: wbgtConfig.showLevelLabel,
           showCredit: wbgtConfig.showCredit,
@@ -574,12 +550,13 @@ export default async function PlayerDetailPage({
         <div className="mt-4">
           <WbgtConfigForm
             // 保存後に key を変えて remount → 新しい initial 値を反映
-            key={`wbgt-form-${wbgtConfig.enabled}-${wbgtConfig.prefecture ?? 'none'}-${wbgtConfig.spotCode ?? 'pref'}-${wbgtConfig.mode}-${wbgtConfig.position}-${wbgtConfig.size}-${wbgtConfig.sizeScale}-${wbgtConfig.showSpotName}-${wbgtConfig.showLevelLabel}-${wbgtConfig.showCredit}`}
+            key={`wbgt-form-${wbgtConfig.enabled}-${wbgtConfig.prefecture ?? 'none'}-${wbgtConfig.spotCode ?? 'pref'}-${wbgtConfig.spotCodeJwa ?? 'pref'}-${tokyoWbgtSource}-${wbgtConfig.mode}-${wbgtConfig.position}-${wbgtConfig.size}-${wbgtConfig.sizeScale}-${wbgtConfig.showSpotName}-${wbgtConfig.showLevelLabel}-${wbgtConfig.showCredit}`}
             formAction={updatePlayerWbgtConfig.bind(null, player.id)}
             prefectures={PREFECTURES}
             initialEnabled={wbgtConfig.enabled}
             initialPrefecture={wbgtConfig.prefecture ?? null}
             initialSpotCode={wbgtConfig.spotCode ?? null}
+            initialSpotCodeJwa={wbgtConfig.spotCodeJwa ?? null}
             initialPosition={wbgtConfig.position}
             initialSize={wbgtConfig.size}
             initialSizeScale={wbgtConfig.sizeScale}
@@ -592,17 +569,20 @@ export default async function PlayerDetailPage({
             initialIntervalShowSec={wbgtConfig.intervalShowSec}
             initialAlertThreshold={wbgtConfig.alertThreshold}
             allSpots={wbgtSpots}
+            tokyoSource={tokyoWbgtSource}
+            sourceLabels={{
+              MOE: WBGT_SOURCE_META.MOE.label,
+              JWA_TOKYO: WBGT_SOURCE_META.JWA_TOKYO.label,
+            }}
             previewWbgtC={wbgtPreview?.wbgtC}
             previewLevel={wbgtPreview ? (wbgtPreview.level as 1 | 2 | 3 | 4 | 5) : undefined}
-            previewLevelLabel={
-              wbgtPreview ? LEVEL_LABEL[wbgtPreview.level as 1 | 2 | 3 | 4 | 5] : undefined
-            }
+            previewLevelLabel={wbgtPreview?.levelLabel}
             previewSlot={
               wbgtPreview && wbgtConfig.prefecture ? (
                 <div className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm">
                   <span className="font-medium">{wbgtPreview.label}</span> の最新値: {' '}
                   <span className="font-mono">{wbgtPreview.wbgtC.toFixed(1)}℃</span> · {' '}
-                  <span>{LEVEL_LABEL[wbgtPreview.level as 1 | 2 | 3 | 4 | 5]}</span>
+                  <span>{wbgtPreview.levelLabel}</span>
                   <span className="ml-2 text-xs text-neutral-500">
                     ({wbgtPreview.measuredAt.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })})
                   </span>

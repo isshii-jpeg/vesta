@@ -137,6 +137,7 @@ enum AuditAction {
   PLAYER_JS_EXECUTED          // JS Console から任意コード実行 (フルアクセス相当)
   PLAYLIST_ITEM_CHANGED       // プレイリスト内容の追加/削除/並べ替え/更新 (meta.op で区別)
   PLAYER_SETTINGS_CHANGED     // 端末設定 (割当/時間帯スロット/モード/スケジュール) の変更。meta.field と before/after
+  WBGT_SOURCE_CHANGED         // WBGT データ取得元の切替 (環境省 ⇄ 東京暑さマップ)。グローバル管理者のみ
   // オーディエンスデータアクセス (Phase 4)
   AUDIENCE_VIEWED
   AUDIENCE_EXPORTED
@@ -434,34 +435,51 @@ model PlayerCommand {
   @@index([issuedAt(sort: Desc)])
 }
 
-// 環境省 熱中症予防情報サイトから取り込んだ暑さ指数 (WBGT) 観測値。
-// cron で /api/v1/getSurveyData?location_type=3 を 30 分ごとに upsert する。
+// WBGT の取得元。lib/wbgt-source.ts の切替スイッチで選ぶ。
+//   MOE       … 環境省 熱中症予防情報サイト (全国 794 地点)。既定。
+//   JWA_TOKYO … 日本気象協会「東京暑さマップ」(東京都 62 区市町村)。東京都のみ。
+enum WbgtSource {
+  MOE
+  JWA_TOKYO
+}
+
+// 取り込んだ暑さ指数 (WBGT) の実況値。cron で 30 分ごとに upsert する。
+// 取得元は source 列で区別する (MOE / JWA_TOKYO)。
 model WbgtSample {
-  // wbgt_no (環境省地点番号, 5桁) + wbgt_date (観測日時) で一意
+  // 地点番号 + 観測日時で一意。
+  // wbgtNo は source をまたいで衝突しない: MOE は 5 桁の地点番号、
+  // JWA_TOKYO は 6 桁の全国地方公共団体コード (131016〜134210)。
+  // 取り込み側 (lib/wbgt-jwa.ts) でも範囲チェックしている。
   wbgtNo     Int
   measuredAt DateTime
-  prefCd     Int      // 環境省 pref_cd (1-2桁 mainland, 9194 for Okinawa)
-  wbgtC      Float    // 暑さ指数 (°C)
-  fetchedAt  DateTime @default(now())
+  prefCd     Int        // 環境省 pref_cd (1-2桁 mainland, 9194 for Okinawa)。JWA_TOKYO も東京の 44 を入れる
+  wbgtC      Float      // 暑さ指数 (°C)
+  source     WbgtSource @default(MOE)
+  fetchedAt  DateTime   @default(now())
 
   @@id([wbgtNo, measuredAt])
   @@index([prefCd, measuredAt(sort: Desc)])
+  @@index([source, prefCd, measuredAt(sort: Desc)])
 }
 
-// 観測点マスタ。環境省 wbgt_point_master CSV から週次で upsert する。
+// 観測点マスタ。
+//   MOE       … 環境省 wbgt_point_master CSV から週次で upsert
+//   JWA_TOKYO … lib/wbgt-jwa.ts の静的マスタ (62 区市町村、庁舎位置) から upsert
 // 都道府県内の選択候補と、ダッシュボードでの観測点名表示に使う。
 model WbgtSpot {
-  wbgtNo         Int    @id           // 環境省地点番号 (5桁、wbgt_no)
+  wbgtNo         Int        @id       // 地点番号 (MOE: 5桁 wbgt_no / JWA_TOKYO: 6桁 団体コード)
   prefectureName String                // 47 都道府県名 (例: "東京都", "北海道")
   regionName     String                // 地方 (例: "関東", "北海道")
-  subregionName  String                // 振興局/府県 (例: "東京", "宗谷")
-  spotName       String                // 観測所名 (例: "東京", "宗谷岬")
-  location       String                // 所在地 (例: "新宿区百人町")
+  subregionName  String                // 振興局/府県 (例: "東京", "宗谷", "東京23区")
+  spotName       String                // 観測所名 (例: "東京", "宗谷岬", "新宿区")
+  location       String                // 所在地 (例: "新宿区百人町", "新宿区役所")
   latitude       Float?                // 緯度 (10進)
   longitude      Float?                // 経度 (10進)
   prefCds        Int[]                 // 環境省 pref_cd (通常 1 つだが将来複数対応)
+  source         WbgtSource @default(MOE)
 
   @@index([prefectureName])
+  @@index([source, prefectureName])
 }
 
 model Playlist {
@@ -637,4 +655,15 @@ model Invoice {
 
   @@index([advertiserOrgId, periodStart])
   @@index([status])
+}
+
+// システム全体の設定を 1 行 1 キーで持つ汎用テーブル。
+// 組織やユーザに紐づかない「グローバル管理者だけが触れるスイッチ」置き場。
+// 値の形はキーごとに lib/app-settings.ts の zod スキーマで縛る。
+model AppSetting {
+  key            String   @id
+  valueJson      Json     @default("{}")
+  updatedAt      DateTime @updatedAt
+  updatedById    String?
+  updatedByEmail String?
 }

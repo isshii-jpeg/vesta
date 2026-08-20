@@ -1,6 +1,6 @@
 'use client';
 
-// 環境省 WBGT (暑さ指数) を画面隅に出すバッジ。
+// WBGT (暑さ指数) を画面隅に出すバッジ。
 // Player runtime と admin プレビューの両方で使う。
 //
 // - container は absolute / fixed どちらの親にも乗せられるよう position は指定しない。
@@ -21,11 +21,16 @@ export type WbgtBadgeProps = {
   showSpotName: boolean;
   showLevelLabel: boolean;
   showCredit: boolean;
+  // 出典表記。取得元 (環境省 / 東京暑さマップ) で文言が変わるのでサーバから渡す。
+  // 未指定なら環境省 (長らく唯一の取得元だった) にフォールバックする。
+  creditText?: string;
   // バッジ全体の倍率 (1 vmin に対する係数)
   scale: number;
   // 親要素のサイズに対する単位。サイネージは vmin、プレビューは em が便利
   unit?: 'vmin' | 'em';
 };
+
+export const DEFAULT_WBGT_CREDIT = 'データ提供: 環境省 熱中症予防情報サイト';
 
 const LEVEL_COLORS: Record<number, { bg: string; fg: string }> = {
   1: { bg: '#0091BB', fg: '#FFFFFF' },
@@ -44,6 +49,7 @@ export function WbgtBadge({
   showSpotName,
   showLevelLabel,
   showCredit,
+  creditText,
   scale,
   unit = 'vmin',
 }: WbgtBadgeProps) {
@@ -99,7 +105,7 @@ export function WbgtBadge({
             marginTop: `${0.3 * scale}${u}`,
           }}
         >
-          データ提供: 環境省 熱中症予防情報サイト
+          {creditText ?? DEFAULT_WBGT_CREDIT}
         </div>
       )}
     </div>
