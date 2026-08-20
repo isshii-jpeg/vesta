@@ -4,12 +4,22 @@ import { useMemo, useState } from 'react';
 import { WbgtBadge, badgePositionStyle } from '@/components/wbgt-badge';
 import { SubmitButton } from '@/components/submit-button';
 
+export type WbgtSourceId = 'MOE' | 'JWA_TOKYO';
+
 export type WbgtSpotOption = {
   wbgtNo: number;
   prefectureName: string;
   subregionName: string;
   spotName: string;
+  source: WbgtSourceId;
 };
+
+// 東京都だけ取得元を選べる。他県は常に環境省。
+const SWITCHABLE_PREFECTURE = '東京都';
+
+function sourceFor(prefecture: string, tokyoSource: WbgtSourceId): WbgtSourceId {
+  return prefecture === SWITCHABLE_PREFECTURE ? tokyoSource : 'MOE';
+}
 
 type Mode = 'ALWAYS' | 'BETWEEN_ADS' | 'INTERVAL' | 'ALERT_ONLY';
 type Position = 'TOP_RIGHT' | 'BOTTOM_RIGHT' | 'TOP_LEFT' | 'BOTTOM_LEFT';
@@ -22,7 +32,10 @@ type Props = {
   prefectures: readonly string[];
   initialEnabled?: boolean;
   initialPrefecture?: string | null;
+  // 観測点はコード体系が取得元ごとに違うので、スロットを分けて両方保持する。
+  // 表示・編集するのは今アクティブな取得元のほうだけで、もう一方は素通しで保存する。
   initialSpotCode?: number | null;
+  initialSpotCodeJwa?: number | null;
   initialPosition?: Position;
   initialSize?: Size;
   initialSizeScale?: number;
@@ -36,6 +49,10 @@ type Props = {
   initialAlertThreshold?: number;
   // 全観測点 (フィルタはクライアントで実施)。47都道府県 × 平均 18 spot ≒ 865 件、軽量。
   allSpots: WbgtSpotOption[];
+  // 東京都の現在の取得元。グローバル管理者が /admin/system/wbgt-source で切り替える。
+  tokyoSource: WbgtSourceId;
+  // 取得元ごとの表示名 (出典表記の案内に使う)
+  sourceLabels: Record<WbgtSourceId, string>;
   // プレビュー用の現在値 (DB から拾った最新)。無ければサンプル値で描画。
   previewWbgtC?: number;
   previewLevel?: 1 | 2 | 3 | 4 | 5;
@@ -53,6 +70,7 @@ export function WbgtConfigForm({
   initialEnabled = false,
   initialPrefecture,
   initialSpotCode,
+  initialSpotCodeJwa,
   initialPosition = 'TOP_RIGHT',
   initialSize = 'M',
   initialSizeScale = 1,
@@ -65,6 +83,8 @@ export function WbgtConfigForm({
   initialIntervalShowSec = 30,
   initialAlertThreshold = 3,
   allSpots,
+  tokyoSource,
+  sourceLabels,
   previewWbgtC,
   previewLevel,
   previewLevelLabel,
@@ -75,6 +95,9 @@ export function WbgtConfigForm({
   const [spotCode, setSpotCode] = useState<string>(
     initialSpotCode ? String(initialSpotCode) : '',
   );
+  const [spotCodeJwa, setSpotCodeJwa] = useState<string>(
+    initialSpotCodeJwa ? String(initialSpotCodeJwa) : '',
+  );
   const [position, setPosition] = useState<Position>(initialPosition);
   const [size, setSize] = useState<Size>(initialSize);
   const [sizeScale, setSizeScale] = useState<number>(initialSizeScale);
@@ -83,25 +106,32 @@ export function WbgtConfigForm({
   const [showCredit, setShowCredit] = useState<boolean>(initialShowCredit);
   const [mode, setMode] = useState<Mode>(initialMode);
 
+  // いま編集対象になっている取得元と、その観測点スロット
+  const activeSource = sourceFor(prefecture, tokyoSource);
+  const activeSpotCode = activeSource === 'JWA_TOKYO' ? spotCodeJwa : spotCode;
+  const setActiveSpotCode = activeSource === 'JWA_TOKYO' ? setSpotCodeJwa : setSpotCode;
+
   // プレビューの効きを示すための仮の観測点名
   const previewSpotName = useMemo(() => {
-    if (!spotCode || !prefecture) return null;
-    const spot = allSpots.find((s) => s.wbgtNo === Number(spotCode));
+    if (!activeSpotCode || !prefecture) return null;
+    const spot = allSpots.find(
+      (s) => s.source === activeSource && s.wbgtNo === Number(activeSpotCode),
+    );
     return spot?.spotName ?? null;
-  }, [spotCode, prefecture, allSpots]);
+  }, [activeSpotCode, activeSource, prefecture, allSpots]);
 
   const previewScale = SIZE_PRESET_SCALE[size] * sizeScale;
 
   const spotsForPref = useMemo(() => {
     if (!prefecture) return [] as WbgtSpotOption[];
     return allSpots
-      .filter((s) => s.prefectureName === prefecture)
+      .filter((s) => s.prefectureName === prefecture && s.source === activeSource)
       .sort((a, b) =>
         a.subregionName === b.subregionName
           ? a.spotName.localeCompare(b.spotName, 'ja')
           : a.subregionName.localeCompare(b.subregionName, 'ja'),
       );
-  }, [prefecture, allSpots]);
+  }, [prefecture, activeSource, allSpots]);
 
   const missingPrefectureWhenEnabled = enabled && !prefecture;
   const canSubmit = !missingPrefectureWhenEnabled;
@@ -130,6 +160,7 @@ export function WbgtConfigForm({
           onChange={(e) => {
             setPrefecture(e.target.value);
             setSpotCode('');
+            setSpotCodeJwa('');
           }}
           className={
             'mt-1 block w-full rounded-md border px-3 py-2 text-sm ' +
@@ -153,15 +184,21 @@ export function WbgtConfigForm({
       </label>
 
       <label className="block">
-        <span className="text-sm font-medium">観測点 (任意)</span>
+        <span className="text-sm font-medium">
+          {activeSource === 'JWA_TOKYO' ? '区市町村 (任意)' : '観測点 (任意)'}
+        </span>
+        {/* 名前を取得元ごとに変えて、選ばれていない側のスロットは hidden で素通しする。
+            こうしておくと取得元を行き来しても相手側の選択が消えない。 */}
         <select
-          name="spotCode"
-          value={spotCode}
-          onChange={(e) => setSpotCode(e.target.value)}
+          name={activeSource === 'JWA_TOKYO' ? 'spotCodeJwa' : 'spotCode'}
+          value={activeSpotCode}
+          onChange={(e) => setActiveSpotCode(e.target.value)}
           disabled={!prefecture}
           className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-50 disabled:text-neutral-400"
         >
-          <option value="">都道府県内で最大値 (推奨)</option>
+          <option value="">
+            {activeSource === 'JWA_TOKYO' ? '東京都内で最大値 (推奨)' : '都道府県内で最大値 (推奨)'}
+          </option>
           {spotsForPref.map((s) => (
             <option key={s.wbgtNo} value={s.wbgtNo}>
               {s.subregionName !== prefecture.replace(/[県都府]$/, '') &&
@@ -171,9 +208,20 @@ export function WbgtConfigForm({
             </option>
           ))}
         </select>
+        <input
+          type="hidden"
+          name={activeSource === 'JWA_TOKYO' ? 'spotCode' : 'spotCodeJwa'}
+          value={activeSource === 'JWA_TOKYO' ? spotCode : spotCodeJwa}
+        />
         <span className="mt-1 block text-xs text-neutral-500">
-          指定なし: 都道府県内の最も高い WBGT を表示 (警戒寄り)。
-          観測点を指定すると、その地点 1 つの値のみを表示。
+          指定なし: {activeSource === 'JWA_TOKYO' ? '東京都内' : '都道府県内'}の最も高い WBGT
+          を表示 (警戒寄り)。指定すると、その地点 1 つの値のみを表示。
+        </span>
+        <span className="mt-1 block text-xs text-neutral-500">
+          データ取得元: {sourceLabels[activeSource]}
+          {prefecture === SWITCHABLE_PREFECTURE
+            ? ' (東京都はグローバル管理者が取得元を切り替えられます)'
+            : ''}
         </span>
       </label>
 

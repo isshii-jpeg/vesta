@@ -1,0 +1,81 @@
+// システム全体の設定 (AppSetting テーブル) への型付きアクセス。
+//
+// 組織にもユーザにも紐づかない「グローバル管理者だけが触るスイッチ」を 1 行 1 キーで持つ。
+// 値の形はキーごとに zod スキーマで縛り、読み出し時にパースに失敗したら既定値へフォールバック
+// する (壊れた設定行で管理画面ごと落とさないため)。
+//
+// 追加するときは SETTING_SPECS にキーとスキーマと既定値を足すだけでよい。
+
+import { z } from 'zod';
+import { prisma } from './prisma';
+import type { AuthedUser } from './auth';
+
+// ── キー定義 ────────────────────────────────────────────────
+
+// 東京都の WBGT をどこから取るか。
+//   MOE       … 環境省 熱中症予防情報サイト (既定)
+//   JWA_TOKYO … 日本気象協会「東京暑さマップ」
+export const WbgtTokyoSourceSchema = z.object({
+  source: z.enum(['MOE', 'JWA_TOKYO']).default('MOE'),
+});
+export type WbgtTokyoSourceSetting = z.infer<typeof WbgtTokyoSourceSchema>;
+
+const SETTING_SPECS = {
+  'wbgt.tokyoSource': {
+    schema: WbgtTokyoSourceSchema,
+    fallback: { source: 'MOE' } as WbgtTokyoSourceSetting,
+  },
+} as const;
+
+export type SettingKey = keyof typeof SETTING_SPECS;
+type SettingValue<K extends SettingKey> = z.infer<(typeof SETTING_SPECS)[K]['schema']>;
+
+// ── 読み書き ────────────────────────────────────────────────
+
+export type SettingRecord<K extends SettingKey> = {
+  value: SettingValue<K>;
+  updatedAt: Date | null;
+  updatedByEmail: string | null;
+};
+
+export async function readSetting<K extends SettingKey>(key: K): Promise<SettingRecord<K>> {
+  const spec = SETTING_SPECS[key];
+  const row = await prisma.appSetting.findUnique({ where: { key } });
+  if (!row) {
+    return { value: spec.fallback as SettingValue<K>, updatedAt: null, updatedByEmail: null };
+  }
+  const parsed = spec.schema.safeParse(row.valueJson);
+  return {
+    value: (parsed.success ? parsed.data : spec.fallback) as SettingValue<K>,
+    updatedAt: row.updatedAt,
+    updatedByEmail: row.updatedByEmail,
+  };
+}
+
+// 値だけ欲しいとき用のショートカット。
+export async function getSetting<K extends SettingKey>(key: K): Promise<SettingValue<K>> {
+  return (await readSetting(key)).value;
+}
+
+export async function writeSetting<K extends SettingKey>(
+  key: K,
+  value: SettingValue<K>,
+  user: AuthedUser | null,
+): Promise<void> {
+  // 呼び出し側の型が緩くても壊れた値を書かないよう、保存前にもう一度パースする。
+  const parsed = SETTING_SPECS[key].schema.parse(value);
+  await prisma.appSetting.upsert({
+    where: { key },
+    create: {
+      key,
+      valueJson: parsed,
+      updatedById: user?.id ?? null,
+      updatedByEmail: user?.email ?? null,
+    },
+    update: {
+      valueJson: parsed,
+      updatedById: user?.id ?? null,
+      updatedByEmail: user?.email ?? null,
+    },
+  });
+}

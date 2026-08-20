@@ -106,6 +106,12 @@ export const PlayerConfigSchema = z.object({
     .object({
       prefecture: z.string(),
       spotName: z.string().optional(),
+      // 取得元。'MOE' = 環境省、'JWA_TOKYO' = 東京暑さマップ (日本気象協会)。
+      // 旧端末との互換のため任意。未指定なら環境省とみなす。
+      source: z.enum(['MOE', 'JWA_TOKYO']).optional(),
+      // バッジに出す出典表記。取得元によって変わるのでサーバから文言ごと渡す。
+      // 未指定なら端末側が環境省の文言にフォールバックする。
+      creditText: z.string().optional(),
       wbgtC: z.number(),
       level: z.number().int().min(1).max(5),
       levelLabel: z.string(),

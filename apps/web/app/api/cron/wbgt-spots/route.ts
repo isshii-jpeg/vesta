@@ -1,6 +1,8 @@
 // POST /api/cron/wbgt-spots
 //
-// 環境省 観測点マスタ CSV を取り込んで WbgtSpot テーブルに upsert する。
+// 観測点マスタを WbgtSpot テーブルに取り込む。
+//   環境省       … 観測点マスタ CSV (外部取得)
+//   東京暑さマップ … lib/wbgt-jwa.ts の静的な 62 区市町村マスタ (外部アクセス無し)
 // マスタは年に数回しか更新されないので週1 cron で十分。手動でも叩ける。
 //
 // URL: https://www.wbgt.env.go.jp/man15NH/wbgt_point_master-{YYYYMMDD}.csv
@@ -10,6 +12,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { parseSpotMasterCsv, PREFECTURE_TO_PREF_CDS } from '@/lib/wbgt';
+import { syncJwaTokyoSpots } from '@/lib/wbgt-ingest';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -36,6 +39,7 @@ async function ingest() {
   // 全削除 + createMany で一気に書き直す。
   // マスタは月次更新なので一旦消して入れ直しても運用上問題ない。
   // (個別 upsert を 865 回回すと serverless 関数のタイムアウトに当たる)
+  // 削除は source='MOE' に限定する。絞らないと東京暑さマップ側の 62 行まで消える。
   const data = spots.map((s) => ({
     wbgtNo: s.wbgtNo,
     prefectureName: s.prefectureName,
@@ -46,14 +50,19 @@ async function ingest() {
     latitude: s.latitude,
     longitude: s.longitude,
     prefCds: PREFECTURE_TO_PREF_CDS[s.prefectureName] ?? [],
+    source: 'MOE' as const,
   }));
 
   await prisma.$transaction([
-    prisma.wbgtSpot.deleteMany({}),
+    prisma.wbgtSpot.deleteMany({ where: { source: 'MOE' } }),
     prisma.wbgtSpot.createMany({ data }),
   ]);
 
-  return { written: data.length, totalRows: spots.length };
+  // 東京暑さマップ側は静的マスタなので、取得元スイッチの状態に関わらず常に揃えておく。
+  // 先に用意しておけば、切り替えた瞬間に観測点プルダウンが空にならない。
+  const jwa = await syncJwaTokyoSpots();
+
+  return { written: data.length, totalRows: spots.length, jwaTokyoWritten: jwa.written };
 }
 
 export async function POST(request: Request) {

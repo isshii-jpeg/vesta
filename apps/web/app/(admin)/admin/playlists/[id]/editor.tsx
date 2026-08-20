@@ -39,6 +39,8 @@ export type WbgtPreviewOverlay = {
   showSpotName: boolean;
   showLevelLabel: boolean;
   showCredit: boolean;
+  // 取得元に応じた出典表記。端末に配るものと同じ文言をプレビューでも出す。
+  creditText?: string;
   position: 'TOP_RIGHT' | 'BOTTOM_RIGHT' | 'TOP_LEFT' | 'BOTTOM_LEFT';
   scale: number; // resolveScale() の結果 (vmin 倍率)
 };
@@ -658,6 +660,7 @@ function PreviewPanel({
               showSpotName={wbgtOverlay.showSpotName}
               showLevelLabel={wbgtOverlay.showLevelLabel}
               showCredit={wbgtOverlay.showCredit}
+              creditText={wbgtOverlay.creditText}
               scale={wbgtOverlay.scale * 0.5}
               unit="em"
             />

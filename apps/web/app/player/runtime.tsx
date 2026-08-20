@@ -236,7 +236,8 @@ function MediaSlot({
   );
 }
 
-// 環境省 WBGT (暑さ指数) オーバーレイ。表示要素・サイズは管理画面で制御。
+// WBGT (暑さ指数) オーバーレイ。表示要素・サイズは管理画面で制御。
+// 出典表記 (creditText) は取得元によって変わるのでサーバから文言ごと降ってくる。
 // 実際のバッジ描画は components/wbgt-badge.tsx に寄せて、admin プレビューと共用する。
 import { WbgtBadge, badgePositionStyle } from '@/components/wbgt-badge';
 import { resolveScale } from '@/lib/wbgt';
@@ -318,6 +319,7 @@ function WbgtOverlay({ payload, step }: { payload: WbgtPayload; step: number }) 
         showSpotName={payload.showSpotName}
         showLevelLabel={payload.showLevelLabel}
         showCredit={payload.showCredit}
+        creditText={payload.creditText}
         scale={scale}
         unit="vmin"
       />

@@ -287,6 +287,7 @@ const WbgtFormSchema = z.object({
   enabled: z.string().optional(),
   prefecture: z.string().optional(),
   spotCode: z.string().optional(),
+  spotCodeJwa: z.string().optional(),
   position: z.enum(['TOP_RIGHT', 'BOTTOM_RIGHT', 'TOP_LEFT', 'BOTTOM_LEFT']).optional(),
   size: z.enum(['S', 'M', 'L', 'XL']).optional(),
   sizeScale: z.coerce.number().min(0.5).max(3).optional(),
@@ -308,6 +309,7 @@ export async function updatePlayerWbgtConfig(playerId: string, formData: FormDat
     enabled: formData.get('enabled') ?? undefined,
     prefecture: formData.get('prefecture') ?? undefined,
     spotCode: formData.get('spotCode') ?? undefined,
+    spotCodeJwa: formData.get('spotCodeJwa') ?? undefined,
     position: formData.get('position') ?? undefined,
     size: formData.get('size') ?? undefined,
     sizeScale: formData.get('sizeScale') ?? undefined,
@@ -332,24 +334,31 @@ export async function updatePlayerWbgtConfig(playerId: string, formData: FormDat
     throw new Error('表示するには都道府県を選択してください');
   }
 
-  // spotCode が指定されていれば、その観測点が選択中の都道府県内に存在することを確認する
-  let spotCode: number | null = null;
-  if (parsed.data.spotCode && parsed.data.spotCode !== '') {
-    const parsedCode = parseInt(parsed.data.spotCode, 10);
-    if (!Number.isFinite(parsedCode)) throw new Error('観測点コードが不正です');
-    if (prefecture) {
-      const spot = await prisma.wbgtSpot.findUnique({ where: { wbgtNo: parsedCode } });
-      if (!spot || spot.prefectureName !== prefecture) {
-        throw new Error('選択された観測点はその都道府県に属していません');
-      }
+  // 観測点は取得元ごとにコード体系が違うので、スロットを 2 つ持って両方保存する。
+  // 表示に使うのは lib/wbgt-resolve.ts が現在の取得元に応じて選んだほうだけ。
+  // 片方だけ上書きすると取得元を戻したときに選択が消えるので、必ず両方通す。
+  const resolveSpot = async (
+    raw: string | undefined,
+    source: 'MOE' | 'JWA_TOKYO',
+  ): Promise<number | null> => {
+    if (!raw || raw === '') return null;
+    const code = parseInt(raw, 10);
+    if (!Number.isFinite(code)) throw new Error('観測点コードが不正です');
+    if (!prefecture) return code;
+    const spot = await prisma.wbgtSpot.findFirst({ where: { wbgtNo: code, source } });
+    if (!spot || spot.prefectureName !== prefecture) {
+      throw new Error('選択された観測点はその都道府県に属していません');
     }
-    spotCode = parsedCode;
-  }
+    return code;
+  };
+  const spotCode = await resolveSpot(parsed.data.spotCode, 'MOE');
+  const spotCodeJwa = await resolveSpot(parsed.data.spotCodeJwa, 'JWA_TOKYO');
 
   const config = WbgtConfigSchema.parse({
     enabled,
     prefecture,
     spotCode,
+    spotCodeJwa,
     position: parsed.data.position ?? 'TOP_RIGHT',
     size: parsed.data.size ?? 'M',
     sizeScale: parsed.data.sizeScale ?? 1,

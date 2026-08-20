@@ -1,4 +1,10 @@
-// 環境省 熱中症予防情報サイト WBGT (暑さ指数) 連携。
+// WBGT (暑さ指数) の共通ロジック + 環境省 熱中症予防情報サイト連携。
+//
+// 取得元は 2 つある (lib/wbgt-source.ts のスイッチで切り替える):
+//   MOE       … 環境省 熱中症予防情報サイト。全国 794 地点。既定。
+//   JWA_TOKYO … 日本気象協会「東京暑さマップ」。東京都 62 区市町村。lib/wbgt-jwa.ts
+//
+// 以下は MOE 側の実装。
 //
 // API:
 //   - 仕様書: https://www.wbgt.env.go.jp/man15NH/wbgt_data_api_service_manual.pdf
@@ -69,7 +75,51 @@ export const PREFECTURE_TO_PREF_CDS: Record<Prefecture, number[]> = {
   '沖縄県': [9194],
 };
 
+// ── 取得元 (source) ────────────────────────────────────────
+//
+// Prisma の WbgtSource enum と同じ値。クライアントコンポーネントからも参照するので
+// @prisma/client を引き込まずに済むよう、ここでは素の union で定義している。
+
+export type WbgtSourceId = 'MOE' | 'JWA_TOKYO';
+
+export type WbgtSourceMeta = {
+  id: WbgtSourceId;
+  label: string;
+  provider: string;
+  /** バッジに焼く出典表記。表示 ON のとき必ずこの文言を出す */
+  credit: string;
+  /** カバー範囲の説明 (管理画面用) */
+  coverage: string;
+  siteUrl: string;
+};
+
+export const WBGT_SOURCE_META: Record<WbgtSourceId, WbgtSourceMeta> = {
+  MOE: {
+    id: 'MOE',
+    label: '環境省 熱中症予防情報サイト',
+    provider: '環境省',
+    credit: 'データ提供: 環境省 熱中症予防情報サイト',
+    coverage: '全国 47 都道府県 / 794 観測地点 (東京都は 13 地点)',
+    siteUrl: 'https://www.wbgt.env.go.jp/',
+  },
+  JWA_TOKYO: {
+    id: 'JWA_TOKYO',
+    label: '東京暑さマップ (日本気象協会)',
+    provider: '日本気象協会',
+    credit: 'データ提供: 東京暑さマップ (日本気象協会)',
+    coverage: '東京都のみ / 62 区市町村 (庁舎位置)',
+    siteUrl: 'https://micos-sc.jwa.or.jp/tokyo-wbgt/',
+  },
+};
+
+// JWA_TOKYO に切り替えられる唯一の都道府県。他県は常に MOE。
+export const JWA_TOKYO_PREFECTURE: Prefecture = '東京都';
+
 // WBGT 警戒レベル (°C → level 1-5)。環境省「日常生活に関する指針」準拠。
+//
+// 注: 東京暑さマップの凡例は 33 (極めて危険) / 35 (災害級の危険) を足した 7 段階だが、
+// 端末に流す level は PlayerConfig の契約で 1-5 に固定されている。段階を増やすと
+// 既存端末が解釈できないため、どちらの取得元でもこの 5 段階に丸める。
 //   1: ほぼ安全 (<21)
 //   2: 注意 (21-25)
 //   3: 警戒 (25-28)
@@ -123,7 +173,13 @@ export const WbgtConfigSchema = z.object({
   prefecture: z.enum(PREFECTURES).optional(),
   // 観測点コード。指定があれば、その地点の値を使う。
   // null/undefined なら都道府県内全観測点の最大値 (安全側) を使う。
+  //
+  // 取得元ごとにコード体系が違う (環境省=5桁の地点番号 / 東京暑さマップ=6桁の団体コード)
+  // ため、スロットを分けて両方保持する。切替時に相手側の選択を壊さないので、
+  // 行ったり来たりしても元の観測点に戻る。
   spotCode: z.number().int().nullable().optional(),
+  // 東京暑さマップを使うときの区市町村コード。東京都以外では使わない。
+  spotCodeJwa: z.number().int().nullable().optional(),
   position: z.enum(['TOP_RIGHT', 'BOTTOM_RIGHT', 'TOP_LEFT', 'BOTTOM_LEFT']).default('TOP_RIGHT'),
   // 元: S/M/L のプリセット (XL を追加)。後付けの sizeScale が優先される。
   size: z.enum(['S', 'M', 'L', 'XL']).default('M'),
@@ -159,6 +215,11 @@ export function resolveScale(cfg: { size: WbgtConfig['size']; sizeScale?: number
   return SIZE_PRESET_SCALE[cfg.size] * (cfg.sizeScale ?? 1);
 }
 
+// いま有効な取得元に対応する観測点コードを返す。null なら都道府県内最大値モード。
+export function activeSpotCode(cfg: WbgtConfig, source: WbgtSourceId): number | null {
+  return (source === 'JWA_TOKYO' ? cfg.spotCodeJwa : cfg.spotCode) ?? null;
+}
+
 export function parseWbgtConfig(raw: unknown): WbgtConfig {
   const r = WbgtConfigSchema.safeParse(raw ?? {});
   if (r.success) return r.data;
@@ -182,7 +243,9 @@ export function parseWbgtConfig(raw: unknown): WbgtConfig {
 export type WbgtPlayerPayload = {
   enabled: boolean;
   prefecture: Prefecture;
-  spotName?: string; // spotCode が指定されていれば観測所名 (UI 表示用)
+  spotName?: string; // 観測点指定なら観測所名 (UI 表示用)
+  source: WbgtSourceId;
+  creditText: string;
   wbgtC: number;
   level: WbgtLevel;
   levelLabel: string;

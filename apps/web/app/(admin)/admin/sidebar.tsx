@@ -53,7 +53,10 @@ function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
     });
     sections.push({
       heading: 'システム',
-      items: [{ href: '/admin/admins', label: '管理者' }],
+      items: [
+        { href: '/admin/admins', label: '管理者' },
+        { href: '/admin/system/wbgt-source', label: 'WBGT データ取得元' },
+      ],
     });
   }
   return sections;
