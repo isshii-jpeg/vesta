@@ -10,12 +10,26 @@
 //   握ったまま動いている。署名 URL は 1 時間で変わるので指紋には含めない。
 //   また署名失敗で一時的に脱落したアイテムでも指紋が揺れないよう、指紋は「配信意図
 //   のあるアイテム列」(status/campaign フィルタ後・署名前) に対して計算する。
+//
+// 運営広告の挿入について:
+//   プレイリスト本体 (ローカル管理者のコンテンツ) の合間に、InsertionAd プールの広告を
+//   ここで差し込んでから配る。頻度と除外の判定は lib/ad-insertion.ts。指紋は挿入後の
+//   列に対して計算するので、挿入設定を変えれば指紋も変わり、同期状態の突き合わせに乗る。
 
 import { prisma } from './prisma';
 import { createAdminClient } from './supabase/admin';
 import { isWithinSchedule, parseSchedule } from './schedule';
 import { parsePlaylistSlots, currentSlot } from './playlist-slots';
-import type { Ad, Campaign, MediaType, Transition } from '@prisma/client';
+import { getSetting } from './app-settings';
+import {
+  composeWithInsertions,
+  decideInsertion,
+  parseInsertionOverride,
+  weightedCycle,
+  type InsertionDecision,
+  type InsertionOffReason,
+} from './ad-insertion';
+import type { Ad, Campaign, MediaType, PlayerTier, Transition } from '@prisma/client';
 
 export const SIGNED_URL_TTL_SEC = 60 * 60; // 1h
 
@@ -38,6 +52,34 @@ export type ResolvedItem = {
   durationSec: number;
   orderIndex: number;
   transition: Transition;
+  // 運営広告として挿入されたアイテム (プレイリスト本体には存在しない)
+  inserted: boolean;
+};
+
+// 運営広告の挿入がこの端末にどう効いたか。管理画面の表示用。
+export type InsertionSummary =
+  | { active: false; reason: InsertionOffReason }
+  | {
+      active: true;
+      source: 'OVERRIDE' | 'BAND' | 'BASE';
+      everyN: number;
+      adsPerBreak: number;
+      // 合成後の 1 ループに含まれる本数
+      localCount: number;
+      insertedCount: number;
+      // 今この端末に出せる広告の種類数
+      poolSize: number;
+    };
+
+// resolvePlayerPlaylist が端末について知る必要のある列。
+// 除外フラグを渡し忘れると契約違反の配信になるので、省略可能にはしない。
+export type PlaylistTarget = {
+  playlistSlotsJson: unknown;
+  assignedPlaylistId: string | null;
+  tier: PlayerTier;
+  createdById: string | null;
+  adInsertionExcluded: boolean;
+  adInsertionOverrideJson: unknown;
 };
 
 // 配信意図はあるのに端末へ送れなかったアイテム。黙って捨てると
@@ -58,7 +100,46 @@ export type ResolvedPlaylist = {
   fingerprint: string;
   items: ResolvedItem[];
   dropped: DroppedItem[];
+  insertion: InsertionSummary;
 };
+
+const DELIVERABLE_STATUSES = ['APPROVED', 'SCHEDULED', 'LIVE'] as const;
+
+// この端末への挿入可否と頻度を決める (プールの中身はまだ見ない)。
+async function decideInsertionFor(player: PlaylistTarget, now: Date): Promise<InsertionDecision> {
+  const [rules, owner] = await Promise.all([
+    getSetting('adInsertion.rules'),
+    player.createdById
+      ? prisma.user.findUnique({
+          where: { id: player.createdById },
+          select: { adFreeContract: true },
+        })
+      : null,
+  ]);
+  return decideInsertion(
+    rules,
+    {
+      excludedPlayer: player.adInsertionExcluded,
+      excludedContract: owner?.adFreeContract === true,
+      override: parseInsertionOverride(player.adInsertionOverrideJson),
+    },
+    now,
+  );
+}
+
+// 今この端末に出せる挿入広告を、重みつきの出現順 1 周ぶんにして返す。
+async function loadInsertionCycle(tier: PlayerTier, now: Date): Promise<AdWithCampaign[]> {
+  const pool = await prisma.insertionAd.findMany({
+    where: { enabled: true, ad: { status: { in: [...DELIVERABLE_STATUSES] } } },
+    include: { ad: { include: { campaign: true } } },
+    // 並びを固定する (同じ設定なら同じ合成結果 = 同じ指紋になるように)
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  const eligible = pool.filter(
+    (p) => (p.tiers.length === 0 || p.tiers.includes(tier)) && isAdRunning(p.ad, now),
+  );
+  return weightedCycle(eligible.map((p) => ({ item: p.ad, weight: p.weight })));
+}
 
 // FNV-1a 32bit。暗号用途ではなく「変わったかどうか」の判定にしか使わない。
 // 端末側では再計算せずサーバの値をそのまま echo させるので、実装は1箇所で足りる。
@@ -94,7 +175,7 @@ export function playlistIdForPlayer(
 }
 
 export async function resolvePlayerPlaylist(
-  player: { playlistSlotsJson: unknown; assignedPlaylistId: string | null },
+  player: PlaylistTarget,
   now: Date,
 ): Promise<ResolvedPlaylist | null> {
   const { playlistId, fromSlot } = playlistIdForPlayer(player, now);
@@ -106,13 +187,71 @@ export async function resolvePlayerPlaylist(
       items: {
         include: { ad: { include: { campaign: true } } },
         orderBy: { orderIndex: 'asc' },
-        where: { ad: { status: { in: ['APPROVED', 'SCHEDULED', 'LIVE'] } } },
+        where: { ad: { status: { in: [...DELIVERABLE_STATUSES] } } },
       },
     },
   });
   if (!pl) return null;
 
-  const intended = pl.items.filter((it) => isAdRunning(it.ad, now));
+  const local = pl.items.filter((it) => isAdRunning(it.ad, now));
+
+  // ── 運営広告の挿入 ──
+  type Intended = {
+    adId: string;
+    ad: AdWithCampaign;
+    orderIndex: number;
+    durationOverride: number | null;
+    transition: Transition;
+    inserted: boolean;
+  };
+  let intended: Intended[] = local.map((it) => ({
+    adId: it.adId,
+    ad: it.ad,
+    orderIndex: it.orderIndex,
+    durationOverride: it.durationOverride,
+    transition: it.transition,
+    inserted: false,
+  }));
+  let insertion: InsertionSummary;
+  const decision = await decideInsertionFor(player, now);
+  if (!decision.active) {
+    insertion = decision;
+  } else if (local.length === 0) {
+    // ローカルコンテンツが無い端末を広告だけの画面にはしない
+    insertion = { active: false, reason: 'NO_LOCAL' };
+  } else {
+    const cycle = await loadInsertionCycle(player.tier, now);
+    if (cycle.length === 0) {
+      insertion = { active: false, reason: 'NO_ADS' };
+    } else {
+      const base = intended;
+      // 挿入が効いているときだけ orderIndex を合成後の位置に振り直す
+      // (挿入なしの端末は従来どおりの列・従来どおりの指紋のまま)。
+      intended = composeWithInsertions(base, cycle, decision).map((c, i) =>
+        c.kind === 'local'
+          ? { ...c.item, orderIndex: i }
+          : {
+              adId: c.item.id,
+              ad: c.item,
+              orderIndex: i,
+              durationOverride: null,
+              transition: 'NONE' as Transition,
+              inserted: true,
+            },
+      );
+      const insertedCount = intended.filter((it) => it.inserted).length;
+      insertion = {
+        active: true,
+        source: decision.source,
+        everyN: decision.everyN,
+        adsPerBreak: decision.adsPerBreak,
+        localCount: intended.length - insertedCount,
+        insertedCount,
+        poolSize: new Set(cycle.map((a) => a.id)).size,
+      };
+    }
+  }
+
   const fingerprint = fingerprintOf(
     pl.id,
     intended.map((it) => ({
@@ -150,6 +289,8 @@ export async function resolvePlayerPlaylist(
   for (const it of intended) {
     const url = signedByPath.get(it.ad.mediaUrl) ?? null;
     if (!url) {
+      // 挿入広告や周回展開で同じ素材が何度も出てくるので、報告は素材ごとに 1 回
+      if (dropped.some((d) => d.adId === it.adId)) continue;
       // ストレージに実体が無い / パス不整合。以前はここで黙って filter していたため、
       // 管理画面には出るのに端末には永久に来ない素材が観測不能だった。
       console.error('[player-config] sign failed, item dropped', {
@@ -172,6 +313,7 @@ export async function resolvePlayerPlaylist(
       durationSec: it.durationOverride ?? it.ad.durationSec,
       orderIndex: it.orderIndex,
       transition: it.transition,
+      inserted: it.inserted,
     });
   }
 
@@ -183,5 +325,6 @@ export async function resolvePlayerPlaylist(
     fingerprint,
     items,
     dropped,
+    insertion,
   };
 }

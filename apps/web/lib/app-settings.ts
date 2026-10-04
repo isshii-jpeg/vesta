@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { prisma } from './prisma';
 import type { AuthedUser } from './auth';
+import { AdInsertionRulesSchema, DEFAULT_AD_INSERTION_RULES } from './ad-insertion';
 
 // ── キー定義 ────────────────────────────────────────────────
 
@@ -24,6 +25,11 @@ const SETTING_SPECS = {
   'wbgt.tokyoSource': {
     schema: WbgtTokyoSourceSchema,
     fallback: { source: 'MOE' } as WbgtTokyoSourceSetting,
+  },
+  // 運営広告の挿入頻度ルール (lib/ad-insertion.ts)。既定は無効。
+  'adInsertion.rules': {
+    schema: AdInsertionRulesSchema,
+    fallback: DEFAULT_AD_INSERTION_RULES,
   },
 } as const;
 

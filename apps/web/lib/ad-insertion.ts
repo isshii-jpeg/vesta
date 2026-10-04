@@ -1,0 +1,217 @@
+// 運営広告の挿入 — 頻度ルールの評価と、プレイリストへの合成。
+//
+// ローカル管理者が組んだプレイリストの合間に、運営側の広告 (InsertionAd プール) を
+// サーバ側で差し込む。合成結果は /api/player/config がそのまま端末に配るので、
+// 端末側 (Web Player / Android) には挿入の概念が無く、変更も要らない。
+//
+// ここは DB に触らない純粋関数だけを置く (管理画面のクライアント側からも import する)。
+// DB からの読み出しと合成の呼び出しは lib/player-config.ts にある。
+//
+// 頻度の決まり方 (上が優先):
+//   1. 除外        … 端末フラグ (Player.adInsertionExcluded) または担当ローカル管理者の
+//                    契約フラグ (User.adFreeContract)。挿入しない。
+//   2. 全体スイッチ … rules.enabled が false なら誰にも挿入しない。
+//   3. 端末の上書き … Player.adInsertionOverrideJson に everyN があればそれ。
+//   4. 時間帯ルール … rules.timeBands のうち現在時刻 (JST) にマッチする先頭。
+//   5. 基本ルール   … rules.everyN / rules.adsPerBreak。
+
+import { z } from 'zod';
+
+const EveryN = z.number().int().min(1).max(50);
+const AdsPerBreak = z.number().int().min(1).max(5);
+
+// fromHour <= toHour なら同日内、fromHour > toHour なら overnight (playlist-slots と同じ)。
+export const InsertionBandSchema = z.object({
+  fromHour: z.number().int().min(0).max(24),
+  toHour: z.number().int().min(0).max(24),
+  // 0 = この時間帯は挿入しない
+  everyN: z.number().int().min(0).max(50),
+  adsPerBreak: AdsPerBreak.default(1),
+});
+export type InsertionBand = z.infer<typeof InsertionBandSchema>;
+
+export const AdInsertionRulesSchema = z.object({
+  // 全体スイッチ。既定は無効 (デプロイしただけでは誰の配信内容も変わらない)。
+  enabled: z.boolean().default(false),
+  // ローカルコンテンツ everyN 本ごとに、広告を adsPerBreak 本はさむ。
+  everyN: EveryN.default(3),
+  adsPerBreak: AdsPerBreak.default(1),
+  timeBands: z.array(InsertionBandSchema).max(12).default([]),
+});
+export type AdInsertionRules = z.infer<typeof AdInsertionRulesSchema>;
+
+export const DEFAULT_AD_INSERTION_RULES: AdInsertionRules = {
+  enabled: false,
+  everyN: 3,
+  adsPerBreak: 1,
+  timeBands: [],
+};
+
+// 端末個別の上書き。everyN が無ければ「上書きなし」。
+export const AdInsertionOverrideSchema = z.object({
+  everyN: EveryN.optional(),
+  adsPerBreak: AdsPerBreak.optional(),
+});
+export type AdInsertionOverride = z.infer<typeof AdInsertionOverrideSchema>;
+
+export function parseInsertionOverride(raw: unknown): AdInsertionOverride {
+  const r = AdInsertionOverrideSchema.safeParse(raw ?? {});
+  return r.success ? r.data : {};
+}
+
+export type InsertionFrequency = { everyN: number; adsPerBreak: number };
+
+export type InsertionOffReason =
+  | 'EXCLUDED_PLAYER' // 端末フラグで除外
+  | 'EXCLUDED_CONTRACT' // 担当ローカル管理者の契約で除外
+  | 'DISABLED' // 全体スイッチ OFF
+  | 'BAND_OFF' // 時間帯ルールで「挿入しない」
+  | 'NO_ADS' // 今この端末に出せる広告がプールに無い
+  | 'NO_LOCAL'; // ローカルコンテンツが 0 件 (広告だけの画面にはしない)
+
+export type InsertionDecision =
+  | { active: false; reason: InsertionOffReason }
+  | ({ active: true; source: 'OVERRIDE' | 'BAND' | 'BASE' } & InsertionFrequency);
+
+export const INSERTION_OFF_LABEL: Record<InsertionOffReason, string> = {
+  EXCLUDED_PLAYER: 'この端末は除外設定',
+  EXCLUDED_CONTRACT: '担当ローカル管理者が「自社コンテンツのみ」契約',
+  DISABLED: '全体スイッチが OFF',
+  BAND_OFF: '現在の時間帯は挿入しない設定',
+  NO_ADS: '今この端末に出せる広告がない',
+  NO_LOCAL: '配信内容が空',
+};
+
+export const INSERTION_SOURCE_LABEL: Record<'OVERRIDE' | 'BAND' | 'BASE', string> = {
+  OVERRIDE: '端末の個別設定',
+  BAND: '時間帯ルール',
+  BASE: '基本ルール',
+};
+
+function jstHour(now: Date): number {
+  return new Date(now.getTime() + 9 * 60 * 60 * 1000).getUTCHours();
+}
+
+export function currentBand(bands: InsertionBand[], now: Date = new Date()): InsertionBand | null {
+  const hour = jstHour(now);
+  for (const b of bands) {
+    const match =
+      b.fromHour <= b.toHour
+        ? hour >= b.fromHour && hour < b.toHour
+        : hour >= b.fromHour || hour < b.toHour;
+    if (match) return b;
+  }
+  return null;
+}
+
+export function decideInsertion(
+  rules: AdInsertionRules,
+  target: {
+    excludedPlayer: boolean;
+    excludedContract: boolean;
+    override: AdInsertionOverride;
+  },
+  now: Date = new Date(),
+): InsertionDecision {
+  // 除外は全体スイッチより先に見る。契約上の除外は、全体設定がどうであれ
+  // 「この端末は対象外」と管理画面に出したい。
+  if (target.excludedPlayer) return { active: false, reason: 'EXCLUDED_PLAYER' };
+  if (target.excludedContract) return { active: false, reason: 'EXCLUDED_CONTRACT' };
+  if (!rules.enabled) return { active: false, reason: 'DISABLED' };
+
+  if (target.override.everyN) {
+    return {
+      active: true,
+      source: 'OVERRIDE',
+      everyN: target.override.everyN,
+      adsPerBreak: target.override.adsPerBreak ?? rules.adsPerBreak,
+    };
+  }
+  const band = currentBand(rules.timeBands, now);
+  if (band) {
+    if (band.everyN === 0) return { active: false, reason: 'BAND_OFF' };
+    return { active: true, source: 'BAND', everyN: band.everyN, adsPerBreak: band.adsPerBreak };
+  }
+  return { active: true, source: 'BASE', everyN: rules.everyN, adsPerBreak: rules.adsPerBreak };
+}
+
+// 重みつきの出現順 1 周ぶん (長さ = 重みの合計)。
+// smooth weighted round-robin なので、重み 3:1 でも A A A B ではなく A A B A のように
+// 同じ広告が固まらない。入力順が同じなら結果も常に同じ (配信内容の指紋を揺らさないため)。
+export function weightedCycle<T>(entries: { item: T; weight: number }[]): T[] {
+  const pool = entries.filter((e) => e.weight > 0);
+  const total = pool.reduce((sum, e) => sum + e.weight, 0);
+  const state = pool.map((e) => ({ ...e, current: 0 }));
+  const out: T[] = [];
+  for (let i = 0; i < total; i++) {
+    let pick = state[0]!;
+    for (const s of state) {
+      s.current += s.weight;
+      if (s.current > pick.current) pick = s;
+    }
+    pick.current -= total;
+    out.push(pick.item);
+  }
+  return out;
+}
+
+// 合成後の 1 ループの上限。端末はこのリストを先頭から繰り返すだけなので、
+// 広告のローテーションを 1 周させるにはローカルコンテンツを何周か展開して持たせる
+// 必要がある。きれいに割り切れる長さがこれを超える場合は、周回の切れ目で打ち切る
+// (ループの継ぎ目で広告の間隔が少しだけ伸びる)。
+export const MAX_COMPOSED_ITEMS = 200;
+
+export type Composed<L, A> = { kind: 'local'; item: L } | { kind: 'ad'; item: A };
+
+// local を everyN 本流すごとに adCycle から adsPerBreak 本をはさんだ 1 ループを作る。
+// local か adCycle が空なら local をそのまま返す。
+export function composeWithInsertions<L, A>(
+  local: L[],
+  adCycle: A[],
+  freq: InsertionFrequency,
+  maxItems: number = MAX_COMPOSED_ITEMS,
+): Composed<L, A>[] {
+  const asLocal = (item: L): Composed<L, A> => ({ kind: 'local', item });
+  if (local.length === 0 || adCycle.length === 0 || freq.everyN < 1) return local.map(asLocal);
+
+  const out: Composed<L, A>[] = [];
+  let sinceBreak = 0;
+  let adIdx = 0;
+  let passes = 0;
+  for (;;) {
+    for (const item of local) {
+      out.push(asLocal(item));
+      sinceBreak++;
+      if (sinceBreak === freq.everyN) {
+        for (let j = 0; j < freq.adsPerBreak; j++) {
+          out.push({ kind: 'ad', item: adCycle[adIdx % adCycle.length]! });
+          adIdx++;
+        }
+        sinceBreak = 0;
+      }
+    }
+    passes++;
+    // 間隔も広告ローテーションも周回の頭に戻った = このまま繰り返して継ぎ目が出ない
+    if (sinceBreak === 0 && adIdx % adCycle.length === 0) break;
+    // もう 1 周展開すると上限を超える。広告が 1 本も入っていない間は続ける
+    // (everyN がプレイリスト長より大きいと、最初の数周は広告が入らない)。
+    if (adIdx > 0 && out.length + out.length / passes > maxItems) break;
+    if (out.length >= maxItems * 2) break;
+  }
+  return out;
+}
+
+// 管理画面の表示用: 「3 本ごとに 1 本」
+export function describeFrequency(f: InsertionFrequency): string {
+  return `コンテンツ ${f.everyN} 本ごとに広告 ${f.adsPerBreak} 本`;
+}
+
+// 管理画面の表示用: 再生本数に占める広告の割合 (%)。尺ではなく本数ベース。
+export function adSharePercent(f: InsertionFrequency): number {
+  return Math.round((f.adsPerBreak / (f.everyN + f.adsPerBreak)) * 100);
+}
+
+export function describeBand(b: InsertionBand): string {
+  const range = `${String(b.fromHour).padStart(2, '0')}:00-${String(b.toHour).padStart(2, '0')}:00`;
+  return b.everyN === 0 ? `${range} 挿入しない` : `${range} ${describeFrequency(b)}`;
+}

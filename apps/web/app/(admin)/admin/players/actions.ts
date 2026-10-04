@@ -14,6 +14,7 @@ import { WbgtConfigSchema, PREFECTURES } from '@/lib/wbgt';
 import { hardResetCodeFor } from '@/lib/player-hard-reset';
 import { enqueueConfigRefreshForPlayers } from '@/lib/player-refresh';
 import { audit, auditPlayerSetting } from '@/lib/audit';
+import { AdInsertionOverrideSchema, parseInsertionOverride } from '@/lib/ad-insertion';
 import type { PlayerCommandType } from '@prisma/client';
 
 const CreateSchema = z.object({
@@ -400,6 +401,48 @@ export async function updateStoreWbgtEnabled(playerId: string, formData: FormDat
   revalidatePath(`/admin/players/${playerId}`);
 }
 
+// 運営広告の挿入について、この端末だけの除外と頻度上書きを保存する。グローバル管理者のみ。
+// 頻度の欄が空なら上書きなし (= 全体ルールに従う)。
+export async function updatePlayerAdInsertion(playerId: string, formData: FormData) {
+  const user = await requireGlobalAdmin();
+  const num = (name: string): number | undefined => {
+    const raw = formData.get(name);
+    return typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : undefined;
+  };
+  const everyN = num('everyN');
+  const parsed = AdInsertionOverrideSchema.safeParse(
+    everyN === undefined ? {} : { everyN, adsPerBreak: num('adsPerBreak') },
+  );
+  if (!parsed.success) {
+    throw new Error('頻度は 1〜50 本ごと、1 回あたりの広告は 1〜5 本で指定してください');
+  }
+  const excluded = formData.get('excluded') === 'on';
+
+  const before = await prisma.player.findUnique({
+    where: { id: playerId },
+    select: { adInsertionExcluded: true, adInsertionOverrideJson: true },
+  });
+  await prisma.player.update({
+    where: { id: playerId },
+    data: { adInsertionExcluded: excluded, adInsertionOverrideJson: parsed.data },
+  });
+  await auditPlayerSetting(
+    user,
+    playerId,
+    'adInsertion',
+    before
+      ? {
+          excluded: before.adInsertionExcluded,
+          override: parseInsertionOverride(before.adInsertionOverrideJson),
+        }
+      : null,
+    { excluded, override: parsed.data },
+  );
+  await enqueueConfigRefreshForPlayers([playerId], user);
+  revalidatePath(`/admin/players/${playerId}`);
+  revalidatePath('/admin/ad-insertion');
+}
+
 // この端末を担当する店舗管理者 (EDITOR) の割当をまとめて更新する。
 // グローバル管理者専用 (端末詳細ページの「店舗管理者」セクション)。
 export async function updatePlayerEditors(playerId: string, formData: FormData) {
@@ -561,7 +604,7 @@ export async function getPlayerCommandStatus(commandId: string) {
 // 端末の担当 (createdById) をグローバル管理者が変更する。
 // ownerId=null で「未割当」に戻す。
 export async function assignPlayerOwner(playerId: string, formData: FormData) {
-  await requireGlobalAdmin();
+  const user = await requireGlobalAdmin();
   const raw = formData.get('ownerId');
   const ownerId = typeof raw === 'string' && raw.trim() !== '' ? raw : null;
   if (ownerId) {
@@ -574,5 +617,7 @@ export async function assignPlayerOwner(playerId: string, formData: FormData) {
     }
   }
   await prisma.player.update({ where: { id: playerId }, data: { createdById: ownerId } });
+  // 担当者が変わると「自社コンテンツのみ」契約による広告挿入の除外も変わりうる
+  await enqueueConfigRefreshForPlayers([playerId], user);
   revalidatePath(`/admin/players/${playerId}`);
 }

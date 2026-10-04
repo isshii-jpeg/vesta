@@ -19,7 +19,15 @@ const FIELD_LABEL: Record<string, string> = {
   playlistSlots: '時間帯スロット',
   mode: 'モード',
   schedule: '稼働スケジュール',
+  adInsertion: '広告挿入',
 };
+
+function adInsertionSummary(raw: unknown): string {
+  const v = asRecord(raw);
+  if (v.excluded === true) return '除外';
+  const everyN = asRecord(v.override).everyN;
+  return typeof everyN === 'number' ? `${everyN} 本ごと (個別設定)` : '全体ルール';
+}
 
 function slotsSummary(raw: unknown): string {
   const slots: PlaylistSlot[] = parsePlaylistSlots(raw);
@@ -92,6 +100,9 @@ export async function loadPlayerSettingChanges(
         summary = `${rulesOf(meta.before)} → ${rulesOf(meta.after)}`;
         break;
       }
+      case 'adInsertion':
+        summary = `${adInsertionSummary(meta.before)} → ${adInsertionSummary(meta.after)}`;
+        break;
       default:
         summary = '—';
     }
