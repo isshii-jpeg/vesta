@@ -1,0 +1,548 @@
+// 運営広告の挿入設定 (グローバル管理者専用)。
+//
+// ローカル管理者が組んだプレイリストの合間に、運営側の広告を差し込む。
+// ここで決めるのは 3 つ:
+//   1. 頻度ルール   … 全体スイッチ / 基本頻度 / 時間帯別の頻度
+//   2. 挿入プール   … どの広告を、どの重みで、どのティアに出すか
+//   3. 契約による除外 … 「自社コンテンツのみ」契約のローカル管理者
+// 端末個別の除外と頻度上書きは端末詳細ページ側にある。
+
+import Link from 'next/link';
+import { requireGlobalAdmin } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { readSetting } from '@/lib/app-settings';
+import { isAdRunning } from '@/lib/player-config';
+import {
+  INSERTION_OFF_LABEL,
+  INSERTION_SOURCE_LABEL,
+  adSharePercent,
+  currentBand,
+  decideInsertion,
+  describeBand,
+  describeFrequency,
+  parseInsertionOverride,
+} from '@/lib/ad-insertion';
+import { SubmitButton } from '@/components/submit-button';
+import {
+  saveInsertionRules,
+  addInsertionAd,
+  updateInsertionAd,
+  removeInsertionAd,
+  setAdFreeContract,
+} from './actions';
+
+export const dynamic = 'force-dynamic';
+
+const TIERS = ['TIER_A', 'TIER_B', 'TIER_C'] as const;
+const INPUT = 'rounded-md border border-neutral-300 px-2 py-1.5 text-sm';
+
+export default async function AdInsertionPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ info?: string; error?: string }>;
+}) {
+  await requireGlobalAdmin();
+  const { info, error } = await searchParams;
+  const now = new Date();
+
+  const [rulesRec, pool, candidates, localAdmins, players] = await Promise.all([
+    readSetting('adInsertion.rules'),
+    prisma.insertionAd.findMany({
+      include: { ad: { include: { campaign: true, org: { select: { name: true, type: true } } } } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    }),
+    // プールに入れられる広告: 運営 (グローバル管理者) がアップした素材か、広告主の入稿素材。
+    // ローカル管理者・店舗管理者の素材は他スクールに流さないので候補に出さない。
+    prisma.ad.findMany({
+      where: {
+        status: { in: ['APPROVED', 'SCHEDULED', 'LIVE'] },
+        insertionAd: null,
+        OR: [{ createdBy: { role: 'ADMIN' } }, { org: { type: 'ADVERTISER' } }],
+      },
+      select: {
+        id: true,
+        title: true,
+        mediaType: true,
+        durationSec: true,
+        org: { select: { name: true, type: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.user.findMany({
+      where: { role: 'LOCAL_ADMIN' },
+      select: {
+        id: true,
+        email: true,
+        adFreeContract: true,
+        _count: { select: { createdPlayers: true } },
+      },
+      orderBy: { email: 'asc' },
+    }),
+    prisma.player.findMany({
+      select: {
+        id: true,
+        name: true,
+        location: true,
+        tier: true,
+        createdById: true,
+        adInsertionExcluded: true,
+        adInsertionOverrideJson: true,
+      },
+      orderBy: { name: 'asc' },
+    }),
+  ]);
+  const rules = rulesRec.value;
+  const activeBand = currentBand(rules.timeBands, now);
+
+  // プール内での出現比率 (有効かつ今配信可能なものだけで按分)
+  const live = pool.filter((p) => p.enabled && isAdRunning(p.ad, now));
+  const liveWeight = live.reduce((sum, p) => sum + p.weight, 0);
+
+  const contractByOwner = new Map(localAdmins.map((u) => [u.id, u.adFreeContract]));
+  const ownerEmail = new Map(localAdmins.map((u) => [u.id, u.email]));
+  const playerRows = players.map((p) => ({
+    p,
+    decision: decideInsertion(
+      rules,
+      {
+        excludedPlayer: p.adInsertionExcluded,
+        excludedContract: p.createdById ? contractByOwner.get(p.createdById) === true : false,
+        override: parseInsertionOverride(p.adInsertionOverrideJson),
+      },
+      now,
+    ),
+  }));
+  const targetCount = playerRows.filter((r) => r.decision.active).length;
+  const excludedCount = playerRows.filter(
+    (r) =>
+      !r.decision.active &&
+      (r.decision.reason === 'EXCLUDED_PLAYER' || r.decision.reason === 'EXCLUDED_CONTRACT'),
+  ).length;
+
+  // 時間帯ルールの入力行: 既存 + 空行 3 つ (上限 12)
+  const bandRows = Math.min(12, rules.timeBands.length + 3);
+
+  return (
+    <div className="max-w-4xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">広告挿入</h1>
+        <p className="mt-1 text-sm text-neutral-600">
+          各スクールが設定したコンテンツの合間に、運営側の広告を自動で差し込みます。
+          挿入した広告はスクール側のプレイリストには現れず、スクール側で消したり並べ替えたりはできません。
+        </p>
+      </div>
+
+      {info && (
+        <p className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {info}
+        </p>
+      )}
+      {error && (
+        <p className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
+          {error}
+        </p>
+      )}
+
+      <section className="grid gap-3 sm:grid-cols-4">
+        <Stat label="全体スイッチ" value={rules.enabled ? 'ON' : 'OFF'} warn={!rules.enabled} />
+        <Stat label="今 挿入対象の端末" value={`${targetCount} 台`} />
+        <Stat label="除外中の端末" value={`${excludedCount} 台`} />
+        <Stat label="今 出せる広告" value={`${live.length} 種類`} warn={live.length === 0} />
+      </section>
+
+      {/* ── 1. 頻度ルール ── */}
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">頻度ルール</h2>
+        <form action={saveInsertionRules} className="mt-4 space-y-5">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              name="enabled"
+              key={`enabled-${rules.enabled}`}
+              defaultChecked={rules.enabled}
+              className="h-4 w-4"
+            />
+            広告挿入を有効にする
+          </label>
+
+          <div>
+            <h3 className="text-sm font-semibold">基本の頻度</h3>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              コンテンツ
+              <input
+                type="number"
+                name="everyN"
+                min={1}
+                max={50}
+                required
+                key={`everyN-${rules.everyN}`}
+                defaultValue={rules.everyN}
+                className={`${INPUT} w-20`}
+              />
+              本ごとに、広告を
+              <input
+                type="number"
+                name="adsPerBreak"
+                min={1}
+                max={5}
+                required
+                key={`ads-${rules.adsPerBreak}`}
+                defaultValue={rules.adsPerBreak}
+                className={`${INPUT} w-16`}
+              />
+              本はさむ
+            </div>
+            <p className="mt-1 text-xs text-neutral-500">
+              現在: {describeFrequency(rules)} (再生本数の約 {adSharePercent(rules)}% が広告)
+            </p>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-semibold">時間帯別の頻度</h3>
+            <p className="mt-1 text-xs text-neutral-500">
+              時間帯 (日本時間) ごとに基本の頻度を置き換えます。重なる場合は上の行が優先。
+              開始が空の行は無視されます。開始 &gt; 終了 は日またぎ (例 22 → 6)。
+            </p>
+            <input type="hidden" name="bandRows" value={bandRows} />
+            <div className="mt-2 space-y-2">
+              {Array.from({ length: bandRows }, (_, i) => {
+                const b = rules.timeBands[i];
+                const k = `${i}-${b ? `${b.fromHour}-${b.toHour}-${b.everyN}-${b.adsPerBreak}` : 'x'}`;
+                return (
+                  <div key={k} className="flex flex-wrap items-center gap-2 text-sm">
+                    <select
+                      name={`band_from_${i}`}
+                      defaultValue={b ? String(b.fromHour) : ''}
+                      className={INPUT}
+                    >
+                      <option value="">—</option>
+                      {Array.from({ length: 24 }, (_, h) => (
+                        <option key={h} value={h}>
+                          {String(h).padStart(2, '0')}:00
+                        </option>
+                      ))}
+                    </select>
+                    〜
+                    <select
+                      name={`band_to_${i}`}
+                      defaultValue={b ? String(b.toHour) : '24'}
+                      className={INPUT}
+                    >
+                      {Array.from({ length: 25 }, (_, h) => (
+                        <option key={h} value={h}>
+                          {String(h).padStart(2, '0')}:00
+                        </option>
+                      ))}
+                    </select>
+                    <span className="ml-2">コンテンツ</span>
+                    <input
+                      type="number"
+                      name={`band_every_${i}`}
+                      min={1}
+                      max={50}
+                      defaultValue={b && b.everyN > 0 ? b.everyN : rules.everyN}
+                      className={`${INPUT} w-16`}
+                    />
+                    本ごとに
+                    <input
+                      type="number"
+                      name={`band_ads_${i}`}
+                      min={1}
+                      max={5}
+                      defaultValue={b ? b.adsPerBreak : 1}
+                      className={`${INPUT} w-14`}
+                    />
+                    本
+                    <label className="ml-2 flex items-center gap-1 text-xs text-neutral-600">
+                      <input
+                        type="checkbox"
+                        name={`band_off_${i}`}
+                        defaultChecked={b?.everyN === 0}
+                        className="h-3.5 w-3.5"
+                      />
+                      この時間帯は挿入しない
+                    </label>
+                    {b && activeBand === b && (
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-700">
+                        適用中
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {rules.timeBands.length > 0 && (
+              <p className="mt-2 text-xs text-neutral-500">
+                現在: {rules.timeBands.map(describeBand).join(' / ')}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3 border-t border-neutral-200 pt-4">
+            <SubmitButton pendingText="保存中…">頻度ルールを保存</SubmitButton>
+            <span className="text-xs text-neutral-500">
+              {rulesRec.updatedAt
+                ? `最終変更: ${rulesRec.updatedAt.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}${
+                    rulesRec.updatedByEmail ? ` (${rulesRec.updatedByEmail})` : ''
+                  }`
+                : '未設定 (既定は OFF)'}
+            </span>
+          </div>
+        </form>
+      </section>
+
+      {/* ── 2. 挿入プール ── */}
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">挿入する広告</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          重みが大きいほど多く出ます (重み 2 は重み 1 の 2 倍)。キャンペーンに属する広告は、
+          キャンペーンの期間・配信スケジュール・予算停止がそのまま効きます。
+        </p>
+
+        {pool.length === 0 ? (
+          <p className="mt-4 rounded-md border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500">
+            まだ広告がありません。下のフォームから追加してください。
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-neutral-100">
+            {pool.map((p) => {
+              const running = isAdRunning(p.ad, now);
+              const isLive = p.enabled && running;
+              const share = isLive && liveWeight > 0 ? Math.round((p.weight / liveWeight) * 100) : 0;
+              return (
+                <li key={p.id} className="py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{p.ad.title}</span>
+                    <span className="text-xs text-neutral-500">
+                      {p.ad.org.type === 'ADVERTISER' ? p.ad.org.name : '運営'} · {p.ad.mediaType} ·{' '}
+                      {p.ad.durationSec}秒
+                    </span>
+                    <span
+                      className={
+                        'rounded px-1.5 py-0.5 text-[10px] ' +
+                        (isLive
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-neutral-100 text-neutral-600')
+                      }
+                    >
+                      {!p.enabled
+                        ? '停止中'
+                        : !running
+                          ? 'キャンペーン期間外/停止'
+                          : `出現比率 約 ${share}%`}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <form
+                      action={updateInsertionAd.bind(null, p.id)}
+                      key={`${p.id}-${p.weight}-${p.enabled}-${p.tiers.join(',')}`}
+                      className="flex flex-wrap items-center gap-3 text-sm"
+                    >
+                      <PoolFields weight={p.weight} enabled={p.enabled} tiers={p.tiers} />
+                      <SubmitButton variant="secondary" size="sm" pendingText="保存中…">
+                        保存
+                      </SubmitButton>
+                    </form>
+                    <form action={removeInsertionAd.bind(null, p.id)}>
+                      <SubmitButton variant="secondary" size="sm" pendingText="削除中…">
+                        プールから外す
+                      </SubmitButton>
+                    </form>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <form
+          action={addInsertionAd}
+          className="mt-5 flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-5 text-sm"
+        >
+          <select name="adId" required defaultValue="" className={`${INPUT} max-w-xs`}>
+            <option value="" disabled>
+              追加する広告を選択…
+            </option>
+            {candidates.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.title} ({a.org.type === 'ADVERTISER' ? a.org.name : '運営'} · {a.mediaType} ·{' '}
+                {a.durationSec}秒)
+              </option>
+            ))}
+          </select>
+          <PoolFields weight={1} enabled tiers={[]} />
+          <SubmitButton size="sm" pendingText="追加中…" disabled={candidates.length === 0}>
+            追加
+          </SubmitButton>
+        </form>
+        <p className="mt-2 text-xs text-neutral-500">
+          候補に出るのは、グローバル管理者が
+          <Link href="/admin/assets" className="underline">
+            アセット
+          </Link>
+          にアップした素材と、承認済みの広告主入稿素材です。ローカル管理者・店舗管理者の素材は対象外です。
+        </p>
+      </section>
+
+      {/* ── 3. 契約による除外 ── */}
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">「自社コンテンツのみ」契約</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          ON にしたローカル管理者が担当する端末には、広告を一切挿入しません。
+          あとから追加・担当替えされた端末にも自動で適用されます。
+        </p>
+        {localAdmins.length === 0 ? (
+          <p className="mt-4 text-sm text-neutral-500">ローカル管理者がいません。</p>
+        ) : (
+          <table className="mt-4 w-full text-sm">
+            <thead className="text-left text-xs text-neutral-500">
+              <tr>
+                <th className="py-2 font-medium">ローカル管理者</th>
+                <th className="py-2 font-medium">担当端末</th>
+                <th className="py-2 font-medium">契約</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-100">
+              {localAdmins.map((u) => (
+                <tr key={u.id}>
+                  <td className="py-2 font-medium">{u.email}</td>
+                  <td className="py-2 text-neutral-600">{u._count.createdPlayers} 台</td>
+                  <td className="py-2">
+                    <form
+                      action={setAdFreeContract.bind(null, u.id)}
+                      key={`${u.id}-${u.adFreeContract}`}
+                      className="flex items-center gap-3"
+                    >
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          name="adFreeContract"
+                          defaultChecked={u.adFreeContract}
+                          className="h-4 w-4"
+                        />
+                        自社コンテンツのみ (広告を挿入しない)
+                      </label>
+                      <SubmitButton variant="secondary" size="sm" pendingText="更新中…">
+                        更新
+                      </SubmitButton>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      {/* ── 端末ごとの適用状況 ── */}
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">端末ごとの適用状況</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          今この瞬間のルール適用結果です。端末個別の除外・頻度の上書きは各端末のページで設定します。
+        </p>
+        <table className="mt-4 w-full text-sm">
+          <thead className="text-left text-xs text-neutral-500">
+            <tr>
+              <th className="py-2 font-medium">端末</th>
+              <th className="py-2 font-medium">ティア</th>
+              <th className="py-2 font-medium">担当</th>
+              <th className="py-2 font-medium">広告挿入</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-neutral-100">
+            {playerRows.map(({ p, decision }) => (
+              <tr key={p.id}>
+                <td className="py-2">
+                  <Link href={`/admin/players/${p.id}`} className="font-medium hover:underline">
+                    {p.name}
+                  </Link>
+                  {p.location && <span className="ml-2 text-xs text-neutral-500">{p.location}</span>}
+                </td>
+                <td className="py-2 text-neutral-600">{p.tier.replace('TIER_', '')}</td>
+                <td className="py-2 text-neutral-600">
+                  {p.createdById ? (ownerEmail.get(p.createdById) ?? '運営') : '未割当'}
+                </td>
+                <td className="py-2">
+                  {decision.active ? (
+                    <>
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-700">
+                        挿入する
+                      </span>
+                      <span className="ml-2 text-xs text-neutral-500">
+                        {describeFrequency(decision)} ({INSERTION_SOURCE_LABEL[decision.source]})
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-700">
+                        挿入しない
+                      </span>
+                      <span className="ml-2 text-xs text-neutral-500">
+                        {INSERTION_OFF_LABEL[decision.reason]}
+                      </span>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}
+
+function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+  return (
+    <div className="rounded-lg border border-neutral-200 bg-white p-4">
+      <div className="text-xs text-neutral-500">{label}</div>
+      <div className={'mt-1 text-xl font-semibold ' + (warn ? 'text-amber-700' : '')}>{value}</div>
+    </div>
+  );
+}
+
+// 重み / 有効 / 対象ティア。tiers が空 = 全ティア。
+function PoolFields({
+  weight,
+  enabled,
+  tiers,
+}: {
+  weight: number;
+  enabled: boolean;
+  tiers: string[];
+}) {
+  return (
+    <>
+      <label className="flex items-center gap-1">
+        重み
+        <input
+          type="number"
+          name="weight"
+          min={1}
+          max={10}
+          required
+          defaultValue={weight}
+          className={`${INPUT} w-16`}
+        />
+      </label>
+      <span className="flex items-center gap-2 text-xs text-neutral-600">
+        ティア
+        {TIERS.map((t) => (
+          <label key={t} className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              name={`tier_${t}`}
+              defaultChecked={tiers.length === 0 || tiers.includes(t)}
+              className="h-3.5 w-3.5"
+            />
+            {t.replace('TIER_', '')}
+          </label>
+        ))}
+      </span>
+      <label className="flex items-center gap-1 text-xs text-neutral-600">
+        <input type="checkbox" name="enabled" defaultChecked={enabled} className="h-3.5 w-3.5" />
+        有効
+      </label>
+    </>
+  );
+}

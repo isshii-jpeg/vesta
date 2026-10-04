@@ -138,6 +138,7 @@ enum AuditAction {
   PLAYLIST_ITEM_CHANGED       // プレイリスト内容の追加/削除/並べ替え/更新 (meta.op で区別)
   PLAYER_SETTINGS_CHANGED     // 端末設定 (割当/時間帯スロット/モード/スケジュール) の変更。meta.field と before/after
   WBGT_SOURCE_CHANGED         // WBGT データ取得元の切替 (環境省 ⇄ 東京暑さマップ)。グローバル管理者のみ
+  AD_INSERTION_CHANGED        // 運営広告の挿入設定 (頻度ルール/挿入プール/契約除外) の変更。meta.op で区別
   // オーディエンスデータアクセス (Phase 4)
   AUDIENCE_VIEWED
   AUDIENCE_EXPORTED
@@ -186,6 +187,10 @@ model User {
   parentAdminId String?
   // 「今日のレポート」メールを毎晩受け取るか (ADMIN 向け設定)
   dailyReportEnabled Boolean @default(false)
+  // 「自社コンテンツのみを流す」契約のローカル管理者 (例: ロイヤルSC)。
+  // true なら、この人が担当 (Player.createdById) する端末には運営広告を一切挿入しない。
+  // 端末単位のフラグではなくここに持つのは、契約後に追加された端末にも自動で効かせるため。
+  adFreeContract Boolean @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -288,6 +293,7 @@ model Ad {
   rulesetAds        RulesetAd[]
   playLogs          PlayLog[]
   currentOnPlayers  Player[]       @relation("PlayerCurrentAd")
+  insertionAd       InsertionAd?
 
   @@index([orgId])
   @@index([campaignId])
@@ -385,6 +391,11 @@ model Player {
   wbgtConfigJson     Json         @default("{}")
   // 店舗管理者 (EDITOR) にこの端末の WBGT 設定を見せる/編集させるか。グローバル管理者が切替。
   storeWbgtEnabled   Boolean      @default(true)
+  // 運営広告の挿入 (lib/ad-insertion.ts) からこの端末だけ外す。グローバル管理者が切替。
+  // 担当ローカル管理者の User.adFreeContract が true の場合も同じく除外される。
+  adInsertionExcluded     Boolean @default(false)
+  // 端末個別の挿入頻度上書き ({everyN, adsPerBreak})。{} なら全体ルールに従う。
+  adInsertionOverrideJson Json    @default("{}")
   // Phase 2: 直近のスクリーンショットアップロード時刻
   lastScreenshotAt   DateTime?
   // ローカル管理者の閲覧スコープ判定に使う「作成者」。既存レコードは null のまま
@@ -517,6 +528,26 @@ model PlaylistItem {
   ad       Ad       @relation(fields: [adId], references: [id])
 
   @@index([playlistId, orderIndex])
+}
+
+// 運営広告の挿入プール。ここに載せた Ad が、各端末のプレイリスト (ローカル管理者の
+// コンテンツ) の合間にサーバ側で差し込まれる。頻度ルール本体は AppSetting
+// 'adInsertion.rules'、合成ロジックは lib/ad-insertion.ts。
+// PlaylistItem とは別物にしてあるので、ローカル管理者のエディタには現れず消せない。
+model InsertionAd {
+  id        String       @id @default(cuid())
+  adId      String       @unique
+  // プール内での相対的な出現頻度 (1-10)。重み 2 は重み 1 の 2 倍出る。
+  weight    Int          @default(1)
+  enabled   Boolean      @default(true)
+  // 対象ティア。空 = 全ティア。
+  tiers     PlayerTier[]
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  ad Ad @relation(fields: [adId], references: [id], onDelete: Cascade)
+
+  @@index([enabled])
 }
 
 model Ruleset {

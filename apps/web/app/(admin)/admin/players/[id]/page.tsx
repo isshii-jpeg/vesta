@@ -24,6 +24,12 @@ import { resolveWbgt } from '@/lib/wbgt-resolve';
 import type { WbgtPreviewOverlay } from '../../playlists/[id]/editor';
 import { resolvePlayerPlaylist } from '@/lib/player-config';
 import { loadPlayerSettingChanges } from '@/lib/player-settings-audit';
+import {
+  INSERTION_OFF_LABEL,
+  INSERTION_SOURCE_LABEL,
+  describeFrequency,
+  parseInsertionOverride,
+} from '@/lib/ad-insertion';
 import { AutoRefresh } from '@/components/auto-refresh';
 import {
   updatePlayerMode,
@@ -39,6 +45,7 @@ import {
   issuePlayerHardReset,
   assignPlayerOwner,
   updatePlayerInfo,
+  updatePlayerAdInsertion,
 } from '../actions';
 import { displayLoginName } from '@/lib/store-login';
 import { ApiKeyReveal } from './api-key-reveal';
@@ -107,6 +114,7 @@ export default async function PlayerDetailPage({
   // 端末が heartbeat で自己申告してきた指紋と突き合わせ、古い内容で回っていないか見る。
   const expected = await resolvePlayerPlaylist(player, new Date());
   const settingChanges = await loadPlayerSettingChanges(player.id);
+  const insertionOverride = parseInsertionOverride(player.adInsertionOverrideJson);
   const clientFingerprint = player.clientFingerprint;
   // 指紋未申告 = 旧バンドルのまま動いている端末 (判定不能)
   const clientReporting = clientFingerprint !== null && clientFingerprint !== '';
@@ -688,6 +696,21 @@ export default async function PlayerDetailPage({
                   <dd>{expected.items.length} 件</dd>
                 </div>
                 <div className="flex justify-between gap-2">
+                  <dt className="text-neutral-600">運営広告</dt>
+                  <dd className="text-right">
+                    {expected.insertion.active ? (
+                      <>
+                        うち {expected.insertion.insertedCount} 件
+                        <span className="block text-xs text-neutral-500">
+                          {describeFrequency(expected.insertion)}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-neutral-500">なし</span>
+                    )}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
                   <dt className="text-neutral-600">指紋</dt>
                   <dd className="font-mono text-xs">{expected.fingerprint}</dd>
                 </div>
@@ -879,6 +902,84 @@ export default async function PlayerDetailPage({
         )}
       </section>
       </>)}
+
+      {/* 運営広告の挿入: この端末だけの除外と頻度上書き (グローバル管理者のみ) */}
+      {globalAdmin && (
+        <section className="rounded-lg border border-neutral-200 bg-white p-6">
+          <h2 className="text-lg font-semibold">運営広告の挿入</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            配信内容の合間に運営側の広告を差し込みます。全体の頻度と広告の中身は
+            <Link href="/admin/ad-insertion" className="underline">
+              広告挿入
+            </Link>
+            で設定します。
+          </p>
+          <p className="mt-3 rounded-md bg-neutral-50 px-3 py-2 text-sm">
+            現在:{' '}
+            {!expected ? (
+              <span className="text-neutral-500">配信内容が未割当</span>
+            ) : expected.insertion.active ? (
+              <>
+                <span className="font-medium">{describeFrequency(expected.insertion)}</span>
+                <span className="ml-1 text-xs text-neutral-500">
+                  ({INSERTION_SOURCE_LABEL[expected.insertion.source]} · 広告{' '}
+                  {expected.insertion.poolSize} 種類)
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="font-medium">挿入しない</span>
+                <span className="ml-1 text-xs text-neutral-500">
+                  ({INSERTION_OFF_LABEL[expected.insertion.reason]})
+                </span>
+              </>
+            )}
+          </p>
+          <form
+            action={updatePlayerAdInsertion.bind(null, player.id)}
+            key={`adins-${player.adInsertionExcluded}-${JSON.stringify(insertionOverride)}`}
+            className="mt-4 space-y-4"
+          >
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="excluded"
+                defaultChecked={player.adInsertionExcluded}
+                className="h-4 w-4"
+              />
+              この端末には広告を挿入しない
+            </label>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              頻度の個別設定: コンテンツ
+              <input
+                type="number"
+                name="everyN"
+                min={1}
+                max={50}
+                placeholder="—"
+                defaultValue={insertionOverride.everyN ?? ''}
+                className="w-20 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              />
+              本ごとに、広告を
+              <input
+                type="number"
+                name="adsPerBreak"
+                min={1}
+                max={5}
+                placeholder="—"
+                defaultValue={insertionOverride.adsPerBreak ?? ''}
+                className="w-16 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              />
+              本
+            </div>
+            <p className="text-xs text-neutral-500">
+              空欄なら全体ルールに従います。個別設定は時間帯ルールより優先されます。
+              スクール単位でまとめて外す場合は「広告挿入」ページの契約設定を使ってください。
+            </p>
+            <SubmitButton pendingText="更新中…">更新</SubmitButton>
+          </form>
+        </section>
+      )}
 
       {/* 担当ローカル管理者 (グローバル管理者のみ操作可能) */}
       {globalAdmin && (

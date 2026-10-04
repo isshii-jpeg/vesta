@@ -77,6 +77,9 @@ export const PlayerConfigSchema = z.object({
           durationSec: z.number().int().positive(),
           orderIndex: z.number().int().nonnegative(),
           transition: TransitionSchema,
+          // 運営広告として合間に挿入されたアイテムなら true (プレイリスト本体には無い)。
+          // 端末の再生処理は区別しない。旧端末との互換のため任意。
+          inserted: z.boolean().optional(),
         }),
       ),
       // 配信意図はあったが署名 URL を発行できず端末に送れなかった素材。

@@ -15,12 +15,12 @@ export type AuditEntry = {
 };
 
 // 端末設定の変更を before/after つきで記録する。
-// 「端末に何が出るか」を変える操作 (割当・時間帯スロット・モード・稼働スケジュール) は
+// 「端末に何が出るか」を変える操作 (割当・時間帯スロット・モード・稼働スケジュール・広告挿入) は
 // 全てここを通す。値が変わっていないときは書かない (保存ボタン連打でログが埋まらないよう)。
 export async function auditPlayerSetting(
   user: AuthedUser | null,
   playerId: string,
-  field: 'assignment' | 'playlistSlots' | 'mode' | 'schedule',
+  field: 'assignment' | 'playlistSlots' | 'mode' | 'schedule' | 'adInsertion',
   before: unknown,
   after: unknown,
 ): Promise<void> {

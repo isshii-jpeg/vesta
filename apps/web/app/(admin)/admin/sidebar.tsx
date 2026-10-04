@@ -48,6 +48,7 @@ function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
       heading: '広告管理',
       items: [
         { href: '/admin/ads', label: '広告審査' },
+        { href: '/admin/ad-insertion', label: '広告挿入' },
         { href: '/admin/advertisers', label: '広告主' },
       ],
     });
