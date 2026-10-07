@@ -32,7 +32,8 @@ import {
   removeInsertionAd,
   setAdFreeContract,
 } from './actions';
-import { InsertionPreview, type PreviewWbgt } from './preview';
+import { InsertionPreview } from '@/components/virtual-player';
+import { describeWbgtTiming } from '@/lib/player-preview';
 import { loadInsertionPreview, previewTime } from './load-preview';
 
 export const dynamic = 'force-dynamic';
@@ -250,7 +251,7 @@ export default async function AdInsertionPage({
               <li>
                 WBGT:{' '}
                 {preview.wbgt
-                  ? `${WBGT_MODE_LABEL[preview.wbgt.mode](preview.wbgt)}${
+                  ? `${describeWbgtTiming(preview.wbgt)}${
                       preview.wbgtPlaceholder
                         ? ' — 現在値が取れていないため仮の値で表示 (実機では値が取れるまで出ません)'
                         : ''
@@ -665,17 +666,6 @@ function ContractTable({
     </table>
   );
 }
-
-// プレビューの注記用: WBGT バッジがいつ出るか
-const WBGT_MODE_LABEL: Record<PreviewWbgt['mode'], (w: PreviewWbgt) => string> = {
-  ALWAYS: () => '常時表示',
-  BETWEEN_ADS: (w) => `素材の切替時に ${w.betweenAdsSec} 秒表示`,
-  INTERVAL: (w) => `${w.intervalMinutes} 分ごとに ${w.intervalShowSec} 秒表示`,
-  ALERT_ONLY: (w) =>
-    `警戒レベル ${w.alertThreshold} 以上のときだけ表示 (現在レベル ${w.level}: ${
-      w.level >= w.alertThreshold ? '表示' : '非表示'
-    })`,
-};
 
 function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
   return (

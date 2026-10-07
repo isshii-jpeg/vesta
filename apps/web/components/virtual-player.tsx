@@ -1,6 +1,7 @@
 'use client';
 
 // 端末 1 台ぶんの「流れる予定の映像」を仮想的に再生するプレビュー。
+// 広告挿入ページ (操作つき) と端末一覧のグリッド (自動再生のタイル) で共用する。
 // 実機の画面を取ってくるのではなく、サーバが合成した 1 ループ (挿入広告込み) を
 // 端末と同じ規則で順に流す: 画像は設定秒数、動画は最後まで。
 // WBGT バッジの出方も端末側 (app/player/runtime.tsx の useWbgtVisible) に合わせる。
@@ -66,13 +67,20 @@ function wbgtVisibleAt(w: PreviewWbgt, itemElapsed: number, globalTime: number):
 export function InsertionPreview({
   items,
   wbgt,
+  compact = false,
+  forcePlaying,
 }: {
   items: PreviewItem[];
   wbgt: PreviewWbgt | null;
+  // タイル表示: 操作ボタンを出さず、細い進行バーだけにする
+  compact?: boolean;
+  // 指定すると再生/停止を外から決める (タイルは画面内に入っている間だけ再生)
+  forcePlaying?: boolean;
 }) {
   const len = items.length;
 
-  const [playing, setPlaying] = useState(false);
+  const [playingState, setPlaying] = useState(false);
+  const playing = forcePlaying ?? playingState;
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [idx, setIdx] = useState(0);
   const [elapsed, setElapsed] = useState(0); // 現在アイテム内の経過秒 (描画用)
@@ -173,7 +181,7 @@ export function InsertionPreview({
   const showWbgt = wbgt !== null && wbgtVisibleAt(wbgt, itemElapsed, globalTime);
 
   return (
-    <div className="space-y-3">
+    <div className={compact ? 'space-y-1' : 'space-y-3'}>
       <div className="relative aspect-video w-full overflow-hidden rounded bg-black">
         {isVideo ? (
           <video
@@ -242,7 +250,23 @@ export function InsertionPreview({
         </div>
       </div>
 
+      {compact && (
+        <div className="flex h-1.5 overflow-hidden rounded">
+          {items.map((it, i) => (
+            <div
+              key={i}
+              style={{ flexGrow: Math.max(durations[i]!, 0.01), flexBasis: 0 }}
+              className={
+                (it.inserted ? 'bg-amber-400' : 'bg-neutral-300') +
+                (i === safeIdx ? '' : ' opacity-40')
+              }
+            />
+          ))}
+        </div>
+      )}
+
       {/* シークバー: 1 ループを素材ごとの区間に分けて表示 (黄 = 運営広告)。クリック/ドラッグで移動 */}
+      {!compact && (
       <div>
         <div className="relative h-6">
           <div className="absolute inset-0 flex overflow-hidden rounded">
@@ -285,7 +309,9 @@ export function InsertionPreview({
           <span>1 ループ {fmtClock(total)}</span>
         </div>
       </div>
+      )}
 
+      {!compact && (
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <button
           type="button"
@@ -333,6 +359,53 @@ export function InsertionPreview({
           </span>
         </span>
       </div>
+      )}
+    </div>
+  );
+}
+
+// 署名 URL は 1 時間で切れるので、開きっぱなしのタイルはこの間隔で素材を取り直す
+const TILE_REFRESH_MS = 45 * 60 * 1000;
+
+// 端末一覧のタイル: 自動再生・ループ・操作なし。
+// 一覧は 30 秒ごとに再読み込みされ、そのたびに署名 URL が変わる。素直に props を流すと
+// 再生が毎回先頭に戻るので、配信内容 (contentKey = 指紋) が変わるまでは最初の素材を持ち続ける。
+export function VirtualPlayerTile({
+  contentKey,
+  items,
+  wbgt,
+}: {
+  contentKey: string;
+  items: PreviewItem[];
+  wbgt: PreviewWbgt | null;
+}) {
+  const [held, setHeld] = useState({ contentKey, items, at: Date.now() });
+  if (held.contentKey !== contentKey || Date.now() - held.at > TILE_REFRESH_MS) {
+    setHeld({ contentKey, items, at: Date.now() });
+  }
+
+  // 画面外のタイルは止める (端末が多いときに動画を全部同時に回さない)
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setInView(e?.isIntersecting ?? false), {
+      rootMargin: '100px',
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  return (
+    <div ref={ref}>
+      <InsertionPreview
+        key={`${held.contentKey}-${held.at}`}
+        items={held.items}
+        wbgt={wbgt}
+        compact
+        forcePlaying={inView}
+      />
     </div>
   );
 }
