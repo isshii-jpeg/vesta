@@ -107,7 +107,11 @@ export type ResolvedPlaylist = {
 const DELIVERABLE_STATUSES = ['APPROVED', 'SCHEDULED', 'LIVE'] as const;
 
 // この端末への挿入可否と頻度を決める (プールの中身はまだ見ない)。
-async function decideInsertionFor(player: PlaylistTarget, now: Date): Promise<InsertionDecision> {
+async function decideInsertionFor(
+  player: PlaylistTarget,
+  now: Date,
+  assumeEnabled: boolean,
+): Promise<InsertionDecision> {
   // 契約による除外は、担当ローカル管理者 (createdById) か、この端末を担当する
   // 店舗管理者 (EditorPlayer) の誰か 1 人でも契約フラグが立っていれば効く。
   const [rules, contracted] = await Promise.all([
@@ -123,7 +127,7 @@ async function decideInsertionFor(player: PlaylistTarget, now: Date): Promise<In
     }),
   ]);
   return decideInsertion(
-    rules,
+    assumeEnabled ? { ...rules, enabled: true } : rules,
     {
       excludedPlayer: player.adInsertionExcluded,
       excludedContract: contracted > 0,
@@ -183,6 +187,9 @@ export function playlistIdForPlayer(
 export async function resolvePlayerPlaylist(
   player: PlaylistTarget,
   now: Date,
+  // assumeInsertionEnabled: 全体スイッチが OFF でも ON だったものとして合成する。
+  // 管理画面のプレビュー専用 (端末に配る経路では絶対に指定しない)。除外判定はそのまま効く。
+  opts: { assumeInsertionEnabled?: boolean } = {},
 ): Promise<ResolvedPlaylist | null> {
   const { playlistId, fromSlot } = playlistIdForPlayer(player, now);
   if (!playlistId) return null;
@@ -219,7 +226,7 @@ export async function resolvePlayerPlaylist(
     inserted: false,
   }));
   let insertion: InsertionSummary;
-  const decision = await decideInsertionFor(player, now);
+  const decision = await decideInsertionFor(player, now, opts.assumeInsertionEnabled === true);
   if (!decision.active) {
     insertion = decision;
   } else if (local.length === 0) {
