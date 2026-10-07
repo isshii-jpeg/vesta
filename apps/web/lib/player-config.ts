@@ -74,6 +74,7 @@ export type InsertionSummary =
 // resolvePlayerPlaylist が端末について知る必要のある列。
 // 除外フラグを渡し忘れると契約違反の配信になるので、省略可能にはしない。
 export type PlaylistTarget = {
+  id: string;
   playlistSlotsJson: unknown;
   assignedPlaylistId: string | null;
   tier: PlayerTier;
@@ -107,20 +108,25 @@ const DELIVERABLE_STATUSES = ['APPROVED', 'SCHEDULED', 'LIVE'] as const;
 
 // この端末への挿入可否と頻度を決める (プールの中身はまだ見ない)。
 async function decideInsertionFor(player: PlaylistTarget, now: Date): Promise<InsertionDecision> {
-  const [rules, owner] = await Promise.all([
+  // 契約による除外は、担当ローカル管理者 (createdById) か、この端末を担当する
+  // 店舗管理者 (EditorPlayer) の誰か 1 人でも契約フラグが立っていれば効く。
+  const [rules, contracted] = await Promise.all([
     getSetting('adInsertion.rules'),
-    player.createdById
-      ? prisma.user.findUnique({
-          where: { id: player.createdById },
-          select: { adFreeContract: true },
-        })
-      : null,
+    prisma.user.count({
+      where: {
+        adFreeContract: true,
+        OR: [
+          ...(player.createdById ? [{ id: player.createdById }] : []),
+          { editorAssignments: { some: { playerId: player.id } } },
+        ],
+      },
+    }),
   ]);
   return decideInsertion(
     rules,
     {
       excludedPlayer: player.adInsertionExcluded,
-      excludedContract: owner?.adFreeContract === true,
+      excludedContract: contracted > 0,
       override: parseInsertionOverride(player.adInsertionOverrideJson),
     },
     now,

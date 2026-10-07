@@ -15,6 +15,7 @@ import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { LOGIN_ID_PATTERN, storeLoginEmail } from '@/lib/store-login';
 import { audit } from '@/lib/audit';
+import { enqueueConfigRefreshForPlayers } from '@/lib/player-refresh';
 
 type SupabaseAuthError = { message: string; code?: string; status?: number };
 function humanReadable(e: SupabaseAuthError): string {
@@ -202,6 +203,10 @@ export async function updateEditorPlayers(editorUserId: string, formData: FormDa
   // (以前は全削除→再作成だったため、ローカル管理者が保存するとグローバル管理者が
   //  割り当てた端末の担当が silent に消えていた)
   const scopedPlayerFilter = me.role === 'ADMIN' ? {} : { player: { createdById: me.id } };
+  const before = await prisma.editorPlayer.findMany({
+    where: { editorUserId, ...scopedPlayerFilter },
+    select: { playerId: true },
+  });
   await prisma.$transaction([
     prisma.editorPlayer.deleteMany({ where: { editorUserId, ...scopedPlayerFilter } }),
     prisma.editorPlayer.createMany({
@@ -212,8 +217,16 @@ export async function updateEditorPlayers(editorUserId: string, formData: FormDa
       })),
     }),
   ]);
+  // 担当の店舗管理者が変わると「自社コンテンツのみ」契約による広告挿入の除外も変わりうる
+  const after = new Set(allowedPlayers.map((p) => p.id));
+  const changed = [
+    ...before.filter((b) => !after.has(b.playerId)).map((b) => b.playerId),
+    ...[...after].filter((id) => !before.some((b) => b.playerId === id)),
+  ];
+  await enqueueConfigRefreshForPlayers(changed, me);
 
   revalidatePath('/admin/team');
+  revalidatePath('/admin/ad-insertion');
   redirectWithQs({ ok: '担当端末を更新しました' });
 }
 
