@@ -9,6 +9,7 @@ import { audit } from '@/lib/audit';
 import { getSetting, writeSetting } from '@/lib/app-settings';
 import { AdInsertionRulesSchema, type InsertionBand } from '@/lib/ad-insertion';
 import { enqueueConfigRefreshForPlayers } from '@/lib/player-refresh';
+import { displayLoginName } from '@/lib/store-login';
 import type { PlayerTier } from '@prisma/client';
 
 const PAGE = '/admin/ad-insertion';
@@ -192,7 +193,7 @@ export async function removeInsertionAd(insertionAdId: string) {
   back({ info: `「${row.ad.title}」を挿入プールから外しました` });
 }
 
-// ローカル管理者の「自社コンテンツのみ」契約フラグを切り替える。
+// ローカル管理者 / 店舗管理者の「自社コンテンツのみ」契約フラグを切り替える。
 // ON にすると、その人が担当する端末 (今後追加される端末も含む) には広告を挿入しない。
 export async function setAdFreeContract(userId: string, formData: FormData) {
   const user = await requireGlobalAdmin();
@@ -202,7 +203,9 @@ export async function setAdFreeContract(userId: string, formData: FormData) {
     where: { id: userId },
     select: { email: true, role: true, adFreeContract: true },
   });
-  if (!target || target.role !== 'LOCAL_ADMIN') back({ error: 'ローカル管理者が見つかりません' });
+  if (!target || (target.role !== 'LOCAL_ADMIN' && target.role !== 'EDITOR')) {
+    back({ error: '対象の管理者が見つかりません' });
+  }
   if (target.adFreeContract === next) back({ info: '変更はありません' });
 
   await prisma.user.update({ where: { id: userId }, data: { adFreeContract: next } });
@@ -214,8 +217,12 @@ export async function setAdFreeContract(userId: string, formData: FormData) {
     meta: { op: 'contract', email: target.email, before: target.adFreeContract, after: next },
   });
 
+  // ローカル管理者は作成/担当した端末、店舗管理者は割り当てられた端末
   const owned = await prisma.player.findMany({
-    where: { createdById: userId },
+    where:
+      target.role === 'EDITOR'
+        ? { editorAssignments: { some: { editorUserId: userId } } }
+        : { createdById: userId },
     select: { id: true },
   });
   await enqueueConfigRefreshForPlayers(
@@ -225,7 +232,7 @@ export async function setAdFreeContract(userId: string, formData: FormData) {
   revalidatePath(PAGE);
   back({
     info: next
-      ? `${target.email} を「自社コンテンツのみ」契約にしました (担当端末 ${owned.length} 台を挿入対象から除外)`
-      : `${target.email} の「自社コンテンツのみ」契約を解除しました (担当端末 ${owned.length} 台が挿入対象)`,
+      ? `${displayLoginName(target.email)} を「自社コンテンツのみ」契約にしました (担当端末 ${owned.length} 台を挿入対象から除外)`
+      : `${displayLoginName(target.email)} の「自社コンテンツのみ」契約を解除しました (担当端末 ${owned.length} 台が挿入対象)`,
   });
 }

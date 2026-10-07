@@ -4,7 +4,7 @@
 // ここで決めるのは 3 つ:
 //   1. 頻度ルール   … 全体スイッチ / 基本頻度 / 時間帯別の頻度
 //   2. 挿入プール   … どの広告を、どの重みで、どのティアに出すか
-//   3. 契約による除外 … 「自社コンテンツのみ」契約のローカル管理者
+//   3. 契約による除外 … 「自社コンテンツのみ」契約のローカル管理者 / 店舗管理者
 // 端末個別の除外と頻度上書きは端末詳細ページ側にある。
 
 import Link from 'next/link';
@@ -22,6 +22,7 @@ import {
   describeFrequency,
   parseInsertionOverride,
 } from '@/lib/ad-insertion';
+import { displayLoginName } from '@/lib/store-login';
 import { SubmitButton } from '@/components/submit-button';
 import {
   saveInsertionRules,
@@ -45,7 +46,7 @@ export default async function AdInsertionPage({
   const { info, error } = await searchParams;
   const now = new Date();
 
-  const [rulesRec, pool, candidates, localAdmins, players] = await Promise.all([
+  const [rulesRec, pool, candidates, localAdmins, editors, players] = await Promise.all([
     readSetting('adInsertion.rules'),
     prisma.insertionAd.findMany({
       include: { ad: { include: { campaign: true, org: { select: { name: true, type: true } } } } },
@@ -78,6 +79,18 @@ export default async function AdInsertionPage({
       },
       orderBy: { email: 'asc' },
     }),
+    // 店舗管理者 (EDITOR)。実際に端末を担当しているのはこちらのことが多い。
+    prisma.user.findMany({
+      where: { role: 'EDITOR' },
+      select: {
+        id: true,
+        email: true,
+        adFreeContract: true,
+        parentAdmin: { select: { email: true } },
+        _count: { select: { editorAssignments: true } },
+      },
+      orderBy: { email: 'asc' },
+    }),
     prisma.player.findMany({
       select: {
         id: true,
@@ -87,6 +100,7 @@ export default async function AdInsertionPage({
         createdById: true,
         adInsertionExcluded: true,
         adInsertionOverrideJson: true,
+        editorAssignments: { select: { editor: { select: { adFreeContract: true } } } },
       },
       orderBy: { name: 'asc' },
     }),
@@ -106,7 +120,9 @@ export default async function AdInsertionPage({
       rules,
       {
         excludedPlayer: p.adInsertionExcluded,
-        excludedContract: p.createdById ? contractByOwner.get(p.createdById) === true : false,
+        excludedContract:
+          (p.createdById ? contractByOwner.get(p.createdById) === true : false) ||
+          p.editorAssignments.some((a) => a.editor.adFreeContract),
         override: parseInsertionOverride(p.adInsertionOverrideJson),
       },
       now,
@@ -388,50 +404,32 @@ export default async function AdInsertionPage({
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">「自社コンテンツのみ」契約</h2>
         <p className="mt-1 text-sm text-neutral-600">
-          ON にしたローカル管理者が担当する端末には、広告を一切挿入しません。
+          ON にしたローカル管理者・店舗管理者が担当する端末には、広告を一切挿入しません。
           あとから追加・担当替えされた端末にも自動で適用されます。
+          ローカル管理者を ON にすると配下の全端末が、店舗管理者を ON にするとその店舗の担当端末だけが対象外になります。
         </p>
-        {localAdmins.length === 0 ? (
-          <p className="mt-4 text-sm text-neutral-500">ローカル管理者がいません。</p>
-        ) : (
-          <table className="mt-4 w-full text-sm">
-            <thead className="text-left text-xs text-neutral-500">
-              <tr>
-                <th className="py-2 font-medium">ローカル管理者</th>
-                <th className="py-2 font-medium">担当端末</th>
-                <th className="py-2 font-medium">契約</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {localAdmins.map((u) => (
-                <tr key={u.id}>
-                  <td className="py-2 font-medium">{u.email}</td>
-                  <td className="py-2 text-neutral-600">{u._count.createdPlayers} 台</td>
-                  <td className="py-2">
-                    <form
-                      action={setAdFreeContract.bind(null, u.id)}
-                      key={`${u.id}-${u.adFreeContract}`}
-                      className="flex items-center gap-3"
-                    >
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          name="adFreeContract"
-                          defaultChecked={u.adFreeContract}
-                          className="h-4 w-4"
-                        />
-                        自社コンテンツのみ (広告を挿入しない)
-                      </label>
-                      <SubmitButton variant="secondary" size="sm" pendingText="更新中…">
-                        更新
-                      </SubmitButton>
-                    </form>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <ContractTable
+          heading="ローカル管理者"
+          empty="ローカル管理者がいません。"
+          rows={localAdmins.map((u) => ({
+            id: u.id,
+            name: u.email,
+            sub: null,
+            playerCount: u._count.createdPlayers,
+            adFreeContract: u.adFreeContract,
+          }))}
+        />
+        <ContractTable
+          heading="店舗管理者"
+          empty="店舗管理者がいません。"
+          rows={editors.map((u) => ({
+            id: u.id,
+            name: displayLoginName(u.email),
+            sub: u.parentAdmin ? `${u.parentAdmin.email} 配下` : null,
+            playerCount: u._count.editorAssignments,
+            adFreeContract: u.adFreeContract,
+          }))}
+        />
       </section>
 
       {/* ── 端末ごとの適用状況 ── */}
@@ -489,6 +487,60 @@ export default async function AdInsertionPage({
         </table>
       </section>
     </div>
+  );
+}
+
+function ContractTable({
+  heading,
+  empty,
+  rows,
+}: {
+  heading: string;
+  empty: string;
+  rows: { id: string; name: string; sub: string | null; playerCount: number; adFreeContract: boolean }[];
+}) {
+  if (rows.length === 0) return <p className="mt-4 text-sm text-neutral-500">{empty}</p>;
+  return (
+    <table className="mt-4 w-full text-sm">
+      <thead className="text-left text-xs text-neutral-500">
+        <tr>
+          <th className="py-2 font-medium">{heading}</th>
+          <th className="py-2 font-medium">担当端末</th>
+          <th className="py-2 font-medium">契約</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-neutral-100">
+        {rows.map((u) => (
+          <tr key={u.id}>
+            <td className="py-2 font-medium">
+              {u.name}
+              {u.sub && <span className="ml-2 text-xs font-normal text-neutral-500">{u.sub}</span>}
+            </td>
+            <td className="py-2 text-neutral-600">{u.playerCount} 台</td>
+            <td className="py-2">
+              <form
+                action={setAdFreeContract.bind(null, u.id)}
+                key={`${u.id}-${u.adFreeContract}`}
+                className="flex items-center gap-3"
+              >
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    name="adFreeContract"
+                    defaultChecked={u.adFreeContract}
+                    className="h-4 w-4"
+                  />
+                  自社コンテンツのみ (広告を挿入しない)
+                </label>
+                <SubmitButton variant="secondary" size="sm" pendingText="更新中…">
+                  更新
+                </SubmitButton>
+              </form>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 

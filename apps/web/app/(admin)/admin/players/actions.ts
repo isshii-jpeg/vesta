@@ -469,6 +469,8 @@ export async function updatePlayerEditors(playerId: string, formData: FormData) 
       })),
     }),
   ]);
+  // 担当の店舗管理者が変わると「自社コンテンツのみ」契約による広告挿入の除外も変わりうる
+  await enqueueConfigRefreshForPlayers([playerId], user);
   revalidatePath(`/admin/players/${playerId}`);
   revalidatePath('/admin/team');
 }

@@ -5,16 +5,32 @@ import type { MediaType, AdStatus } from '@prisma/client';
 // 'house'             → 管理者素材ルート
 // 'f:<folderId>'      → 実フォルダ
 // 'uncategorized'     → 未分類 (folderId=null の管理者素材)
+// 'u:<userId|none>'   → 未分類の中の「アップロードした人」別の仮想フォルダ (グローバル管理者のみ)
 // 'advertiser'        → 広告主入稿ルート
 // 'org:<orgId>'       → 1広告主組織の入稿
 export type Segment =
   | { kind: 'house' }
   | { kind: 'folder'; folderId: string }
   | { kind: 'uncategorized' }
+  | { kind: 'owner'; ownerId: string }
   | { kind: 'advertiser' }
   | { kind: 'org'; orgId: string };
 
 export type ViewMode = 'icon' | 'list' | 'column';
+
+// アセットの並び順。フォルダは常に名前順。
+export const SORT_KEYS = ['name', 'created', 'updated', 'duration'] as const;
+export type SortKey = (typeof SORT_KEYS)[number];
+export type AssetSort = { key: SortKey; dir: 'asc' | 'desc' };
+export const DEFAULT_ASSET_SORT: AssetSort = { key: 'name', dir: 'asc' };
+// 並び順は URL ではなく cookie に持つ (フォルダを移動しても保たれるように)
+export const ASSET_SORT_COOKIE = 'matchup.admin.assets.sort';
+
+export function parseAssetSort(raw: string | undefined): AssetSort {
+  const [key, dir] = (raw ?? '').split(':');
+  if (!(SORT_KEYS as readonly string[]).includes(key ?? '')) return DEFAULT_ASSET_SORT;
+  return { key: key as SortKey, dir: dir === 'desc' ? 'desc' : 'asc' };
+}
 
 // UI に渡す軽量データ
 export type FolderTreeNode = {
@@ -39,10 +55,13 @@ export type AssetCard = {
   status: AdStatus;
   signedUrl: string | null;
   createdAt: Date;
+  updatedAt: Date;
   folderId: string | null;
   playlistCount: number;
   // 担当ローカル管理者の id (グローバル管理者用 UI で割当変更可)。null = 未割当。
   createdById: string | null;
+  // アップロードした人 (= 担当) の表示名。スコープ付き表示 (ローカル/店舗管理者) では null。
+  ownerLabel: string | null;
 };
 
 export type ColumnEntry =

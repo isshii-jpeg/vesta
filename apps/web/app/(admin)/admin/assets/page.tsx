@@ -1,9 +1,17 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin, isLocalAdmin, isEditor, adminScopeWhere } from '@/lib/auth';
 import { listAssignableAdmins } from '@/lib/admin-scope';
-import { loadAssetsData, adsForNode } from './tree';
-import type { AssetCard, FolderTreeNode, ViewMode } from './types';
+import { loadAssetsData, adsForNode, searchAssets } from './tree';
+import {
+  ASSET_SORT_COOKIE,
+  parseAssetSort,
+  type AssetCard,
+  type FolderTreeNode,
+  type ViewMode,
+} from './types';
+import { AssetToolbar } from './toolbar';
 import { Sidebar } from './sidebar';
 import { ViewSwitcher } from './view-switcher';
 import { NewFolderButton } from './folder-menu';
@@ -35,7 +43,7 @@ function flattenHouseFolders(houseNode: FolderTreeNode): MoveTarget[] {
 export default async function AssetsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ path?: string; view?: string }>;
+  searchParams: Promise<{ path?: string; view?: string; q?: string }>;
 }) {
   const user = await requireAdmin();
   const local = isLocalAdmin(user);
@@ -43,11 +51,16 @@ export default async function AssetsPage({
   const sp = await searchParams;
   const view = parseView(sp.view);
   const pathParam = sp.path ?? '';
+  const query = (sp.q ?? '').trim();
+  const sort = parseAssetSort((await cookies()).get(ASSET_SORT_COOKIE)?.value);
 
   // LOCAL_ADMIN / EDITOR は自分の createdById でフィルタ。
   // EDITOR (店舗管理者) はさらに広告主ブランチ・空の共有フォルダも非表示。
   const data = await loadAssetsData(pathParam, local || editor ? user.id : null, {
     storeView: editor,
+    // グローバル管理者には全員ぶんの素材が見えるので、未分類をアップロードした人ごとに分ける
+    splitByOwner: !local && !editor,
+    sort,
   });
   const playlists = editor
     ? []
@@ -74,6 +87,8 @@ export default async function AssetsPage({
   // ── 中央表示用: サブフォルダ + ads ─────────────────────────────
   const subFolders = currentNode ? currentNode.children : data.tree;
   const assets = currentNode ? adsForNode(currentNode, data.adsByNodeKey) : [];
+  // 検索中はフォルダをまたいで全アセットから探し、結果を平たく並べる
+  const results = query ? searchAssets(data.allCards, query) : null;
 
   // ── カラムビュー用データ ──────────────────────────────────────
   const columns: ColumnData[] = buildColumns(data.tree, data.pathNodes, data.adsByNodeKey);
@@ -128,10 +143,51 @@ export default async function AssetsPage({
         </details>
       )}
 
+      <AssetToolbar query={query} sort={sort} pathParam={pathParam} view={view} />
+
       <div className="flex gap-4">
         <Sidebar tree={data.tree} currentPathKey={currentPathKey} view={view} />
         <main className="flex-1 min-w-0">
-          {view === 'icon' && (
+          {results && (
+            <div className="space-y-3">
+              <p className="text-sm text-neutral-600">
+                「{query}」の検索結果: {results.length} 件
+                <Link
+                  href={(() => {
+                    const params = new URLSearchParams();
+                    if (pathParam) params.set('path', pathParam);
+                    if (view !== 'icon') params.set('view', view);
+                    const q = params.toString();
+                    return q ? `/admin/assets?${q}` : '/admin/assets';
+                  })()}
+                  className="ml-3 text-brand-700 underline"
+                >
+                  検索を解除
+                </Link>
+              </p>
+              {/* カラム表示はフォルダ階層が前提なので、検索結果はリストで出す */}
+              {view === 'icon' ? (
+                <IconView
+                  subFolders={[]}
+                  assets={results}
+                  moveTargets={moveTargets}
+                  playlists={playlists}
+                  emptyText="一致するアセットがありません。"
+                />
+              ) : (
+                <ListView
+                  subFolders={[]}
+                  assets={results}
+                  moveTargets={moveTargets}
+                  playlists={playlists}
+                  ownerOptions={ownerOptions}
+                  canManageOwners={!local}
+                  emptyText="一致するアセットがありません。"
+                />
+              )}
+            </div>
+          )}
+          {!results && view === 'icon' && (
             <IconView
               subFolders={subFolders}
               assets={assets}
@@ -139,7 +195,7 @@ export default async function AssetsPage({
               playlists={playlists}
             />
           )}
-          {view === 'list' && (
+          {!results && view === 'list' && (
             <ListView
               subFolders={subFolders}
               assets={assets}
@@ -149,7 +205,7 @@ export default async function AssetsPage({
               canManageOwners={!local}
             />
           )}
-          {view === 'column' && (
+          {!results && view === 'column' && (
             <ColumnView
               columns={columns}
               moveTargets={moveTargets}

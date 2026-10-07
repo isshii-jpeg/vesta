@@ -974,7 +974,7 @@ export default async function PlayerDetailPage({
             </div>
             <p className="text-xs text-neutral-500">
               空欄なら全体ルールに従います。個別設定は時間帯ルールより優先されます。
-              スクール単位でまとめて外す場合は「広告挿入」ページの契約設定を使ってください。
+              スクール・店舗単位でまとめて外す場合は「広告挿入」ページの契約設定を使ってください。
             </p>
             <SubmitButton pendingText="更新中…">更新</SubmitButton>
           </form>

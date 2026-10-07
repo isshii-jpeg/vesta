@@ -187,8 +187,9 @@ model User {
   parentAdminId String?
   // 「今日のレポート」メールを毎晩受け取るか (ADMIN 向け設定)
   dailyReportEnabled Boolean @default(false)
-  // 「自社コンテンツのみを流す」契約のローカル管理者 (例: ロイヤルSC)。
-  // true なら、この人が担当 (Player.createdById) する端末には運営広告を一切挿入しない。
+  // 「自社コンテンツのみを流す」契約のローカル管理者 / 店舗管理者 (例: ロイヤルSC)。
+  // true なら、この人が担当する端末 (ローカル管理者は Player.createdById、店舗管理者は
+  // EditorPlayer) には運営広告を一切挿入しない。
   // 端末単位のフラグではなくここに持つのは、契約後に追加された端末にも自動で効かせるため。
   adFreeContract Boolean @default(false)
   createdAt DateTime @default(now())
@@ -392,7 +393,7 @@ model Player {
   // 店舗管理者 (EDITOR) にこの端末の WBGT 設定を見せる/編集させるか。グローバル管理者が切替。
   storeWbgtEnabled   Boolean      @default(true)
   // 運営広告の挿入 (lib/ad-insertion.ts) からこの端末だけ外す。グローバル管理者が切替。
-  // 担当ローカル管理者の User.adFreeContract が true の場合も同じく除外される。
+  // 担当ローカル管理者 / 担当店舗管理者の User.adFreeContract が true の場合も同じく除外される。
   adInsertionExcluded     Boolean @default(false)
   // 端末個別の挿入頻度上書き ({everyN, adsPerBreak})。{} なら全体ルールに従う。
   adInsertionOverrideJson Json    @default("{}")

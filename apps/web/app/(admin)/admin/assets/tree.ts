@@ -3,7 +3,8 @@ import 'server-only';
 import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { AssetFolder, Ad, Organization } from '@prisma/client';
-import type { Segment, FolderTreeNode, AssetCard } from './types';
+import { displayLoginName } from '@/lib/store-login';
+import { DEFAULT_ASSET_SORT, type Segment, type FolderTreeNode, type AssetCard, type AssetSort } from './types';
 
 const SIGNED_URL_TTL_SEC = 60 * 10;
 
@@ -17,11 +18,49 @@ export function encodeSegment(s: Segment): string {
       return `f:${s.folderId}`;
     case 'uncategorized':
       return 'uncategorized';
+    case 'owner':
+      return `u:${s.ownerId}`;
     case 'advertiser':
       return 'advertiser';
     case 'org':
       return `org:${s.orgId}`;
   }
+}
+
+const NO_OWNER = 'none';
+
+function compareAssets(sort: AssetSort): (a: AssetCard, b: AssetCard) => number {
+  const byName = (a: AssetCard, b: AssetCard) => a.title.localeCompare(b.title, 'ja');
+  const sign = sort.dir === 'desc' ? -1 : 1;
+  return (a, b) => {
+    let d: number;
+    switch (sort.key) {
+      case 'created':
+        d = a.createdAt.getTime() - b.createdAt.getTime();
+        break;
+      case 'updated':
+        d = a.updatedAt.getTime() - b.updatedAt.getTime();
+        break;
+      case 'duration':
+        d = a.durationSec - b.durationSec;
+        break;
+      case 'name':
+        d = byName(a, b);
+        break;
+    }
+    return d !== 0 ? d * sign : byName(a, b);
+  };
+}
+
+// 検索: タイトル・出所 (広告主名)・アップロードした人 のいずれかに部分一致
+export function searchAssets(cards: AssetCard[], rawQuery: string): AssetCard[] {
+  const norm = (s: string) => s.normalize('NFKC').toLowerCase();
+  const words = norm(rawQuery).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  return cards.filter((c) => {
+    const hay = norm(`${c.title} ${c.orgName} ${c.ownerLabel ?? ''}`);
+    return words.every((w) => hay.includes(w));
+  });
 }
 
 export function parsePath(raw: string | undefined): Segment[] {
@@ -34,6 +73,7 @@ export function parsePath(raw: string | undefined): Segment[] {
       if (seg === 'uncategorized') return { kind: 'uncategorized' };
       if (seg === 'advertiser') return { kind: 'advertiser' };
       if (seg.startsWith('f:')) return { kind: 'folder', folderId: seg.slice(2) };
+      if (seg.startsWith('u:')) return { kind: 'owner', ownerId: seg.slice(2) };
       if (seg.startsWith('org:')) return { kind: 'org', orgId: seg.slice(4) };
       return null;
     })
@@ -54,6 +94,8 @@ export type AssetsData = {
   pathNodes: FolderTreeNode[];
   // ノード id -> ad リスト
   adsByNodeKey: Map<string, AssetCard[]>;
+  // 見えている全アセット (検索用)。並び順は sort に従う。
+  allCards: AssetCard[];
 };
 
 export async function loadAssetsData(
@@ -62,9 +104,12 @@ export async function loadAssetsData(
   scopedToUserId?: string | null,
   // 店舗管理者 (EDITOR) 向けの絞り込み表示:
   // 広告主入稿ブランチを出さず、自分のファイルが無い共有フォルダも隠す。
-  opts: { storeView?: boolean } = {},
+  // splitByOwner: 「未分類」をアップロードした人ごとの仮想フォルダに分ける (グローバル管理者向け)。
+  opts: { storeView?: boolean; splitByOwner?: boolean; sort?: AssetSort } = {},
 ): Promise<AssetsData> {
   const storeView = opts.storeView === true;
+  const splitByOwner = opts.splitByOwner === true;
+  const sort = opts.sort ?? DEFAULT_ASSET_SORT;
   const [opsOrg, allFolders, allAds, advertiserOrgs] = await Promise.all([
     prisma.organization.findFirst({ where: { type: 'ADMIN' } }),
     prisma.assetFolder.findMany({ orderBy: { name: 'asc' } }),
@@ -82,6 +127,22 @@ export async function loadAssetsData(
   ]);
 
   const opsOrgId = opsOrg?.id ?? null;
+
+  // アップロードした人 (Ad.createdById) の表示名。スコープ付き表示では全部自分なので引かない。
+  const owners = splitByOwner
+    ? await prisma.user.findMany({
+        where: { role: { in: ['ADMIN', 'LOCAL_ADMIN', 'EDITOR'] } },
+        select: { id: true, email: true, role: true, parentAdminId: true },
+        orderBy: { email: 'asc' },
+      })
+    : [];
+  const ownerById = new Map(owners.map((u) => [u.id, u]));
+  const ownerLabelOf = (u: (typeof owners)[number]): string =>
+    u.role === 'ADMIN'
+      ? `運営 (${u.email})`
+      : u.role === 'EDITOR'
+        ? `店舗: ${displayLoginName(u.email)}`
+        : u.email;
 
   // 署名URL を一括発行 (1 リクエスト。1 件ずつだと素材数ぶん HTTP 往復が発生して遅い)
   const signed = new Map<string, string | null>();
@@ -112,11 +173,18 @@ export async function loadAssetsData(
       status: ad.status,
       signedUrl: signed.get(ad.id) ?? null,
       createdAt: ad.createdAt,
+      updatedAt: ad.updatedAt,
       folderId: ad.folderId,
       playlistCount: new Set(ad.playlistItems.map((p) => p.playlistId)).size,
       createdById: ad.createdById,
+      ownerLabel: !splitByOwner
+        ? null
+        : ad.createdById && ownerById.has(ad.createdById)
+          ? ownerLabelOf(ownerById.get(ad.createdById)!)
+          : '担当なし',
     };
   }
+  const byOrder = compareAssets(sort);
 
   // 管理者素材: フォルダIDごとに ads をまとめる
   const houseAds = opsOrgId
@@ -129,10 +197,7 @@ export async function loadAssetsData(
     arr.push(a);
     adsByFolderId.set(key, arr);
   }
-  // タイトルでソート
-  for (const arr of adsByFolderId.values()) {
-    arr.sort((a, b) => a.title.localeCompare(b.title, 'ja'));
-  }
+  for (const arr of adsByFolderId.values()) arr.sort(byOrder);
 
   // 広告主素材: orgId ごと
   const adsByOrgId = new Map<string, AssetCard[]>();
@@ -143,6 +208,7 @@ export async function loadAssetsData(
     arr.push(card);
     adsByOrgId.set(a.orgId, arr);
   }
+  for (const arr of adsByOrgId.values()) arr.sort(byOrder);
 
   // ── フォルダ階層ツリーを組み立てる ────────────────────────────
   const childrenByParent = new Map<string | null, AssetFolder[]>();
@@ -184,14 +250,60 @@ export async function loadAssetsData(
   }
   // 未分類 仮想フォルダ
   const uncategorizedAds = adsByFolderId.get(null) ?? [];
+  // グローバル管理者には全員ぶんの未分類が集まるので、アップロードした人ごとに分ける。
+  // 店舗管理者は、招待したローカル管理者の下にぶら下げる。
+  const adsByOwnerId = new Map<string, AssetCard[]>();
+  const ownerNodes: FolderTreeNode[] = [];
+  if (splitByOwner) {
+    for (const a of uncategorizedAds) {
+      const key = a.createdById && ownerById.has(a.createdById) ? a.createdById : NO_OWNER;
+      const arr = adsByOwnerId.get(key) ?? [];
+      arr.push(a);
+      adsByOwnerId.set(key, arr);
+    }
+    const buildOwnerNode = (
+      ownerId: string,
+      label: string,
+      pathPrefix: string,
+    ): FolderTreeNode => {
+      const segment: Segment = { kind: 'owner', ownerId };
+      const pathKey = `${pathPrefix}/${encodeSegment(segment)}`;
+      const children = owners
+        .filter((u) => u.role === 'EDITOR' && u.parentAdminId === ownerId)
+        .map((u) => buildOwnerNode(u.id, ownerLabelOf(u), pathKey))
+        .filter((n) => n.adCount > 0);
+      return {
+        segment,
+        pathKey,
+        label,
+        isVirtual: true,
+        childFolderCount: children.length,
+        adCount:
+          (adsByOwnerId.get(ownerId)?.length ?? 0) + children.reduce((s, c) => s + c.adCount, 0),
+        children,
+      };
+    };
+    const ROLE_ORDER = { ADMIN: 0, LOCAL_ADMIN: 1, EDITOR: 2 } as Record<string, number>;
+    const topLevel = owners
+      // 親がいる店舗管理者は親の下に出す
+      .filter((u) => !(u.role === 'EDITOR' && u.parentAdminId && ownerById.has(u.parentAdminId)))
+      .sort((a, b) => (ROLE_ORDER[a.role] ?? 9) - (ROLE_ORDER[b.role] ?? 9));
+    for (const u of topLevel) {
+      const node = buildOwnerNode(u.id, ownerLabelOf(u), 'house/uncategorized');
+      if (node.adCount > 0) ownerNodes.push(node);
+    }
+    if (adsByOwnerId.has(NO_OWNER)) {
+      ownerNodes.push(buildOwnerNode(NO_OWNER, '担当なし', 'house/uncategorized'));
+    }
+  }
   houseChildren.push({
     segment: { kind: 'uncategorized' },
     pathKey: 'house/uncategorized',
     label: '未分類',
     isVirtual: true,
-    childFolderCount: 0,
+    childFolderCount: ownerNodes.length,
     adCount: uncategorizedAds.length,
-    children: [],
+    children: ownerNodes,
   });
 
   const houseNode: FolderTreeNode = {
@@ -248,7 +360,8 @@ export async function loadAssetsData(
   adsByNodeKey.set('advertiser', []);
   for (const [folderId, ads] of adsByFolderId.entries()) {
     if (folderId === null) {
-      adsByNodeKey.set('house/uncategorized', ads);
+      // 人ごとに分けているときは、未分類の直下には置かない (各人のフォルダに出る)
+      adsByNodeKey.set('house/uncategorized', splitByOwner ? [] : ads);
     } else {
       adsByNodeKey.set(`house-folder:${folderId}`, ads);
     }
@@ -257,12 +370,22 @@ export async function loadAssetsData(
     adsByNodeKey.set(`org:${orgId}`, ads);
   }
 
-  return { opsOrgId, tree, pathNodes, adsByNodeKey };
+  for (const [ownerId, ads] of adsByOwnerId.entries()) {
+    adsByNodeKey.set(`owner:${ownerId}`, ads);
+  }
+
+  // 店舗管理者ビューでは広告主入稿を見せないので、検索対象からも外す
+  const allCards = [...houseAds, ...(storeView ? [] : [...adsByOrgId.values()].flat())].sort(
+    byOrder,
+  );
+
+  return { opsOrgId, tree, pathNodes, adsByNodeKey, allCards };
 }
 
 function segmentMatches(a: Segment, b: Segment): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'folder' && b.kind === 'folder') return a.folderId === b.folderId;
+  if (a.kind === 'owner' && b.kind === 'owner') return a.ownerId === b.ownerId;
   if (a.kind === 'org' && b.kind === 'org') return a.orgId === b.orgId;
   return true;
 }
@@ -275,6 +398,8 @@ export function adsForNode(node: FolderTreeNode, adsByNodeKey: Map<string, Asset
       return []; // ルートは ads 持たない (children のみ)
     case 'uncategorized':
       return adsByNodeKey.get('house/uncategorized') ?? [];
+    case 'owner':
+      return adsByNodeKey.get(`owner:${node.segment.ownerId}`) ?? [];
     case 'folder':
       return adsByNodeKey.get(`house-folder:${node.segment.folderId}`) ?? [];
     case 'org':

@@ -8,8 +8,8 @@
 // DB からの読み出しと合成の呼び出しは lib/player-config.ts にある。
 //
 // 頻度の決まり方 (上が優先):
-//   1. 除外        … 端末フラグ (Player.adInsertionExcluded) または担当ローカル管理者の
-//                    契約フラグ (User.adFreeContract)。挿入しない。
+//   1. 除外        … 端末フラグ (Player.adInsertionExcluded) または担当ローカル管理者 /
+//                    担当店舗管理者の契約フラグ (User.adFreeContract)。挿入しない。
 //   2. 全体スイッチ … rules.enabled が false なら誰にも挿入しない。
 //   3. 端末の上書き … Player.adInsertionOverrideJson に everyN があればそれ。
 //   4. 時間帯ルール … rules.timeBands のうち現在時刻 (JST) にマッチする先頭。
@@ -63,7 +63,7 @@ export type InsertionFrequency = { everyN: number; adsPerBreak: number };
 
 export type InsertionOffReason =
   | 'EXCLUDED_PLAYER' // 端末フラグで除外
-  | 'EXCLUDED_CONTRACT' // 担当ローカル管理者の契約で除外
+  | 'EXCLUDED_CONTRACT' // 担当ローカル管理者 / 店舗管理者の契約で除外
   | 'DISABLED' // 全体スイッチ OFF
   | 'BAND_OFF' // 時間帯ルールで「挿入しない」
   | 'NO_ADS' // 今この端末に出せる広告がプールに無い
@@ -75,7 +75,7 @@ export type InsertionDecision =
 
 export const INSERTION_OFF_LABEL: Record<InsertionOffReason, string> = {
   EXCLUDED_PLAYER: 'この端末は除外設定',
-  EXCLUDED_CONTRACT: '担当ローカル管理者が「自社コンテンツのみ」契約',
+  EXCLUDED_CONTRACT: '担当の管理者が「自社コンテンツのみ」契約',
   DISABLED: '全体スイッチが OFF',
   BAND_OFF: '現在の時間帯は挿入しない設定',
   NO_ADS: '今この端末に出せる広告がない',
