@@ -14,6 +14,7 @@ export function ListView({
   playlists,
   ownerOptions,
   canManageOwners,
+  emptyText = 'このフォルダは空です。',
 }: {
   subFolders: FolderTreeNode[];
   assets: AssetCard[];
@@ -22,18 +23,19 @@ export function ListView({
   // グローバル管理者のみ true、ローカル管理者は false → 担当変更/削除ボタンは非表示
   canManageOwners: boolean;
   ownerOptions: OwnerOption[];
+  emptyText?: string;
 }) {
   if (subFolders.length === 0 && assets.length === 0) {
     return (
       <p className="rounded-lg border border-dashed border-neutral-300 bg-white p-10 text-center text-sm text-neutral-500">
-        このフォルダは空です。
+        {emptyText}
       </p>
     );
   }
 
   return (
     <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
-      <table className="w-full min-w-[42rem] text-sm">
+      <table className="w-full min-w-[46rem] text-sm">
         <thead className="border-b border-neutral-200 bg-neutral-50 text-xs uppercase tracking-wide text-neutral-500">
           <tr>
             <th className="w-12 px-3 py-2 text-left"></th>
@@ -42,7 +44,8 @@ export function ListView({
             <th className="px-3 py-2 text-right">秒数</th>
             <th className="px-3 py-2 text-left">出所</th>
             <th className="px-3 py-2 text-right">使用</th>
-            <th className="px-3 py-2 text-left">更新</th>
+            <th className="px-3 py-2 text-left">作成</th>
+            <th className="px-3 py-2 text-left">変更</th>
             <th className="px-3 py-2 text-right">操作</th>
           </tr>
         </thead>
@@ -67,6 +70,7 @@ export function ListView({
                 {f.childFolderCount > 0 && `${f.childFolderCount}F · `}
                 {f.adCount}件
               </td>
+              <td className="px-3 py-2 text-xs text-neutral-500">—</td>
               <td className="px-3 py-2 text-xs text-neutral-500">—</td>
               <td className="px-3 py-2 text-right">
                 {!f.isVirtual && f.segment.kind === 'folder' && (
@@ -124,7 +128,7 @@ export function ListView({
                     a.isHouse ? 'bg-brand-100 text-brand-800' : 'bg-neutral-100 text-neutral-700'
                   }`}
                 >
-                  {a.isHouse ? '管理者' : a.orgName}
+                  {a.isHouse ? (a.ownerLabel ?? '管理者') : a.orgName}
                 </span>
               </td>
               <td className="px-3 py-2 text-right text-xs text-neutral-600">
@@ -132,6 +136,9 @@ export function ListView({
               </td>
               <td className="px-3 py-2 text-xs text-neutral-600">
                 {a.createdAt.toLocaleDateString('ja-JP')}
+              </td>
+              <td className="px-3 py-2 text-xs text-neutral-600">
+                {a.updatedAt.toLocaleDateString('ja-JP')}
               </td>
               <td className="px-3 py-2 text-right">
                 <div className="flex items-center justify-end gap-1">

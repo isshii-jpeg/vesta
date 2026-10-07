@@ -11,16 +11,18 @@ export function IconView({
   assets,
   moveTargets,
   playlists,
+  emptyText = 'このフォルダは空です。',
 }: {
   subFolders: FolderTreeNode[];
   assets: AssetCard[];
   moveTargets: MoveTarget[];
   playlists: PlaylistOption[];
+  emptyText?: string;
 }) {
   if (subFolders.length === 0 && assets.length === 0) {
     return (
       <p className="rounded-lg border border-dashed border-neutral-300 bg-white p-10 text-center text-sm text-neutral-500">
-        このフォルダは空です。
+        {emptyText}
       </p>
     );
   }
