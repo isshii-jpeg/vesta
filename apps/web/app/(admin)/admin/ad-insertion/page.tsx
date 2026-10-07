@@ -6,6 +6,7 @@
 //   2. 挿入プール   … どの広告を、どの重みで、どのティアに出すか
 //   3. 契約による除外 … 「自社コンテンツのみ」契約のローカル管理者 / 店舗管理者
 // 端末個別の除外と頻度上書きは端末詳細ページ側にある。
+// 加えて、端末ごとに「流れる予定の映像」を仮想再生する配信プレビューを持つ。
 
 import Link from 'next/link';
 import { requireGlobalAdmin } from '@/lib/auth';
@@ -31,6 +32,8 @@ import {
   removeInsertionAd,
   setAdFreeContract,
 } from './actions';
+import { InsertionPreview, type PreviewWbgt } from './preview';
+import { loadInsertionPreview, previewTime } from './load-preview';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,11 +43,18 @@ const INPUT = 'rounded-md border border-neutral-300 px-2 py-1.5 text-sm';
 export default async function AdInsertionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ info?: string; error?: string }>;
+  searchParams: Promise<{ info?: string; error?: string; preview?: string; hour?: string }>;
 }) {
   await requireGlobalAdmin();
-  const { info, error } = await searchParams;
+  const { info, error, preview: previewId, hour: hourRaw } = await searchParams;
   const now = new Date();
+  // 配信プレビュー: 端末と時刻 (日本時間の今日 H 時。未指定は現在) を選んで仮想再生する
+  const hourNum = hourRaw !== undefined && hourRaw !== '' ? Number(hourRaw) : NaN;
+  const previewHour =
+    Number.isInteger(hourNum) && hourNum >= 0 && hourNum <= 23 ? hourNum : null;
+  const preview = previewId
+    ? await loadInsertionPreview(previewId, previewTime(previewHour, now))
+    : null;
 
   const [rulesRec, pool, candidates, localAdmins, editors, players] = await Promise.all([
     readSetting('adInsertion.rules'),
@@ -164,6 +174,112 @@ export default async function AdInsertionPage({
         <Stat label="今 挿入対象の端末" value={`${targetCount} 台`} />
         <Stat label="除外中の端末" value={`${excludedCount} 台`} />
         <Stat label="今 出せる広告" value={`${live.length} 種類`} warn={live.length === 0} />
+      </section>
+
+      {/* ── 配信プレビュー ── */}
+      <section id="preview" className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">配信プレビュー</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          端末を選ぶと、その端末で流れる予定の映像を 1 ループぶん再生します。実機の画面ではなく、
+          現在の設定から組み立てた仮想の再生です。全体スイッチが OFF でも、ON にした場合の映像を確認できます。
+        </p>
+        <form action="/admin/ad-insertion#preview" className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+          <select name="preview" required defaultValue={previewId ?? ''} className={`${INPUT} max-w-xs`}>
+            <option value="" disabled>
+              端末を選択…
+            </option>
+            {players.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.location ? ` (${p.location})` : ''}
+              </option>
+            ))}
+          </select>
+          <select name="hour" defaultValue={previewHour === null ? '' : String(previewHour)} className={INPUT}>
+            <option value="">現在の時刻</option>
+            {Array.from({ length: 24 }, (_, h) => (
+              <option key={h} value={h}>
+                今日 {String(h).padStart(2, '0')}:00 時点
+              </option>
+            ))}
+          </select>
+          <SubmitButton size="sm" pendingText="読み込み中…">
+            プレビュー
+          </SubmitButton>
+        </form>
+
+        {previewId && !preview && (
+          <p className="mt-4 text-sm text-red-700">端末が見つかりません。</p>
+        )}
+        {preview && (
+          <div className="mt-5 space-y-3">
+            <div className="text-sm">
+              <span className="font-medium">{preview.playerName}</span>
+              <span className="ml-2 text-neutral-600">
+                {preview.at.toLocaleString('ja-JP', {
+                  timeZone: 'Asia/Tokyo',
+                  month: 'numeric',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}{' '}
+                時点
+                {preview.playlistName &&
+                  ` · プレイリスト「${preview.playlistName}」${preview.fromSlot ? ' (時間帯スロット)' : ''}`}
+              </span>
+            </div>
+            <ul className="space-y-1 text-xs text-neutral-700">
+              {!preview.insertion ? (
+                <li>配信内容が割り当てられていません。</li>
+              ) : preview.insertion.active ? (
+                <li>
+                  広告挿入: {describeFrequency(preview.insertion)} (
+                  {INSERTION_SOURCE_LABEL[preview.insertion.source]}) — 1 ループにスクールのコンテンツ{' '}
+                  {preview.insertion.localCount} 本 + 運営広告 {preview.insertion.insertedCount} 本
+                </li>
+              ) : (
+                <li>
+                  広告挿入: この端末には挿入されません ({INSERTION_OFF_LABEL[preview.insertion.reason]})
+                </li>
+              )}
+              {preview.insertion?.active && !rules.enabled && (
+                <li className="text-amber-700">
+                  全体スイッチが OFF のため、実際にはまだ挿入されていません。ON にした場合の映像です。
+                </li>
+              )}
+              <li>
+                WBGT:{' '}
+                {preview.wbgt
+                  ? `${WBGT_MODE_LABEL[preview.wbgt.mode](preview.wbgt)}${
+                      preview.wbgtPlaceholder
+                        ? ' — 現在値が取れていないため仮の値で表示 (実機では値が取れるまで出ません)'
+                        : ''
+                    }`
+                  : '表示なし'}
+              </li>
+              {preview.sleeping && (
+                <li className="text-amber-700">
+                  この時刻は営業時間外のため、実機の画面は消灯しています。
+                </li>
+              )}
+              {preview.dynamicMode && (
+                <li className="text-amber-700">
+                  この端末は DYNAMIC モードです。ここに出るのはプレイリストモードの場合の内容です。
+                </li>
+              )}
+              {preview.droppedCount > 0 && (
+                <li className="text-red-700">
+                  ファイルを取得できない素材が {preview.droppedCount} 件あり、プレビューと実機の両方で飛ばされます。
+                </li>
+              )}
+            </ul>
+            <InsertionPreview
+              key={`${previewId}-${preview.at.getTime()}`}
+              items={preview.items}
+              wbgt={preview.wbgt}
+            />
+          </div>
+        )}
       </section>
 
       {/* ── 1. 頻度ルール ── */}
@@ -455,6 +571,12 @@ export default async function AdInsertionPage({
                     {p.name}
                   </Link>
                   {p.location && <span className="ml-2 text-xs text-neutral-500">{p.location}</span>}
+                  <Link
+                    href={`/admin/ad-insertion?preview=${p.id}#preview`}
+                    className="ml-2 text-xs text-brand-700 underline"
+                  >
+                    プレビュー
+                  </Link>
                 </td>
                 <td className="py-2 text-neutral-600">{p.tier.replace('TIER_', '')}</td>
                 <td className="py-2 text-neutral-600">
@@ -543,6 +665,17 @@ function ContractTable({
     </table>
   );
 }
+
+// プレビューの注記用: WBGT バッジがいつ出るか
+const WBGT_MODE_LABEL: Record<PreviewWbgt['mode'], (w: PreviewWbgt) => string> = {
+  ALWAYS: () => '常時表示',
+  BETWEEN_ADS: (w) => `素材の切替時に ${w.betweenAdsSec} 秒表示`,
+  INTERVAL: (w) => `${w.intervalMinutes} 分ごとに ${w.intervalShowSec} 秒表示`,
+  ALERT_ONLY: (w) =>
+    `警戒レベル ${w.alertThreshold} 以上のときだけ表示 (現在レベル ${w.level}: ${
+      w.level >= w.alertThreshold ? '表示' : '非表示'
+    })`,
+};
 
 function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
   return (
