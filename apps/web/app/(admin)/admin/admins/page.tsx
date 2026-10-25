@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requireGlobalAdmin } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { deleteAdmin } from './actions';
+import { deleteAdmin, resetAdminMfa } from './actions';
 import { PasswordReveal } from './password-reveal';
 
 export const dynamic = 'force-dynamic';
@@ -52,6 +52,7 @@ export default async function AdminsPage({
             <tr>
               <th className="px-4 py-3 font-medium">メールアドレス</th>
               <th className="px-4 py-3 font-medium">ロール</th>
+              <th className="px-4 py-3 font-medium">2段階認証</th>
               <th className="px-4 py-3 font-medium">追加日</th>
               <th className="px-4 py-3"></th>
             </tr>
@@ -82,20 +83,41 @@ export default async function AdminsPage({
                       {isGlobal ? 'グローバル管理者' : 'ローカル管理者'}
                     </span>
                   </td>
+                  <td className="px-4 py-3 text-neutral-600">
+                    {a.mfaMethod === 'TOTP'
+                      ? '認証アプリ'
+                      : a.mfaMethod === 'EMAIL'
+                        ? 'メール'
+                        : isGlobal
+                          ? <span className="text-amber-700">未設定 (次回ログイン時に設定)</span>
+                          : <span className="text-neutral-400">—</span>}
+                  </td>
                   <td className="px-4 py-3 text-neutral-500">
                     {a.createdAt.toLocaleDateString('ja-JP')}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    {a.id !== me.id && !lastGlobal ? (
-                      <form action={deleteAdmin.bind(null, a.id)}>
-                        <button
-                          type="submit"
-                          className="rounded border border-brand-300 px-2 py-1 text-xs text-brand-700 hover:bg-brand-50"
-                        >
-                          削除
-                        </button>
-                      </form>
-                    ) : null}
+                    <div className="flex justify-end gap-2">
+                      {a.id !== me.id && a.mfaMethod && (
+                        <form action={resetAdminMfa.bind(null, a.id)}>
+                          <button
+                            type="submit"
+                            className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-50"
+                          >
+                            2段階認証リセット
+                          </button>
+                        </form>
+                      )}
+                      {a.id !== me.id && !lastGlobal ? (
+                        <form action={deleteAdmin.bind(null, a.id)}>
+                          <button
+                            type="submit"
+                            className="rounded border border-brand-300 px-2 py-1 text-xs text-brand-700 hover:bg-brand-50"
+                          >
+                            削除
+                          </button>
+                        </form>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               );

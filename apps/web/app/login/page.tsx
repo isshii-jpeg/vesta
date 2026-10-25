@@ -1,11 +1,13 @@
 import { redirect } from 'next/navigation';
-import { getCurrentUser } from '@/lib/auth';
+import { getAuthState } from '@/lib/auth';
 import { BrandMark } from '@/components/brand';
 import { LoginForm } from './login-form';
 
 export default async function LoginPage() {
-  const user = await getCurrentUser();
-  if (user) {
+  const state = await getAuthState();
+  if (state.kind === 'mfa_pending') redirect('/auth/mfa');
+  if (state.kind === 'ok') {
+    const { user } = state;
     redirect(user.role === 'ADMIN' || user.role === 'LOCAL_ADMIN' ? '/admin' : '/advertiser');
   }
 

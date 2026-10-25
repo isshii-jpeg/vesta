@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { prisma } from '@/lib/prisma';
 import { LOGIN_ID_PATTERN, storeLoginEmail } from '@/lib/store-login';
+import { clearMfaSession, isMfaRequired, sessionIdFromAccessToken } from '@/lib/mfa';
 
 // メールアドレス、または店舗管理者のログインID (「@」を含まない場合) を受け付ける。
 // ログインID は合成メール (lib/store-login.ts) に変換して Supabase に渡す。
@@ -55,11 +56,18 @@ export async function login(formData: FormData) {
   }
 
   revalidatePath('/', 'layout');
+  // グローバル管理者はパスワードだけでは入れない。2段階認証 (/auth/mfa) を挟む
+  if (isMfaRequired(profile.role)) redirect('/auth/mfa');
   redirect(profile.role === 'ADMIN' ? '/admin' : '/advertiser');
 }
 
 export async function logout() {
   const supabase = await createClient();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const sessionId = session ? sessionIdFromAccessToken(session.access_token) : null;
+  if (sessionId) await clearMfaSession(sessionId);
   await supabase.auth.signOut();
   revalidatePath('/', 'layout');
   redirect('/login');

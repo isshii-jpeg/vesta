@@ -139,9 +139,20 @@ enum AuditAction {
   PLAYER_SETTINGS_CHANGED     // 端末設定 (割当/時間帯スロット/モード/スケジュール) の変更。meta.field と before/after
   WBGT_SOURCE_CHANGED         // WBGT データ取得元の切替 (環境省 ⇄ 東京暑さマップ)。グローバル管理者のみ
   AD_INSERTION_CHANGED        // 運営広告の挿入設定 (頻度ルール/挿入プール/契約除外) の変更。meta.op で区別
+  // 2段階認証 (グローバル管理者は必須)
+  MFA_ENROLLED                // 2段階認証の登録 (meta.method)
+  MFA_VERIFIED                // 2段階認証の成功
+  MFA_FAILED                  // 2段階認証コードの誤り (meta.method)
+  MFA_RESET                   // 他のグローバル管理者による 2段階認証のリセット
   // オーディエンスデータアクセス (Phase 4)
   AUDIENCE_VIEWED
   AUDIENCE_EXPORTED
+}
+
+// 2段階認証の方式。グローバル管理者 (ADMIN) は必須。
+enum MfaMethod {
+  EMAIL // ログインのたびにメールで 6 桁コードを送る
+  TOTP  // 認証アプリ (Google Authenticator 等) の 6 桁コード
 }
 
 enum PlayerTier {
@@ -192,6 +203,14 @@ model User {
   // EditorPlayer) には運営広告を一切挿入しない。
   // 端末単位のフラグではなくここに持つのは、契約後に追加された端末にも自動で効かせるため。
   adFreeContract Boolean @default(false)
+  // 2段階認証 (lib/mfa.ts)。null = 未登録 (ADMIN は次のログインで登録を強制される)
+  mfaMethod         MfaMethod?
+  mfaTotpSecret     String?   // base32。mfaMethod = TOTP のときのみ
+  mfaTotpPendingSecret String? // 登録途中の認証アプリ用シークレット (確認コード検証で mfaTotpSecret へ)
+  mfaTotpLastStep   Int?      // 最後に受理した TOTP のタイムステップ (同じコードの再利用を防ぐ)
+  mfaFailedAttempts Int       @default(0)
+  mfaLockedUntil    DateTime?
+  mfaEnrolledAt     DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -206,9 +225,39 @@ model User {
   // EDITOR の担当端末割当
   editorAssignments    EditorPlayer[] @relation("EditorAssignments")
   invitedEditorAssignments EditorPlayer[] @relation("EditorAssignmentInviter")
+  mfaEmailCodes MfaEmailCode[]
+  mfaSessions   MfaVerifiedSession[]
 
   @@index([orgId])
   @@index([parentAdminId])
+}
+
+// メールで送った 2段階認証コード。平文は保存せずハッシュのみ。
+model MfaEmailCode {
+  id         String    @id @default(cuid())
+  userId     String
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// 2段階認証を通過した Supabase セッション (JWT の session_id)。
+// パスワードだけでログインしたセッションはここに載らないので、管理画面に入れない。
+model MfaVerifiedSession {
+  sessionId  String   @id
+  userId     String
+  verifiedAt DateTime @default(now())
+  expiresAt  DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 // EDITOR が担当する Player の集合 (multi-many)。

@@ -7,6 +7,7 @@ import { requireAdmin, requireGlobalAdmin } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { generateRandomPassword } from '@/lib/password-gen';
+import { audit } from '@/lib/audit';
 
 type SupabaseAuthError = { message: string; code?: string; status?: number };
 function humanReadable(e: SupabaseAuthError): string {
@@ -112,4 +113,38 @@ export async function deleteAdmin(targetUserId: string) {
 
   revalidatePath('/admin/admins');
   redirectWith({ ok: 'ユーザーを削除しました' });
+}
+
+// 2段階認証のリセット (認証アプリの紛失など)。グローバル管理者のみ、自分以外が対象。
+// 対象者の 2段階認証済みセッションも全て無効にし、次のアクセスで再登録させる。
+export async function resetAdminMfa(targetUserId: string) {
+  const me = await requireGlobalAdmin();
+  if (targetUserId === me.id) {
+    redirectWith({ error: '自分自身の 2段階認証はリセットできません。他のグローバル管理者に依頼してください' });
+  }
+  const target = await prisma.user.findUnique({ where: { id: targetUserId } });
+  if (!target || (target.role !== 'ADMIN' && target.role !== 'LOCAL_ADMIN')) {
+    redirectWith({ error: '対象の管理者が見つかりません' });
+  }
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: targetUserId },
+      data: {
+        mfaMethod: null,
+        mfaTotpSecret: null,
+        mfaTotpPendingSecret: null,
+        mfaTotpLastStep: null,
+        mfaEnrolledAt: null,
+        mfaFailedAttempts: 0,
+        mfaLockedUntil: null,
+      },
+    }),
+    prisma.mfaVerifiedSession.deleteMany({ where: { userId: targetUserId } }),
+    prisma.mfaEmailCode.deleteMany({ where: { userId: targetUserId } }),
+  ]);
+  await audit({ user: me, action: 'MFA_RESET', targetKind: 'user', targetId: targetUserId });
+
+  revalidatePath('/admin/admins');
+  redirectWith({ ok: `${target!.email} の 2段階認証をリセットしました。次回ログイン時に再設定が必要です` });
 }
