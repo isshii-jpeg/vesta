@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
-import { prisma } from '@/lib/prisma';
-import type { UserRole } from '@prisma/client';
+import { getAuthState } from '@/lib/auth';
+import { ensureProfileFromInvite } from '@/lib/invite-profile';
 import { UpdatePasswordForm } from './form';
 
 export default async function UpdatePasswordPage() {
@@ -11,31 +11,17 @@ export default async function UpdatePasswordPage() {
   } = await supabase.auth.getUser();
   if (!user?.email) redirect('/login');
 
-  // Implicit flow で landing してきた招待 user は profile 未作成のことがある
-  // user_metadata の orgId/role から埋める。承諾済みの Invite を更新。
-  let profile = await prisma.user.findUnique({ where: { id: user.id } });
+  // Implicit flow で landing してきた招待 user は profile 未作成のことがある。
+  // role / orgId はサーバ側の Invite 行から埋める (user_metadata は本人が書き換えられるので使わない)。
+  const profile = await ensureProfileFromInvite(user.id, user.email);
   if (!profile) {
-    const metadata = user.user_metadata as {
-      orgId?: string;
-      role?: UserRole;
-    };
-    if (!metadata.orgId || !metadata.role) {
-      await supabase.auth.signOut();
-      redirect('/login?error=missing_metadata');
-    }
-    profile = await prisma.user.create({
-      data: {
-        id: user.id,
-        email: user.email,
-        orgId: metadata.orgId,
-        role: metadata.role,
-      },
-    });
-    await prisma.invite.updateMany({
-      where: { email: user.email, acceptedAt: null },
-      data: { acceptedAt: new Date() },
-    });
+    await supabase.auth.signOut();
+    redirect('/login?error=missing_invite');
   }
+
+  // 2段階認証が必須のロールは、パスワード変更も 2段階認証を済ませてから
+  const state = await getAuthState();
+  if (state.kind === 'mfa_pending') redirect('/auth/mfa');
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-neutral-50 px-4">

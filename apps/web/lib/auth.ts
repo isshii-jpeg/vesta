@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { cache } from 'react';
 import { createClient } from './supabase/server';
 import { prisma } from './prisma';
+import { isMfaRequired, isMfaSessionVerified, sessionIdFromAccessToken } from './mfa';
 import type { User as PrismaUser, UserRole } from '@prisma/client';
 
 export type AuthedUser = {
@@ -18,34 +19,65 @@ export type AuthedUser = {
   parentAdminId: string | null;
 };
 
+// ログイン状態の解決結果。
+// - none        : 未ログイン (またはプロファイル無し)
+// - mfa_pending : パスワードは通ったが、必須の 2段階認証がこのセッションでまだ (/auth/mfa へ送る)
+// - ok          : 利用可能
+export type AuthState =
+  | { kind: 'none' }
+  | { kind: 'mfa_pending'; profile: PrismaUser; sessionId: string | null }
+  | { kind: 'ok'; user: AuthedUser; sessionId: string | null };
+
 // 同一リクエスト内で複数回呼ばれても1度しか取得しないようキャッシュ
-export const getCurrentUser = cache(async (): Promise<AuthedUser | null> => {
+export const getAuthState = cache(async (): Promise<AuthState> => {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user?.email) return null;
+  if (!user?.email) return { kind: 'none' };
 
   const profile = await prisma.user.findUnique({
     where: { id: user.id },
     include: { org: true },
   });
-  if (!profile) return null;
+  if (!profile) return { kind: 'none' };
+
+  // getUser() で検証済みのセッションの access token から session_id を取る
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const sessionId = session ? sessionIdFromAccessToken(session.access_token) : null;
+
+  if (isMfaRequired(profile.role)) {
+    const verified = sessionId ? await isMfaSessionVerified(profile.id, sessionId) : false;
+    if (!verified) return { kind: 'mfa_pending', profile, sessionId };
+  }
 
   return {
-    id: profile.id,
-    email: profile.email,
-    role: profile.role,
-    orgId: profile.orgId,
-    orgName: profile.org.name,
-    parentAdminId: profile.parentAdminId,
+    kind: 'ok',
+    sessionId,
+    user: {
+      id: profile.id,
+      email: profile.email,
+      role: profile.role,
+      orgId: profile.orgId,
+      orgName: profile.org.name,
+      parentAdminId: profile.parentAdminId,
+    },
   };
 });
 
+// 2段階認証が済んでいない ADMIN は null (= 未ログイン扱い) になる。
+export const getCurrentUser = cache(async (): Promise<AuthedUser | null> => {
+  const state = await getAuthState();
+  return state.kind === 'ok' ? state.user : null;
+});
+
 export async function requireUser(): Promise<AuthedUser> {
-  const user = await getCurrentUser();
-  if (!user) redirect('/login');
-  return user;
+  const state = await getAuthState();
+  if (state.kind === 'mfa_pending') redirect('/auth/mfa');
+  if (state.kind !== 'ok') redirect('/login');
+  return state.user;
 }
 
 // ADMIN / LOCAL_ADMIN / EDITOR のいずれかを許可する。
