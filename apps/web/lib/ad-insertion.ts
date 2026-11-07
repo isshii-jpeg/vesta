@@ -215,3 +215,76 @@ export function describeBand(b: InsertionBand): string {
   const range = `${String(b.fromHour).padStart(2, '0')}:00-${String(b.toHour).padStart(2, '0')}:00`;
   return b.everyN === 0 ? `${range} 挿入しない` : `${range} ${describeFrequency(b)}`;
 }
+
+// ── 挿入広告ごとの掲載期間とチェーン指定 ──────────────────────────
+//
+// 「チェーン」= ローカル管理者。端末がどのチェーンに属するかは
+// Player.createdById (ローカル管理者が作った端末) と、担当店舗管理者の parentAdminId から決まる。
+// 1 台が複数チェーンに属することは通常ないが、データ上ありうるので集合で扱う。
+
+export type InsertionTargetMode = 'ALL' | 'INCLUDE' | 'EXCLUDE';
+
+export type InsertionPlacement = {
+  startAt: Date | null;
+  endAt: Date | null;
+  targetMode: InsertionTargetMode;
+  targetAdminIds: string[];
+};
+
+export type InsertionPeriodState = 'SCHEDULED' | 'RUNNING' | 'ENDED';
+
+export function insertionPeriodState(
+  p: Pick<InsertionPlacement, 'startAt' | 'endAt'>,
+  now: Date = new Date(),
+): InsertionPeriodState {
+  if (p.startAt && now < p.startAt) return 'SCHEDULED';
+  if (p.endAt && now >= p.endAt) return 'ENDED';
+  return 'RUNNING';
+}
+
+export function matchesInsertionTarget(
+  p: Pick<InsertionPlacement, 'targetMode' | 'targetAdminIds'>,
+  playerChainIds: ReadonlySet<string>,
+): boolean {
+  if (p.targetMode === 'ALL') return true;
+  const hit = p.targetAdminIds.some((id) => playerChainIds.has(id));
+  return p.targetMode === 'INCLUDE' ? hit : !hit;
+}
+
+// 端末が属するチェーン (ローカル管理者 id) の集合。
+export function playerChainIds(player: {
+  createdBy: { id: string; role: string; parentAdminId: string | null } | null;
+  editorParentAdminIds: (string | null)[];
+}): Set<string> {
+  const ids = new Set<string>();
+  const c = player.createdBy;
+  if (c?.role === 'LOCAL_ADMIN') ids.add(c.id);
+  if (c?.role === 'EDITOR' && c.parentAdminId) ids.add(c.parentAdminId);
+  for (const id of player.editorParentAdminIds) if (id) ids.add(id);
+  return ids;
+}
+
+// 日本時間での表示 (例: 11/8(土) 00:00)
+export function formatJst(d: Date): string {
+  const j = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+  const wd = '日月火水木金土'[j.getUTCDay()];
+  const hh = String(j.getUTCHours()).padStart(2, '0');
+  const mm = String(j.getUTCMinutes()).padStart(2, '0');
+  return `${j.getUTCFullYear()}/${j.getUTCMonth() + 1}/${j.getUTCDate()}(${wd}) ${hh}:${mm}`;
+}
+
+export function describePeriod(p: Pick<InsertionPlacement, 'startAt' | 'endAt'>): string {
+  if (!p.startAt && !p.endAt) return '期間指定なし';
+  return `${p.startAt ? formatJst(p.startAt) : ''} 〜 ${p.endAt ? formatJst(p.endAt) : ''}`;
+}
+
+// <input type="datetime-local"> 用 (日本時間)。"2026-11-08T00:00" ⇔ Date
+export function toJstInputValue(d: Date | null): string {
+  if (!d) return '';
+  return new Date(d.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 16);
+}
+
+export function parseJstInputValue(v: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return null;
+  return new Date(`${v}:00+09:00`);
+}

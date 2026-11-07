@@ -7,7 +7,11 @@ import { requireGlobalAdmin, type AuthedUser } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { getSetting, writeSetting } from '@/lib/app-settings';
-import { AdInsertionRulesSchema, type InsertionBand } from '@/lib/ad-insertion';
+import {
+  AdInsertionRulesSchema,
+  parseJstInputValue,
+  type InsertionBand,
+} from '@/lib/ad-insertion';
 import { enqueueConfigRefreshForPlayers } from '@/lib/player-refresh';
 import { displayLoginName } from '@/lib/store-login';
 import type { PlayerTier } from '@prisma/client';
@@ -83,18 +87,50 @@ export async function saveInsertionRules(formData: FormData) {
 
 const TIERS = ['TIER_A', 'TIER_B', 'TIER_C'] as const;
 
+// 重み / 有効 / ティア / 掲載期間 (日本時間) / チェーン指定。
+// MCP (lib/insertion-admin.ts) と同じ項目を画面からも編集できるようにしてある。
 function readPoolFields(formData: FormData) {
-  return z
+  const dt = (name: string) => {
+    const raw = String(formData.get(name) ?? '').trim();
+    return raw === '' ? null : (parseJstInputValue(raw) ?? 'invalid');
+  };
+  const parsed = z
     .object({
       weight: z.coerce.number().int().min(1).max(10),
       enabled: z.boolean(),
       tiers: z.array(z.enum(TIERS)),
+      startAt: z.date().nullable(),
+      endAt: z.date().nullable(),
+      targetMode: z.enum(['ALL', 'INCLUDE', 'EXCLUDE']),
+      targetAdminIds: z.array(z.string().min(1)),
     })
     .safeParse({
       weight: formData.get('weight') || 1,
       enabled: formData.get('enabled') === 'on',
       tiers: TIERS.filter((t) => formData.get(`tier_${t}`) === 'on'),
+      startAt: dt('startAt'),
+      endAt: dt('endAt'),
+      targetMode: formData.get('targetMode') || 'ALL',
+      targetAdminIds: formData.getAll('targetAdminId').map(String),
     });
+  if (!parsed.success) return parsed;
+  const d = parsed.data;
+  if (d.startAt && d.endAt && d.startAt >= d.endAt) {
+    back({ error: '掲載終了が掲載開始より前になっています' });
+  }
+  if (d.targetMode !== 'ALL' && d.targetAdminIds.length === 0) {
+    back({ error: 'チェーンを「だけ」「以外」で指定するときは、チェーンを 1 つ以上選んでください' });
+  }
+  return { success: true as const, data: { ...d, targetAdminIds: d.targetMode === 'ALL' ? [] : d.targetAdminIds } };
+}
+
+function placementData(f: NonNullable<ReturnType<typeof readPoolFields>['data']>) {
+  return {
+    startAt: f.startAt,
+    endAt: f.endAt,
+    targetMode: f.targetMode,
+    targetAdminIds: f.targetAdminIds,
+  };
 }
 
 // 広告を挿入プールに追加する。
@@ -105,7 +141,7 @@ export async function addInsertionAd(formData: FormData) {
   const adId = formData.get('adId');
   if (typeof adId !== 'string' || adId === '') back({ error: '広告を選択してください' });
   const fields = readPoolFields(formData);
-  if (!fields.success) back({ error: '重みは 1〜10 で指定してください' });
+  if (!fields.success) back({ error: '重み (1〜10) と掲載期間の入力を確認してください' });
   if (fields.data.tiers.length === 0) back({ error: '対象ティアを 1 つ以上選んでください' });
 
   const ad = await prisma.ad.findUnique({
@@ -131,14 +167,20 @@ export async function addInsertionAd(formData: FormData) {
 
   const tiers: PlayerTier[] = fields.data.tiers.length === TIERS.length ? [] : fields.data.tiers;
   await prisma.insertionAd.create({
-    data: { adId, weight: fields.data.weight, enabled: fields.data.enabled, tiers },
+    data: {
+      adId,
+      weight: fields.data.weight,
+      enabled: fields.data.enabled,
+      tiers,
+      ...placementData(fields.data),
+    },
   });
   await audit({
     user,
     action: 'AD_INSERTION_CHANGED',
     targetKind: 'ad',
     targetId: adId,
-    meta: { op: 'pool_add', title: ad.title, weight: fields.data.weight, tiers },
+    meta: { op: 'pool_add', title: ad.title, weight: fields.data.weight, tiers, ...placementData(fields.data) },
   });
   await refreshAllPlayers(user);
   revalidatePath(PAGE);
@@ -148,17 +190,31 @@ export async function addInsertionAd(formData: FormData) {
 export async function updateInsertionAd(insertionAdId: string, formData: FormData) {
   const user = await requireGlobalAdmin();
   const fields = readPoolFields(formData);
-  if (!fields.success) back({ error: '重みは 1〜10 で指定してください' });
+  if (!fields.success) back({ error: '重み (1〜10) と掲載期間の入力を確認してください' });
   if (fields.data.tiers.length === 0) back({ error: '対象ティアを 1 つ以上選んでください' });
 
   const before = await prisma.insertionAd.findUnique({
     where: { id: insertionAdId },
-    select: { adId: true, weight: true, enabled: true, tiers: true },
+    select: {
+      adId: true,
+      weight: true,
+      enabled: true,
+      tiers: true,
+      startAt: true,
+      endAt: true,
+      targetMode: true,
+      targetAdminIds: true,
+    },
   });
   if (!before) back({ error: '対象が見つかりません' });
 
   const tiers: PlayerTier[] = fields.data.tiers.length === TIERS.length ? [] : fields.data.tiers;
-  const after = { weight: fields.data.weight, enabled: fields.data.enabled, tiers };
+  const after = {
+    weight: fields.data.weight,
+    enabled: fields.data.enabled,
+    tiers,
+    ...placementData(fields.data),
+  };
   await prisma.insertionAd.update({ where: { id: insertionAdId }, data: after });
   await audit({
     user,
