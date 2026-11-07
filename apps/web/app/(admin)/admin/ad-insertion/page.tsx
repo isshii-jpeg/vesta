@@ -21,7 +21,10 @@ import {
   decideInsertion,
   describeBand,
   describeFrequency,
+  describePeriod,
+  insertionPeriodState,
   parseInsertionOverride,
+  toJstInputValue,
 } from '@/lib/ad-insertion';
 import { displayLoginName } from '@/lib/store-login';
 import { SubmitButton } from '@/components/submit-button';
@@ -120,8 +123,13 @@ export default async function AdInsertionPage({
   const activeBand = currentBand(rules.timeBands, now);
 
   // プール内での出現比率 (有効かつ今配信可能なものだけで按分)
-  const live = pool.filter((p) => p.enabled && isAdRunning(p.ad, now));
+  // 掲載期間外 (予約中 / 終了) のものは按分に入れない。チェーン指定は端末ごとに違うので
+  // ここでは考慮しない (比率は「全チェーンに出す広告どうし」の目安)。
+  const live = pool.filter(
+    (p) => p.enabled && isAdRunning(p.ad, now) && insertionPeriodState(p, now) === 'RUNNING',
+  );
   const liveWeight = live.reduce((sum, p) => sum + p.weight, 0);
+  const chainOptions = localAdmins.map((u) => ({ id: u.id, name: displayLoginName(u.email) }));
 
   const contractByOwner = new Map(localAdmins.map((u) => [u.id, u.adFreeContract]));
   const ownerEmail = new Map(localAdmins.map((u) => [u.id, u.email]));
@@ -439,8 +447,15 @@ export default async function AdInsertionPage({
         ) : (
           <ul className="mt-4 divide-y divide-neutral-100">
             {pool.map((p) => {
+              const period = insertionPeriodState(p, now);
               const running = isAdRunning(p.ad, now);
-              const isLive = p.enabled && running;
+              const isLive = p.enabled && running && period === 'RUNNING';
+              const chainLabel =
+                p.targetMode === 'ALL'
+                  ? null
+                  : `${p.targetMode === 'INCLUDE' ? '対象' : '除外'}: ${p.targetAdminIds
+                      .map((id) => displayLoginName(ownerEmail.get(id) ?? id))
+                      .join(', ')}`;
               const share = isLive && liveWeight > 0 ? Math.round((p.weight / liveWeight) * 100) : 0;
               return (
                 <li key={p.id} className="py-3">
@@ -460,18 +475,38 @@ export default async function AdInsertionPage({
                     >
                       {!p.enabled
                         ? '停止中'
-                        : !running
-                          ? 'キャンペーン期間外/停止'
-                          : `出現比率 約 ${share}%`}
+                        : period === 'SCHEDULED'
+                          ? '開始前 (予約)'
+                          : period === 'ENDED'
+                            ? '掲載終了'
+                            : !running
+                              ? 'キャンペーン期間外/停止'
+                              : `出現比率 約 ${share}%`}
                     </span>
                   </div>
+                  {(p.startAt || p.endAt || chainLabel) && (
+                    <p className="mt-1 text-xs text-neutral-600">
+                      {(p.startAt || p.endAt) && <>期間: {describePeriod(p)}</>}
+                      {(p.startAt || p.endAt) && chainLabel && ' · '}
+                      {chainLabel && <>チェーン{chainLabel}</>}
+                    </p>
+                  )}
                   <div className="mt-2 flex flex-wrap items-center gap-3">
                     <form
                       action={updateInsertionAd.bind(null, p.id)}
-                      key={`${p.id}-${p.weight}-${p.enabled}-${p.tiers.join(',')}`}
+                      key={`${p.id}-${p.updatedAt.getTime()}`}
                       className="flex flex-wrap items-center gap-3 text-sm"
                     >
-                      <PoolFields weight={p.weight} enabled={p.enabled} tiers={p.tiers} />
+                      <PoolFields
+                        weight={p.weight}
+                        enabled={p.enabled}
+                        tiers={p.tiers}
+                        startAt={p.startAt}
+                        endAt={p.endAt}
+                        targetMode={p.targetMode}
+                        targetAdminIds={p.targetAdminIds}
+                        chains={chainOptions}
+                      />
                       <SubmitButton variant="secondary" size="sm" pendingText="保存中…">
                         保存
                       </SubmitButton>
@@ -503,7 +538,16 @@ export default async function AdInsertionPage({
               </option>
             ))}
           </select>
-          <PoolFields weight={1} enabled tiers={[]} />
+          <PoolFields
+            weight={1}
+            enabled
+            tiers={[]}
+            startAt={null}
+            endAt={null}
+            targetMode="ALL"
+            targetAdminIds={[]}
+            chains={chainOptions}
+          />
           <SubmitButton size="sm" pendingText="追加中…" disabled={candidates.length === 0}>
             追加
           </SubmitButton>
@@ -676,15 +720,26 @@ function Stat({ label, value, warn }: { label: string; value: string; warn?: boo
   );
 }
 
-// 重み / 有効 / 対象ティア。tiers が空 = 全ティア。
+// 重み / 有効 / 対象ティア / 掲載期間 / チェーン指定。tiers が空 = 全ティア。
+// 「有効」は手動の ON/OFF、掲載期間は予約 (期間外は有効でも出ない)。MCP も同じ項目を編集する。
 function PoolFields({
   weight,
   enabled,
   tiers,
+  startAt,
+  endAt,
+  targetMode,
+  targetAdminIds,
+  chains,
 }: {
   weight: number;
   enabled: boolean;
   tiers: string[];
+  startAt: Date | null;
+  endAt: Date | null;
+  targetMode: string;
+  targetAdminIds: string[];
+  chains: { id: string; name: string }[];
 }) {
   return (
     <>
@@ -718,6 +773,43 @@ function PoolFields({
         <input type="checkbox" name="enabled" defaultChecked={enabled} className="h-3.5 w-3.5" />
         有効
       </label>
+      <span className="flex w-full flex-wrap items-center gap-2 text-xs text-neutral-600">
+        掲載期間 (日本時間)
+        <input
+          type="datetime-local"
+          name="startAt"
+          defaultValue={toJstInputValue(startAt)}
+          className={INPUT}
+        />
+        〜
+        <input
+          type="datetime-local"
+          name="endAt"
+          defaultValue={toJstInputValue(endAt)}
+          className={INPUT}
+        />
+        <span className="text-neutral-400">空欄 = 制限なし</span>
+      </span>
+      <span className="flex w-full flex-wrap items-center gap-2 text-xs text-neutral-600">
+        チェーン
+        <select name="targetMode" defaultValue={targetMode} className={INPUT}>
+          <option value="ALL">全チェーン</option>
+          <option value="INCLUDE">選んだチェーンだけ</option>
+          <option value="EXCLUDE">選んだチェーン以外</option>
+        </select>
+        {chains.map((c) => (
+          <label key={c.id} className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              name="targetAdminId"
+              value={c.id}
+              defaultChecked={targetAdminIds.includes(c.id)}
+              className="h-3.5 w-3.5"
+            />
+            {c.name}
+          </label>
+        ))}
+      </span>
     </>
   );
 }

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "matchup-admin": {
+      "command": "pnpm",
+      "args": ["--silent", "--filter", "@matchup/admin-mcp", "start"],
+      "env": {
+        "MATCHUP_API_URL": "${MATCHUP_API_URL:-https://vesta-web-phi.vercel.app}",
+        "MATCHUP_ADMIN_TOKEN": "${MATCHUP_ADMIN_TOKEN}"
+      }
+    }
+  }
+}

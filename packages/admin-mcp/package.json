@@ -1,0 +1,23 @@
+{
+  "name": "@matchup/admin-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "グローバル管理者用 MCP サーバ (広告挿入の操作)。/api/admin-api/* を叩く",
+  "bin": {
+    "matchup-admin-mcp": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  }
+}

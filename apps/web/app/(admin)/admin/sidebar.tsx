@@ -57,6 +57,7 @@ function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
       items: [
         { href: '/admin/admins', label: '管理者' },
         { href: '/admin/system/wbgt-source', label: 'WBGT データ取得元' },
+        { href: '/admin/api-tokens', label: '管理 API トークン' },
       ],
     });
   }

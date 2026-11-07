@@ -24,7 +24,10 @@ import { getSetting } from './app-settings';
 import {
   composeWithInsertions,
   decideInsertion,
+  insertionPeriodState,
+  matchesInsertionTarget,
   parseInsertionOverride,
+  playerChainIds,
   weightedCycle,
   type InsertionDecision,
   type InsertionOffReason,
@@ -137,16 +140,51 @@ async function decideInsertionFor(
   );
 }
 
-// 今この端末に出せる挿入広告を、重みつきの出現順 1 周ぶんにして返す。
-async function loadInsertionCycle(tier: PlayerTier, now: Date): Promise<AdWithCampaign[]> {
-  const pool = await prisma.insertionAd.findMany({
-    where: { enabled: true, ad: { status: { in: [...DELIVERABLE_STATUSES] } } },
-    include: { ad: { include: { campaign: true } } },
-    // 並びを固定する (同じ設定なら同じ合成結果 = 同じ指紋になるように)
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+// 端末 id → その端末が属するチェーン (ローカル管理者 id) の集合。
+// 挿入広告のチェーン指定 (InsertionAd.targetMode / targetAdminIds) の判定に使う。
+export async function loadPlayerChainIds(playerIds: string[]): Promise<Map<string, Set<string>>> {
+  if (playerIds.length === 0) return new Map();
+  const rows = await prisma.player.findMany({
+    where: { id: { in: playerIds } },
+    select: {
+      id: true,
+      createdBy: { select: { id: true, role: true, parentAdminId: true } },
+      editorAssignments: { select: { editor: { select: { parentAdminId: true } } } },
+    },
   });
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      playerChainIds({
+        createdBy: r.createdBy,
+        editorParentAdminIds: r.editorAssignments.map((e) => e.editor.parentAdminId),
+      }),
+    ]),
+  );
+}
+
+// 今この端末に出せる挿入広告を、重みつきの出現順 1 周ぶんにして返す。
+// ティア・掲載期間・チェーン指定・キャンペーン期間をすべて満たすものだけが入る。
+async function loadInsertionCycle(
+  player: Pick<PlaylistTarget, 'id' | 'tier'>,
+  now: Date,
+): Promise<AdWithCampaign[]> {
+  const [pool, chains] = await Promise.all([
+    prisma.insertionAd.findMany({
+      where: { enabled: true, ad: { status: { in: [...DELIVERABLE_STATUSES] } } },
+      include: { ad: { include: { campaign: true } } },
+      // 並びを固定する (同じ設定なら同じ合成結果 = 同じ指紋になるように)
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    }),
+    loadPlayerChainIds([player.id]),
+  ]);
+  const myChains = chains.get(player.id) ?? new Set<string>();
   const eligible = pool.filter(
-    (p) => (p.tiers.length === 0 || p.tiers.includes(tier)) && isAdRunning(p.ad, now),
+    (p) =>
+      (p.tiers.length === 0 || p.tiers.includes(player.tier)) &&
+      insertionPeriodState(p, now) === 'RUNNING' &&
+      matchesInsertionTarget(p, myChains) &&
+      isAdRunning(p.ad, now),
   );
   return weightedCycle(eligible.map((p) => ({ item: p.ad, weight: p.weight })));
 }
@@ -233,7 +271,7 @@ export async function resolvePlayerPlaylist(
     // ローカルコンテンツが無い端末を広告だけの画面にはしない
     insertion = { active: false, reason: 'NO_LOCAL' };
   } else {
-    const cycle = await loadInsertionCycle(player.tier, now);
+    const cycle = await loadInsertionCycle(player, now);
     if (cycle.length === 0) {
       insertion = { active: false, reason: 'NO_ADS' };
     } else {

@@ -67,19 +67,19 @@ enum PlayerMode {
 }
 
 enum PlayerCommandType {
-  RELOAD              // WebView リロード (location.reload)
+  RELOAD // WebView リロード (location.reload)
   FORCE_CONFIG_REFRESH // fetchConfig() 即実行
-  CLEAR_CACHE         // localStorage 以外を消す (画像/動画キャッシュ)
-  RESET_PLAYBACK      // step を 0 に戻す
-  EVAL_JS             // 任意コード実行 (admin only, audit-logged)
+  CLEAR_CACHE // localStorage 以外を消す (画像/動画キャッシュ)
+  RESET_PLAYBACK // step を 0 に戻す
+  EVAL_JS // 任意コード実行 (admin only, audit-logged)
 }
 
 enum PlayerCommandStatus {
-  PENDING    // サーバ待機中、Player にまだ渡してない
-  ACKED      // Player に配信済み、結果待ち
-  DONE       // 成功完了
-  FAILED     // Player から失敗報告
-  EXPIRED    // 15 分以内に ACKED にならなかった → 古いと判断して破棄
+  PENDING // サーバ待機中、Player にまだ渡してない
+  ACKED // Player に配信済み、結果待ち
+  DONE // 成功完了
+  FAILED // Player から失敗報告
+  EXPIRED // 15 分以内に ACKED にならなかった → 古いと判断して破棄
 }
 
 enum PlayerStatus {
@@ -113,10 +113,10 @@ enum InvoiceStatus {
 }
 
 enum CampaignStatus {
-  DRAFT   // 作成中、まだ配信されない
-  ACTIVE  // 配信中
-  PAUSED  // 一時停止 (手動 or 予算到達)
-  ENDED   // 終了 (期間終了 or 累計予算到達)
+  DRAFT // 作成中、まだ配信されない
+  ACTIVE // 配信中
+  PAUSED // 一時停止 (手動 or 予算到達)
+  ENDED // 終了 (期間終了 or 累計予算到達)
 }
 
 enum AuditAction {
@@ -189,15 +189,15 @@ model Organization {
 // User.id は Supabase auth.users.id (UUID) を保持
 // パスワード/MFA は Supabase Auth が管理するため、ここには持たない
 model User {
-  id        String   @id // Supabase auth user id (uuid)
-  orgId     String
-  email     String   @unique
-  role      UserRole
+  id                 String   @id // Supabase auth user id (uuid)
+  orgId              String
+  email              String   @unique
+  role               UserRole
   // EDITOR の場合のみ。招待した LOCAL_ADMIN の id。
   // EDITOR が自動公開で使う playlist の所有者 (= 親管理者) を引くのにも使う。
-  parentAdminId String?
+  parentAdminId      String?
   // 「今日のレポート」メールを毎晩受け取るか (ADMIN 向け設定)
-  dailyReportEnabled Boolean @default(false)
+  dailyReportEnabled Boolean  @default(false)
   // 「自社コンテンツのみを流す」契約のローカル管理者 / 店舗管理者 (例: ロイヤルSC)。
   // true なら、この人が担当する端末 (ローカル管理者は Player.createdById、店舗管理者は
   // EditorPlayer) には運営広告を一切挿入しない。
@@ -214,19 +214,20 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  org          Organization @relation(fields: [orgId], references: [id])
-  parentAdmin  User?        @relation("EditorParent", fields: [parentAdminId], references: [id], onDelete: SetNull)
-  childEditors User[]       @relation("EditorParent")
-  reviewedAds  Ad[]         @relation("AdReviewedBy")
-  createdAds   Ad[]         @relation("AdCreatedBy")
-  createdLists Playlist[]   @relation("PlaylistCreatedBy")
-  createdPlayers Player[]   @relation("PlayerCreatedBy")
-  invitesSent  Invite[]     @relation("InviteSentBy")
+  org                      Organization    @relation(fields: [orgId], references: [id])
+  parentAdmin              User?           @relation("EditorParent", fields: [parentAdminId], references: [id], onDelete: SetNull)
+  childEditors             User[]          @relation("EditorParent")
+  reviewedAds              Ad[]            @relation("AdReviewedBy")
+  createdAds               Ad[]            @relation("AdCreatedBy")
+  createdLists             Playlist[]      @relation("PlaylistCreatedBy")
+  createdPlayers           Player[]        @relation("PlayerCreatedBy")
+  invitesSent              Invite[]        @relation("InviteSentBy")
   // EDITOR の担当端末割当
   editorAssignments    EditorPlayer[] @relation("EditorAssignments")
   invitedEditorAssignments EditorPlayer[] @relation("EditorAssignmentInviter")
   mfaEmailCodes MfaEmailCode[]
   mfaSessions   MfaVerifiedSession[]
+  adminApiTokens AdminApiToken[] @relation("AdminApiTokens")
 
   @@index([orgId])
   @@index([parentAdminId])
@@ -331,19 +332,19 @@ model Ad {
   // 元素材のラウドネス (デバッグ・統計用)。音声無しなら null。
   measuredLufs             Float?
 
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  org           Organization   @relation(fields: [orgId], references: [id])
-  campaign      Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  folder        AssetFolder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
-  reviewedBy    User?          @relation("AdReviewedBy", fields: [reviewedById], references: [id])
-  createdBy     User?          @relation("AdCreatedBy", fields: [createdById], references: [id])
-  playlistItems     PlaylistItem[]
-  rulesetAds        RulesetAd[]
-  playLogs          PlayLog[]
-  currentOnPlayers  Player[]       @relation("PlayerCurrentAd")
-  insertionAd       InsertionAd?
+  org              Organization   @relation(fields: [orgId], references: [id])
+  campaign         Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  folder           AssetFolder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  reviewedBy       User?          @relation("AdReviewedBy", fields: [reviewedById], references: [id])
+  createdBy        User?          @relation("AdCreatedBy", fields: [createdById], references: [id])
+  playlistItems    PlaylistItem[]
+  rulesetAds       RulesetAd[]
+  playLogs         PlayLog[]
+  currentOnPlayers Player[]       @relation("PlayerCurrentAd")
+  insertionAd      InsertionAd?
 
   @@index([orgId])
   @@index([campaignId])
@@ -400,69 +401,69 @@ model Campaign {
 // ─────────────────────────────────────────────────────────────
 
 model Player {
-  id                 String       @id @default(cuid())
-  name               String
+  id                      String       @id @default(cuid())
+  name                    String
   // 具体的な設置場所ラベル (例: "渋谷店 入口", "支部A 受付")。ダッシュボードで主表示。
-  location           String?
+  location                String?
   // エリア区分 (例: "東京", "関東")。グルーピング/フィルタ用。自由文字列。
-  area               String?
-  type               PlayerType
-  tier               PlayerTier   @default(TIER_C)
+  area                    String?
+  type                    PlayerType
+  tier                    PlayerTier   @default(TIER_C)
   // 管理者がいつでも切替可能。Player はサーバから設定を受信して即時 Selector を切替
-  mode               PlayerMode   @default(PLAYLIST)
-  assignedPlaylistId String?
-  assignedRulesetId  String?
+  mode                    PlayerMode   @default(PLAYLIST)
+  assignedPlaylistId      String?
+  assignedRulesetId       String?
   // {"camera": false, "audio": false, "npu": false}
-  capabilitiesJson   Json         @default("{}")
-  apiKeyHash         String       @unique
-  lastSeenAt         DateTime?
-  status             PlayerStatus @default(OFFLINE)
+  capabilitiesJson        Json         @default("{}")
+  apiKeyHash              String       @unique
+  lastSeenAt              DateTime?
+  status                  PlayerStatus @default(OFFLINE)
   // heartbeat で更新される実行時状態 (Realtime 化時もここを source of truth に)
-  currentAdId        String?
-  currentAdStartedAt DateTime?
-  lastError          String?
+  currentAdId             String?
+  currentAdStartedAt      DateTime?
+  lastError               String?
   // ── 端末が自己申告する実行時状態 (heartbeat で更新) ──
   // 「サーバが配信したつもりの内容」と「端末が実際に握っている内容」を突き合わせる
   // ためのもの。これが無いと、端末が古い config のまま無言で回り続けても検知できない。
-  clientPlaylistId   String?
-  clientFingerprint  String?
-  clientItemCount    Int?
+  clientPlaylistId        String?
+  clientFingerprint       String?
+  clientItemCount         Int?
   // 端末側で config 取得が最後に成功した時刻。lastSeenAt (heartbeat 到達) と
   // 乖離していたら、heartbeat は通るのに config だけ失敗し続けている状態。
-  clientConfigOkAt   DateTime?
+  clientConfigOkAt        DateTime?
   // 営業時間スケジュール (lib/schedule.ts の Schema)。
   // 空 ({}) = 常時稼働 (= スリープ無し)。外れる時間帯は Player が黒画面オーバーレイで休止。
-  activeScheduleJson Json         @default("{}")
+  activeScheduleJson      Json         @default("{}")
   // 時間帯別プレイリスト ([{fromHour,toHour,playlistId}, ...])。
   // 空 [] なら assignedPlaylistId をそのまま使う。マッチする時間帯があれば優先。
-  playlistSlotsJson  Json         @default("[]")
+  playlistSlotsJson       Json         @default("[]")
   // WBGT (熱中症指数) オーバーレイ設定。lib/wbgt.ts の WbgtConfig 形式。
   // {} なら表示無し (デフォルト)。
-  wbgtConfigJson     Json         @default("{}")
+  wbgtConfigJson          Json         @default("{}")
   // 店舗管理者 (EDITOR) にこの端末の WBGT 設定を見せる/編集させるか。グローバル管理者が切替。
-  storeWbgtEnabled   Boolean      @default(true)
+  storeWbgtEnabled        Boolean      @default(true)
   // 運営広告の挿入 (lib/ad-insertion.ts) からこの端末だけ外す。グローバル管理者が切替。
   // 担当ローカル管理者 / 担当店舗管理者の User.adFreeContract が true の場合も同じく除外される。
-  adInsertionExcluded     Boolean @default(false)
+  adInsertionExcluded     Boolean      @default(false)
   // 端末個別の挿入頻度上書き ({everyN, adsPerBreak})。{} なら全体ルールに従う。
-  adInsertionOverrideJson Json    @default("{}")
+  adInsertionOverrideJson Json         @default("{}")
   // Phase 2: 直近のスクリーンショットアップロード時刻
-  lastScreenshotAt   DateTime?
+  lastScreenshotAt        DateTime?
   // ローカル管理者の閲覧スコープ判定に使う「作成者」。既存レコードは null のまま
   // (= グローバル管理者だけが見える) 扱いになる。
-  createdById        String?
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  createdById             String?
+  createdAt               DateTime     @default(now())
+  updatedAt               DateTime     @updatedAt
 
-  assignedPlaylist Playlist?       @relation(fields: [assignedPlaylistId], references: [id])
-  assignedRuleset  Ruleset?        @relation(fields: [assignedRulesetId], references: [id])
-  currentAd        Ad?             @relation("PlayerCurrentAd", fields: [currentAdId], references: [id], onDelete: SetNull)
-  createdBy        User?           @relation("PlayerCreatedBy", fields: [createdById], references: [id])
-  playLogs         PlayLog[]
-  audienceEvents   AudienceEvent[]
-  pricingRules     PricingRule[]
-  commands         PlayerCommand[]
-  editorAssignments EditorPlayer[] @relation("PlayerEditors")
+  assignedPlaylist  Playlist?       @relation(fields: [assignedPlaylistId], references: [id])
+  assignedRuleset   Ruleset?        @relation(fields: [assignedRulesetId], references: [id])
+  currentAd         Ad?             @relation("PlayerCurrentAd", fields: [currentAdId], references: [id], onDelete: SetNull)
+  createdBy         User?           @relation("PlayerCreatedBy", fields: [createdById], references: [id])
+  playLogs          PlayLog[]
+  audienceEvents    AudienceEvent[]
+  pricingRules      PricingRule[]
+  commands          PlayerCommand[]
+  editorAssignments EditorPlayer[]  @relation("PlayerEditors")
 
   @@index([status])
   @@index([mode])
@@ -475,20 +476,20 @@ model Player {
 // Player 側からは heartbeat に乗せて取りに行く outbound polling 設計。
 // 数百台規模でも余計な inbound 接続が不要で、固定 IP も要求しない。
 model PlayerCommand {
-  id          String              @id @default(cuid())
-  playerId    String
-  type        PlayerCommandType
+  id            String              @id @default(cuid())
+  playerId      String
+  type          PlayerCommandType
   // type=EVAL_JS のとき { code: string }、その他は {} で OK
-  payloadJson Json                @default("{}")
+  payloadJson   Json                @default("{}")
   // 発行者 (UI から作ったとき)。CRON 等の自動発行は null
-  issuedById  String?
-  issuedByEmail String?           // user 削除でも追える冗長コピー
-  issuedAt    DateTime            @default(now())
-  ackedAt     DateTime?
-  completedAt DateTime?
-  status      PlayerCommandStatus @default(PENDING)
+  issuedById    String?
+  issuedByEmail String? // user 削除でも追える冗長コピー
+  issuedAt      DateTime            @default(now())
+  ackedAt       DateTime?
+  completedAt   DateTime?
+  status        PlayerCommandStatus @default(PENDING)
   // Player から返ってきた結果 { ok: bool, result?: string, error?: string }
-  resultJson  Json?
+  resultJson    Json?
 
   player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
 
@@ -513,8 +514,8 @@ model WbgtSample {
   // 取り込み側 (lib/wbgt-jwa.ts) でも範囲チェックしている。
   wbgtNo     Int
   measuredAt DateTime
-  prefCd     Int        // 環境省 pref_cd (1-2桁 mainland, 9194 for Okinawa)。JWA_TOKYO も東京の 44 を入れる
-  wbgtC      Float      // 暑さ指数 (°C)
+  prefCd     Int // 環境省 pref_cd (1-2桁 mainland, 9194 for Okinawa)。JWA_TOKYO も東京の 44 を入れる
+  wbgtC      Float // 暑さ指数 (°C)
   source     WbgtSource @default(MOE)
   fetchedAt  DateTime   @default(now())
 
@@ -528,15 +529,15 @@ model WbgtSample {
 //   JWA_TOKYO … lib/wbgt-jwa.ts の静的マスタ (62 区市町村、庁舎位置) から upsert
 // 都道府県内の選択候補と、ダッシュボードでの観測点名表示に使う。
 model WbgtSpot {
-  wbgtNo         Int        @id       // 地点番号 (MOE: 5桁 wbgt_no / JWA_TOKYO: 6桁 団体コード)
-  prefectureName String                // 47 都道府県名 (例: "東京都", "北海道")
-  regionName     String                // 地方 (例: "関東", "北海道")
-  subregionName  String                // 振興局/府県 (例: "東京", "宗谷", "東京23区")
-  spotName       String                // 観測所名 (例: "東京", "宗谷岬", "新宿区")
-  location       String                // 所在地 (例: "新宿区百人町", "新宿区役所")
-  latitude       Float?                // 緯度 (10進)
-  longitude      Float?                // 経度 (10進)
-  prefCds        Int[]                 // 環境省 pref_cd (通常 1 つだが将来複数対応)
+  wbgtNo         Int        @id // 地点番号 (MOE: 5桁 wbgt_no / JWA_TOKYO: 6桁 団体コード)
+  prefectureName String // 47 都道府県名 (例: "東京都", "北海道")
+  regionName     String // 地方 (例: "関東", "北海道")
+  subregionName  String // 振興局/府県 (例: "東京", "宗谷", "東京23区")
+  spotName       String // 観測所名 (例: "東京", "宗谷岬", "新宿区")
+  location       String // 所在地 (例: "新宿区百人町", "新宿区役所")
+  latitude       Float? // 緯度 (10進)
+  longitude      Float? // 経度 (10進)
+  prefCds        Int[] // 環境省 pref_cd (通常 1 つだが将来複数対応)
   source         WbgtSource @default(MOE)
 
   @@index([prefectureName])
@@ -544,18 +545,18 @@ model WbgtSpot {
 }
 
 model Playlist {
-  id          String   @id @default(cuid())
-  name        String
-  createdById String
+  id                   String   @id @default(cuid())
+  name                 String
+  createdById          String
   // クイック公開が管理する「端末専用の配信内容リスト」。
   // プレイリスト一覧・割当プルダウンには出さず、端末詳細ページからのみ編集する。
-  deviceLocal Boolean  @default(false)
+  deviceLocal          Boolean  @default(false)
   // クイック公開が手動プレイリストから分岐して作られた場合の分岐元。
   // 分岐は端末の割当を差し替えるので、元リストを編集しても端末に届かなくなる。
   // どこから分かれたのかを管理画面に出すために保持する。
   forkedFromPlaylistId String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
   createdBy  User           @relation("PlaylistCreatedBy", fields: [createdById], references: [id])
   forkedFrom Playlist?      @relation("PlaylistFork", fields: [forkedFromPlaylistId], references: [id], onDelete: SetNull)
@@ -585,19 +586,52 @@ model PlaylistItem {
 // 'adInsertion.rules'、合成ロジックは lib/ad-insertion.ts。
 // PlaylistItem とは別物にしてあるので、ローカル管理者のエディタには現れず消せない。
 model InsertionAd {
-  id        String       @id @default(cuid())
-  adId      String       @unique
+  id             String              @id @default(cuid())
+  adId           String              @unique
   // プール内での相対的な出現頻度 (1-10)。重み 2 は重み 1 の 2 倍出る。
-  weight    Int          @default(1)
-  enabled   Boolean      @default(true)
+  weight         Int                 @default(1)
+  enabled        Boolean             @default(true)
   // 対象ティア。空 = 全ティア。
-  tiers     PlayerTier[]
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  tiers          PlayerTier[]
+  // 掲載期間。null = 制限なし。startAt <= now < endAt の間だけ挿入される
+  // (「明日から」「今日で終わり」を enabled の手動切替なしで表現するため)。
+  startAt        DateTime?
+  endAt          DateTime?
+  // チェーン (= ローカル管理者) 単位の対象指定。
+  //   ALL     … 全チェーン (targetAdminIds は無視)
+  //   INCLUDE … targetAdminIds のチェーンの端末だけ
+  //   EXCLUDE … targetAdminIds のチェーン以外の端末
+  // 端末のチェーンは Player.createdById と、担当店舗管理者の parentAdminId から引く。
+  targetMode     InsertionTargetMode @default(ALL)
+  targetAdminIds String[]            @default([])
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
 
   ad Ad @relation(fields: [adId], references: [id], onDelete: Cascade)
 
   @@index([enabled])
+}
+
+enum InsertionTargetMode {
+  ALL
+  INCLUDE
+  EXCLUDE
+}
+
+// グローバル管理者が外部ツール (ローカル MCP サーバ等) から管理 API を叩くためのトークン。
+// プレーン値は発行時に 1 度だけ表示し、DB には SHA-256 ハッシュだけを持つ。
+model AdminApiToken {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  tokenHash  String    @unique
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation("AdminApiTokens", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Ruleset {
@@ -698,18 +732,18 @@ model PricingRule {
 // 説明責任 (アカウンタビリティ) を満たすために必須。
 // 通常の管理者操作 (AD_APPROVED 等) も同テーブルに集約する。
 model AuditLog {
-  id        String      @id @default(cuid())
-  occurredAt DateTime   @default(now())
+  id         String      @id @default(cuid())
+  occurredAt DateTime    @default(now())
   // 行為者 (システム自動なら null)
-  userId    String?
-  userEmail String?     // 監査時に user 削除済みでも追えるよう冗長化
-  orgId     String?
-  action    AuditAction
+  userId     String?
+  userEmail  String? // 監査時に user 削除済みでも追えるよう冗長化
+  orgId      String?
+  action     AuditAction
   // 対象オブジェクト (例: ad:cmob..., player:cmob...)
   targetKind String?
   targetId   String?
   // 追加 metadata (request ip, query params 等)
-  metaJson  Json        @default("{}")
+  metaJson   Json        @default("{}")
 
   @@index([occurredAt])
   @@index([userId])
