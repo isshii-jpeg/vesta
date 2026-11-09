@@ -6,6 +6,7 @@
 //
 // 発行できるのも使えるのもグローバル管理者 (ADMIN) だけ。発行後に権限が外れたら、
 // そのトークンも即座に使えなくなる (毎回ロールを引き直す)。
+// トークンごとに scope を持つ: READ = 閲覧系の操作だけ / WRITE = 閲覧 + 変更。
 
 import { randomBytes } from 'node:crypto';
 import { NextResponse } from 'next/server';
@@ -13,6 +14,7 @@ import { ZodError } from 'zod';
 import { prisma } from './prisma';
 import { hashApiKey } from './api-key';
 import type { AuthedUser } from './auth';
+import type { AdminApiTokenScope } from '@prisma/client';
 
 const TOKEN_PREFIX = 'mua_';
 
@@ -30,7 +32,18 @@ export class AdminApiError extends Error {
   }
 }
 
-export async function authenticateAdminApi(req: Request): Promise<AuthedUser> {
+export type AdminApiAuth = { user: AuthedUser; scope: AdminApiTokenScope };
+
+// 'read' の操作は READ / WRITE どちらのトークンでも可。'write' は WRITE トークンだけ。
+export type OpScope = 'read' | 'write';
+
+export function assertScope(auth: AdminApiAuth, required: OpScope): void {
+  if (required === 'write' && auth.scope !== 'WRITE') {
+    throw new AdminApiError(403, 'このトークンは閲覧専用です (変更には「閲覧 + 変更」のトークンが必要)');
+  }
+}
+
+export async function authenticateAdminApi(req: Request): Promise<AdminApiAuth> {
   const header = req.headers.get('authorization') ?? '';
   const m = header.match(/^Bearer\s+(\S+)$/i);
   if (!m || !m[1]!.startsWith(TOKEN_PREFIX)) {
@@ -49,33 +62,47 @@ export async function authenticateAdminApi(req: Request): Promise<AuthedUser> {
     .update({ where: { id: row.id }, data: { lastUsedAt: new Date() } })
     .catch(() => {});
   return {
-    id: row.user.id,
-    email: row.user.email,
-    role: row.user.role,
-    orgId: row.user.orgId,
-    orgName: row.user.org.name,
-    parentAdminId: row.user.parentAdminId,
+    scope: row.scope,
+    user: {
+      id: row.user.id,
+      email: row.user.email,
+      role: row.user.role,
+      orgId: row.user.orgId,
+      orgName: row.user.org.name,
+      parentAdminId: row.user.parentAdminId,
+    },
   };
 }
 
-// ルートハンドラの共通ラッパ: 認証 → 本処理 → エラーを JSON に変換。
+// ルートハンドラの共通ラッパ: 認証 → 権限 → 本処理 → エラーを JSON に変換。
 export function adminApiHandler<Ctx>(
+  scope: OpScope,
   fn: (req: Request, user: AuthedUser, ctx: Ctx) => Promise<unknown>,
 ) {
   return async (req: Request, ctx: Ctx) => {
     try {
-      const user = await authenticateAdminApi(req);
-      return NextResponse.json(await fn(req, user, ctx));
+      const auth = await authenticateAdminApi(req);
+      assertScope(auth, scope);
+      return NextResponse.json(await fn(req, auth.user, ctx));
     } catch (e) {
-      if (e instanceof ZodError) {
-        const detail = e.issues.map((i) => `${i.path.join('.') || '(body)'}: ${i.message}`).join('; ');
-        return NextResponse.json({ error: `入力が不正です: ${detail}` }, { status: 400 });
-      }
-      if (e instanceof AdminApiError) {
-        return NextResponse.json({ error: e.message }, { status: e.status });
-      }
-      console.error('[admin-api]', e);
-      return NextResponse.json({ error: '内部エラー' }, { status: 500 });
+      return adminApiErrorResponse(e);
     }
   };
+}
+
+export function adminApiErrorResponse(e: unknown): NextResponse {
+  if (e instanceof ZodError) {
+    const detail = e.issues.map((i) => `${i.path.join('.') || '(body)'}: ${i.message}`).join('; ');
+    return NextResponse.json({ error: `入力が不正です: ${detail}` }, { status: 400 });
+  }
+  if (e instanceof AdminApiError) {
+    return NextResponse.json({ error: e.message }, { status: e.status });
+  }
+  // 画面と共通の処理本体が投げる Error (「権限がありません」「〜が見つかりません」など) は
+  // 利用者向けの文言なのでそのまま返す。Prisma などの想定外の例外は中身を伏せる。
+  if (e instanceof Error && !e.name.startsWith('PrismaClient')) {
+    return NextResponse.json({ error: e.message }, { status: 400 });
+  }
+  console.error('[admin-api]', e);
+  return NextResponse.json({ error: '内部エラー' }, { status: 500 });
 }

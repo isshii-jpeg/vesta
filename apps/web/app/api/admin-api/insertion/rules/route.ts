@@ -4,4 +4,4 @@ import { updateRules } from '@/lib/insertion-admin';
 
 export const dynamic = 'force-dynamic';
 
-export const PATCH = adminApiHandler(async (req, user) => updateRules(await req.json(), user));
+export const PATCH = adminApiHandler('write', async (req, user) => updateRules(await req.json(), user));

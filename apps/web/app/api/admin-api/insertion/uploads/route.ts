@@ -5,4 +5,4 @@ import { prepareInsertionUpload } from '@/lib/insertion-admin';
 
 export const dynamic = 'force-dynamic';
 
-export const POST = adminApiHandler(async (req) => prepareInsertionUpload(await req.json()));
+export const POST = adminApiHandler('write', async (req) => prepareInsertionUpload(await req.json()));

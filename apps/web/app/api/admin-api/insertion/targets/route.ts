@@ -4,4 +4,4 @@ import { previewTargets } from '@/lib/insertion-admin';
 
 export const dynamic = 'force-dynamic';
 
-export const POST = adminApiHandler(async (req) => previewTargets(await req.json()));
+export const POST = adminApiHandler('read', async (req) => previewTargets(await req.json()));

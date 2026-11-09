@@ -133,17 +133,17 @@ enum AuditAction {
   PLAYER_CREATED
   PLAYER_DELETED
   PLAYER_API_KEY_ROTATED
-  PLAYER_COMMAND_ISSUED       // リモート操作コマンド発行
-  PLAYER_JS_EXECUTED          // JS Console から任意コード実行 (フルアクセス相当)
-  PLAYLIST_ITEM_CHANGED       // プレイリスト内容の追加/削除/並べ替え/更新 (meta.op で区別)
-  PLAYER_SETTINGS_CHANGED     // 端末設定 (割当/時間帯スロット/モード/スケジュール) の変更。meta.field と before/after
-  WBGT_SOURCE_CHANGED         // WBGT データ取得元の切替 (環境省 ⇄ 東京暑さマップ)。グローバル管理者のみ
-  AD_INSERTION_CHANGED        // 運営広告の挿入設定 (頻度ルール/挿入プール/契約除外) の変更。meta.op で区別
+  PLAYER_COMMAND_ISSUED // リモート操作コマンド発行
+  PLAYER_JS_EXECUTED // JS Console から任意コード実行 (フルアクセス相当)
+  PLAYLIST_ITEM_CHANGED // プレイリスト内容の追加/削除/並べ替え/更新 (meta.op で区別)
+  PLAYER_SETTINGS_CHANGED // 端末設定 (割当/時間帯スロット/モード/スケジュール) の変更。meta.field と before/after
+  WBGT_SOURCE_CHANGED // WBGT データ取得元の切替 (環境省 ⇄ 東京暑さマップ)。グローバル管理者のみ
+  AD_INSERTION_CHANGED // 運営広告の挿入設定 (頻度ルール/挿入プール/契約除外) の変更。meta.op で区別
   // 2段階認証 (グローバル管理者は必須)
-  MFA_ENROLLED                // 2段階認証の登録 (meta.method)
-  MFA_VERIFIED                // 2段階認証の成功
-  MFA_FAILED                  // 2段階認証コードの誤り (meta.method)
-  MFA_RESET                   // 他のグローバル管理者による 2段階認証のリセット
+  MFA_ENROLLED // 2段階認証の登録 (meta.method)
+  MFA_VERIFIED // 2段階認証の成功
+  MFA_FAILED // 2段階認証コードの誤り (meta.method)
+  MFA_RESET // 他のグローバル管理者による 2段階認証のリセット
   // オーディエンスデータアクセス (Phase 4)
   AUDIENCE_VIEWED
   AUDIENCE_EXPORTED
@@ -152,7 +152,7 @@ enum AuditAction {
 // 2段階認証の方式。グローバル管理者 (ADMIN) は必須。
 enum MfaMethod {
   EMAIL // ログインのたびにメールで 6 桁コードを送る
-  TOTP  // 認証アプリ (Google Authenticator 等) の 6 桁コード
+  TOTP // 認証アプリ (Google Authenticator 等) の 6 桁コード
 }
 
 enum PlayerTier {
@@ -189,45 +189,45 @@ model Organization {
 // User.id は Supabase auth.users.id (UUID) を保持
 // パスワード/MFA は Supabase Auth が管理するため、ここには持たない
 model User {
-  id                 String   @id // Supabase auth user id (uuid)
-  orgId              String
-  email              String   @unique
-  role               UserRole
+  id                   String     @id // Supabase auth user id (uuid)
+  orgId                String
+  email                String     @unique
+  role                 UserRole
   // EDITOR の場合のみ。招待した LOCAL_ADMIN の id。
   // EDITOR が自動公開で使う playlist の所有者 (= 親管理者) を引くのにも使う。
-  parentAdminId      String?
+  parentAdminId        String?
   // 「今日のレポート」メールを毎晩受け取るか (ADMIN 向け設定)
-  dailyReportEnabled Boolean  @default(false)
+  dailyReportEnabled   Boolean    @default(false)
   // 「自社コンテンツのみを流す」契約のローカル管理者 / 店舗管理者 (例: ロイヤルSC)。
   // true なら、この人が担当する端末 (ローカル管理者は Player.createdById、店舗管理者は
   // EditorPlayer) には運営広告を一切挿入しない。
   // 端末単位のフラグではなくここに持つのは、契約後に追加された端末にも自動で効かせるため。
-  adFreeContract Boolean @default(false)
+  adFreeContract       Boolean    @default(false)
   // 2段階認証 (lib/mfa.ts)。null = 未登録 (ADMIN は次のログインで登録を強制される)
-  mfaMethod         MfaMethod?
-  mfaTotpSecret     String?   // base32。mfaMethod = TOTP のときのみ
+  mfaMethod            MfaMethod?
+  mfaTotpSecret        String? // base32。mfaMethod = TOTP のときのみ
   mfaTotpPendingSecret String? // 登録途中の認証アプリ用シークレット (確認コード検証で mfaTotpSecret へ)
-  mfaTotpLastStep   Int?      // 最後に受理した TOTP のタイムステップ (同じコードの再利用を防ぐ)
-  mfaFailedAttempts Int       @default(0)
-  mfaLockedUntil    DateTime?
-  mfaEnrolledAt     DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  mfaTotpLastStep      Int? // 最後に受理した TOTP のタイムステップ (同じコードの再利用を防ぐ)
+  mfaFailedAttempts    Int        @default(0)
+  mfaLockedUntil       DateTime?
+  mfaEnrolledAt        DateTime?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
 
-  org                      Organization    @relation(fields: [orgId], references: [id])
-  parentAdmin              User?           @relation("EditorParent", fields: [parentAdminId], references: [id], onDelete: SetNull)
-  childEditors             User[]          @relation("EditorParent")
-  reviewedAds              Ad[]            @relation("AdReviewedBy")
-  createdAds               Ad[]            @relation("AdCreatedBy")
-  createdLists             Playlist[]      @relation("PlaylistCreatedBy")
-  createdPlayers           Player[]        @relation("PlayerCreatedBy")
-  invitesSent              Invite[]        @relation("InviteSentBy")
+  org                      Organization         @relation(fields: [orgId], references: [id])
+  parentAdmin              User?                @relation("EditorParent", fields: [parentAdminId], references: [id], onDelete: SetNull)
+  childEditors             User[]               @relation("EditorParent")
+  reviewedAds              Ad[]                 @relation("AdReviewedBy")
+  createdAds               Ad[]                 @relation("AdCreatedBy")
+  createdLists             Playlist[]           @relation("PlaylistCreatedBy")
+  createdPlayers           Player[]             @relation("PlayerCreatedBy")
+  invitesSent              Invite[]             @relation("InviteSentBy")
   // EDITOR の担当端末割当
-  editorAssignments    EditorPlayer[] @relation("EditorAssignments")
-  invitedEditorAssignments EditorPlayer[] @relation("EditorAssignmentInviter")
-  mfaEmailCodes MfaEmailCode[]
-  mfaSessions   MfaVerifiedSession[]
-  adminApiTokens AdminApiToken[] @relation("AdminApiTokens")
+  editorAssignments        EditorPlayer[]       @relation("EditorAssignments")
+  invitedEditorAssignments EditorPlayer[]       @relation("EditorAssignmentInviter")
+  mfaEmailCodes            MfaEmailCode[]
+  mfaSessions              MfaVerifiedSession[]
+  adminApiTokens           AdminApiToken[]      @relation("AdminApiTokens")
 
   @@index([orgId])
   @@index([parentAdminId])
@@ -620,14 +620,22 @@ enum InsertionTargetMode {
 
 // グローバル管理者が外部ツール (ローカル MCP サーバ等) から管理 API を叩くためのトークン。
 // プレーン値は発行時に 1 度だけ表示し、DB には SHA-256 ハッシュだけを持つ。
+// READ = 閲覧系の操作だけ / WRITE = 閲覧 + 変更
+enum AdminApiTokenScope {
+  READ
+  WRITE
+}
+
 model AdminApiToken {
-  id         String    @id @default(cuid())
+  id         String             @id @default(cuid())
   userId     String
   name       String
-  tokenHash  String    @unique
+  tokenHash  String             @unique
+  // 既存トークン (権限分け導入前に発行) は WRITE 扱い
+  scope      AdminApiTokenScope @default(WRITE)
   lastUsedAt DateTime?
   revokedAt  DateTime?
-  createdAt  DateTime  @default(now())
+  createdAt  DateTime           @default(now())
 
   user User @relation("AdminApiTokens", fields: [userId], references: [id], onDelete: Cascade)
 

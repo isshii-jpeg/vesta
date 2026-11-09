@@ -22,9 +22,10 @@ export default async function ApiTokensPage() {
       <div>
         <h1 className="text-2xl font-bold">管理 API トークン</h1>
         <p className="mt-1 text-sm text-neutral-600">
-          Claude Code などから MCP 経由で広告挿入を操作するためのトークンです。
-          トークンを持っていれば、グローバル管理者と同じ権限で挿入広告の追加・変更ができます。
-          使わなくなったものは失効してください。
+          Claude Code などから MCP 経由で管理操作をするためのトークンです。
+          「閲覧のみ」は端末の状態や設定の確認だけ、「閲覧 + 変更」はグローバル管理者と同じように
+          端末・プレイリスト・素材・広告などを変更できます (管理者アカウントの作成・2段階認証の
+          リセット・トークン発行・端末での JS 実行は管理画面からだけ)。使わなくなったものは失効してください。
         </p>
       </div>
 
@@ -45,6 +46,11 @@ export default async function ApiTokensPage() {
               <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div>
                   <span className="font-medium">{t.name}</span>
+                  <span
+                    className={`ml-2 rounded px-1.5 py-0.5 text-xs ${t.scope === 'WRITE' ? 'bg-amber-100 text-amber-900' : 'bg-neutral-100 text-neutral-700'}`}
+                  >
+                    {t.scope === 'WRITE' ? '閲覧 + 変更' : '閲覧のみ'}
+                  </span>
                   <span className="ml-2 text-xs text-neutral-500">
                     {t.user.email} · 発行 {formatJst(t.createdAt)} · 最終利用{' '}
                     {t.lastUsedAt ? formatJst(t.lastUsedAt) : 'なし'}

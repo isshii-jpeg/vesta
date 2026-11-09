@@ -13,7 +13,7 @@ import {
   type InsertionBand,
 } from '@/lib/ad-insertion';
 import { enqueueConfigRefreshForPlayers } from '@/lib/player-refresh';
-import { displayLoginName } from '@/lib/store-login';
+import { AdminFlowError, setAdFreeContractCore } from '@/lib/admin-ops/ads-core';
 import type { PlayerTier } from '@prisma/client';
 
 const PAGE = '/admin/ad-insertion';
@@ -255,40 +255,15 @@ export async function setAdFreeContract(userId: string, formData: FormData) {
   const user = await requireGlobalAdmin();
   const next = formData.get('adFreeContract') === 'on';
 
-  const target = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { email: true, role: true, adFreeContract: true },
-  });
-  if (!target || (target.role !== 'LOCAL_ADMIN' && target.role !== 'EDITOR')) {
-    back({ error: '対象の管理者が見つかりません' });
+  let result: Awaited<ReturnType<typeof setAdFreeContractCore>>;
+  try {
+    result = await setAdFreeContractCore(user, { userId, adFreeContract: next });
+  } catch (e) {
+    if (e instanceof AdminFlowError) back({ error: e.message });
+    throw e;
   }
-  if (target.adFreeContract === next) back({ info: '変更はありません' });
+  if (!result.changed) back({ info: result.message });
 
-  await prisma.user.update({ where: { id: userId }, data: { adFreeContract: next } });
-  await audit({
-    user,
-    action: 'AD_INSERTION_CHANGED',
-    targetKind: 'user',
-    targetId: userId,
-    meta: { op: 'contract', email: target.email, before: target.adFreeContract, after: next },
-  });
-
-  // ローカル管理者は作成/担当した端末、店舗管理者は割り当てられた端末
-  const owned = await prisma.player.findMany({
-    where:
-      target.role === 'EDITOR'
-        ? { editorAssignments: { some: { editorUserId: userId } } }
-        : { createdById: userId },
-    select: { id: true },
-  });
-  await enqueueConfigRefreshForPlayers(
-    owned.map((p) => p.id),
-    user,
-  );
   revalidatePath(PAGE);
-  back({
-    info: next
-      ? `${displayLoginName(target.email)} を「自社コンテンツのみ」契約にしました (担当端末 ${owned.length} 台を挿入対象から除外)`
-      : `${displayLoginName(target.email)} の「自社コンテンツのみ」契約を解除しました (担当端末 ${owned.length} 台が挿入対象)`,
-  });
+  back({ info: result.message });
 }

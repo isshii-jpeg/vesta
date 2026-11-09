@@ -6,10 +6,10 @@ export const dynamic = 'force-dynamic';
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export const PATCH = adminApiHandler<Ctx>(async (req, user, { params }) =>
+export const PATCH = adminApiHandler<Ctx>('write', async (req, user, { params }) =>
   updateInsertion((await params).id, await req.json(), user),
 );
 
-export const DELETE = adminApiHandler<Ctx>(async (_req, user, { params }) =>
+export const DELETE = adminApiHandler<Ctx>('write', async (_req, user, { params }) =>
   removeInsertion((await params).id, user),
 );
