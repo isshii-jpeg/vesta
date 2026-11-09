@@ -4,4 +4,4 @@ import { getInsertionState } from '@/lib/insertion-admin';
 
 export const dynamic = 'force-dynamic';
 
-export const GET = adminApiHandler(async () => getInsertionState());
+export const GET = adminApiHandler('read', async () => getInsertionState());

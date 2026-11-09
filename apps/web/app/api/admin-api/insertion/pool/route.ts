@@ -4,4 +4,4 @@ import { createInsertion } from '@/lib/insertion-admin';
 
 export const dynamic = 'force-dynamic';
 
-export const POST = adminApiHandler(async (req, user) => createInsertion(await req.json(), user));
+export const POST = adminApiHandler('write', async (req, user) => createInsertion(await req.json(), user));

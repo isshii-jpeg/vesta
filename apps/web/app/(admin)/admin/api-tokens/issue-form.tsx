@@ -16,6 +16,14 @@ export function IssueTokenForm() {
           placeholder="用途 (例: 自分の Mac の Claude Code)"
           className="w-80 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
         />
+        <select
+          name="scope"
+          defaultValue="READ"
+          className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+        >
+          <option value="READ">閲覧のみ</option>
+          <option value="WRITE">閲覧 + 変更</option>
+        </select>
         <SubmitButton size="sm" pendingText="発行中…">
           発行
         </SubmitButton>
