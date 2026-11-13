@@ -99,17 +99,24 @@ async function main() {
   // 広告素材保存用。public=false (アクセスは署名URL経由のみ)
   const { data: buckets } = await supabase.storage.listBuckets();
   const hasAdsBucket = buckets?.some((b) => b.name === 'ads');
+  // 上限 4GB: 60 分程度の長尺動画まで (lib/media-limits.ts の MAX_UPLOAD_BYTES と合わせる)。
+  // 長尺は音声正規化 (Vercel /tmp に 2 ファイル持つ方式) の対象外にして、解析だけ
+  // ストリームで行うので /tmp の 500MB に縛られない。プロジェクト全体の上限
+  // (Supabase ダッシュボード → Storage → Settings) もこれ以上にしておくこと。
+  const adsBucketOptions = {
+    public: false,
+    fileSizeLimit: 4 * 1024 * 1024 * 1024,
+    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'],
+  };
   if (!hasAdsBucket) {
-    // Pro tier 前提で 200MB (5分程度の動画まで)。音声正規化が Vercel /tmp (500MB) で元+正規化後の 2 ファイルを持つためこれ以上は上げない。
-    const { error: bErr } = await supabase.storage.createBucket('ads', {
-      public: false,
-      fileSizeLimit: 200 * 1024 * 1024, // 200MB
-      allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'],
-    });
+    const { error: bErr } = await supabase.storage.createBucket('ads', adsBucketOptions);
     if (bErr) console.warn(`! createBucket warning: ${bErr.message}`);
     else console.log(`✔ Created Storage bucket: ads`);
   } else {
-    console.log(`• Storage bucket "ads" already exists`);
+    // 既存 bucket も上限を揃える (以前は 200MB で作っていた)
+    const { error: uErr } = await supabase.storage.updateBucket('ads', adsBucketOptions);
+    if (uErr) console.warn(`! updateBucket warning: ${uErr.message}`);
+    else console.log(`• Storage bucket "ads" already exists (limits updated)`);
   }
 
   // ── ティア別 PricingRule ──

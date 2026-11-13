@@ -17,7 +17,7 @@
 //   列に対して計算するので、挿入設定を変えれば指紋も変わり、同期状態の突き合わせに乗る。
 
 import { prisma } from './prisma';
-import { createAdminClient } from './supabase/admin';
+import { signMediaUrls } from './media-storage';
 import { isWithinSchedule, parseSchedule } from './schedule';
 import { parsePlaylistSlots, currentSlot } from './playlist-slots';
 import { getSetting } from './app-settings';
@@ -32,9 +32,29 @@ import {
   type InsertionDecision,
   type InsertionOffReason,
 } from './ad-insertion';
+import { resolveAdBreaks, segmentsFor, type VideoSegment } from './ad-breaks';
+import { isLongVideo } from './media-limits';
+import type { AdInsertionRules } from './ad-insertion';
 import type { Ad, Campaign, MediaType, PlayerTier, Transition } from '@prisma/client';
 
 export const SIGNED_URL_TTL_SEC = 60 * 60; // 1h
+// 長尺動画はストリーミング再生 + 裏でキャッシュするので、再生中・ダウンロード中に URL が
+// 切れないよう長めにする (60 分動画を遅い回線で落としても切れない長さ)。
+export const LONG_SIGNED_URL_TTL_SEC = 12 * 60 * 60;
+
+// 端末 (Web Player) が対応している機能。config 取得時に X-MatchUp-Player-Caps ヘッダで申告する。
+//   segments … アイテムの startSec/endSec (動画の一部区間だけ再生) を解釈できる
+//   streaming … 長尺動画をダウンロード完了を待たずに再生し、裏でキャッシュできる
+// 申告の無い旧端末に長尺動画を送ると、全体をメモリに読み込もうとして止まるか、区間を無視して
+// 60 分を何度も頭から流してしまう。旧端末には長尺動画を送らず dropped に回す。
+export type PlayerCaps = { segments: boolean; streaming: boolean };
+export const ALL_PLAYER_CAPS: PlayerCaps = { segments: true, streaming: true };
+export const PLAYER_CAPS_HEADER = 'x-matchup-player-caps';
+
+export function parsePlayerCaps(header: string | null): PlayerCaps {
+  const set = new Set((header ?? '').split(',').map((s) => s.trim()));
+  return { segments: set.has('segments'), streaming: set.has('streaming') };
+}
 
 type AdWithCampaign = Ad & { campaign: Campaign | null };
 
@@ -57,6 +77,14 @@ export type ResolvedItem = {
   transition: Transition;
   // 運営広告として挿入されたアイテム (プレイリスト本体には存在しない)
   inserted: boolean;
+  // 長尺動画の途中に入ったブレイク (ミッドロール) の広告なら true
+  midRoll: boolean;
+  // 長尺動画: 端末はダウンロードを待たずにストリーミング再生する
+  streaming: boolean;
+  // 長尺動画を区間に分けたとき: この区間だけ再生する (endSec null = 最後まで)
+  segment: Pick<VideoSegment, 'index' | 'count' | 'startSec' | 'endSec'> | null;
+  // 再生側で下げる音量 (dB)。null = 補正なし (短い動画はファイル自体を補正済み)
+  gainDb: number | null;
 };
 
 // 運営広告の挿入がこの端末にどう効いたか。管理画面の表示用。
@@ -72,6 +100,8 @@ export type InsertionSummary =
       insertedCount: number;
       // 今この端末に出せる広告の種類数
       poolSize: number;
+      // 長尺動画の途中に入れたブレイクの数 (1 ループあたり)
+      midRollBreaks: number;
     };
 
 // resolvePlayerPlaylist が端末について知る必要のある列。
@@ -92,7 +122,9 @@ export type DroppedItem = {
   adId: string;
   adTitle: string;
   mediaPath: string;
-  reason: 'sign_failed';
+  // sign_failed     … ストレージに実体が無い / パス不整合で署名 URL を出せなかった
+  // player_outdated … 長尺動画だが、端末のアプリが古くて長尺の再生に対応していない (RELOAD で更新)
+  reason: 'sign_failed' | 'player_outdated';
 };
 
 export type ResolvedPlaylist = {
@@ -114,7 +146,7 @@ async function decideInsertionFor(
   player: PlaylistTarget,
   now: Date,
   assumeEnabled: boolean,
-): Promise<InsertionDecision> {
+): Promise<{ decision: InsertionDecision; rules: AdInsertionRules }> {
   // 契約による除外は、担当ローカル管理者 (createdById) か、この端末を担当する
   // 店舗管理者 (EditorPlayer) の誰か 1 人でも契約フラグが立っていれば効く。
   const [rules, contracted] = await Promise.all([
@@ -129,7 +161,7 @@ async function decideInsertionFor(
       },
     }),
   ]);
-  return decideInsertion(
+  const decision = decideInsertion(
     assumeEnabled ? { ...rules, enabled: true } : rules,
     {
       excludedPlayer: player.adInsertionExcluded,
@@ -138,6 +170,7 @@ async function decideInsertionFor(
     },
     now,
   );
+  return { decision, rules };
 }
 
 // 端末 id → その端末が属するチェーン (ローカル管理者 id) の集合。
@@ -202,10 +235,22 @@ function fnv1a(input: string): string {
 
 function fingerprintOf(
   playlistId: string,
-  items: { adId: string; orderIndex: number; durationSec: number; mediaType: string; transition: string }[],
+  items: {
+    adId: string;
+    orderIndex: number;
+    durationSec: number;
+    mediaType: string;
+    transition: string;
+    startSec?: number | null;
+  }[],
 ): string {
+  // 区間 (長尺動画の分割) があるアイテムだけ開始位置を足す。区間の無い列は従来と同じ指紋になる。
   const body = items
-    .map((it) => `${it.adId}:${it.orderIndex}:${it.durationSec}:${it.mediaType}:${it.transition}`)
+    .map(
+      (it) =>
+        `${it.adId}:${it.orderIndex}:${it.durationSec}:${it.mediaType}:${it.transition}` +
+        (it.startSec != null ? `@${it.startSec}` : ''),
+    )
     .join('|');
   return `${items.length}-${fnv1a(`${playlistId}#${body}`)}`;
 }
@@ -227,8 +272,11 @@ export async function resolvePlayerPlaylist(
   now: Date,
   // assumeInsertionEnabled: 全体スイッチが OFF でも ON だったものとして合成する。
   // 管理画面のプレビュー専用 (端末に配る経路では絶対に指定しない)。除外判定はそのまま効く。
-  opts: { assumeInsertionEnabled?: boolean } = {},
+  // caps: 端末が申告した対応機能。管理画面からの再計算では「最新の端末」とみなす
+  // (旧端末はそのぶん指紋が食い違い、同期状態の表示で「要更新」と分かる)。
+  opts: { assumeInsertionEnabled?: boolean; caps?: PlayerCaps } = {},
 ): Promise<ResolvedPlaylist | null> {
+  const caps = opts.caps ?? ALL_PLAYER_CAPS;
   const { playlistId, fromSlot } = playlistIdForPlayer(player, now);
   if (!playlistId) return null;
 
@@ -244,7 +292,22 @@ export async function resolvePlayerPlaylist(
   });
   if (!pl) return null;
 
-  const local = pl.items.filter((it) => isAdRunning(it.ad, now));
+  const running = pl.items.filter((it) => isAdRunning(it.ad, now));
+  // 長尺動画に対応していない旧端末には長尺動画を送らない (dropped に載せて管理画面で見えるようにする)
+  const outdated: DroppedItem[] = [];
+  const local = running.filter((it) => {
+    if (caps.streaming && caps.segments) return true;
+    if (!isLongVideo(it.ad)) return true;
+    if (!outdated.some((d) => d.adId === it.adId)) {
+      outdated.push({
+        adId: it.adId,
+        adTitle: it.ad.title,
+        mediaPath: it.ad.mediaUrl,
+        reason: 'player_outdated',
+      });
+    }
+    return false;
+  });
 
   // ── 運営広告の挿入 ──
   type Intended = {
@@ -254,6 +317,8 @@ export async function resolvePlayerPlaylist(
     durationOverride: number | null;
     transition: Transition;
     inserted: boolean;
+    midRoll: boolean;
+    segment: VideoSegment | null;
   };
   let intended: Intended[] = local.map((it) => ({
     adId: it.adId,
@@ -262,9 +327,15 @@ export async function resolvePlayerPlaylist(
     durationOverride: it.durationOverride,
     transition: it.transition,
     inserted: false,
+    midRoll: false,
+    segment: null,
   }));
   let insertion: InsertionSummary;
-  const decision = await decideInsertionFor(player, now, opts.assumeInsertionEnabled === true);
+  const { decision, rules } = await decideInsertionFor(
+    player,
+    now,
+    opts.assumeInsertionEnabled === true,
+  );
   if (!decision.active) {
     insertion = decision;
   } else if (local.length === 0) {
@@ -276,11 +347,27 @@ export async function resolvePlayerPlaylist(
       insertion = { active: false, reason: 'NO_ADS' };
     } else {
       const base = intended;
+      // 長尺動画は自然な切れ目で区間に分け、区間のあいだに広告をはさむ (ミッドロール)。
+      // 区間分けは広告が実際に入るときだけ。広告の無い端末では 1 本のまま流す。
+      const segCache = new Map<string, VideoSegment[] | null>();
+      const midRoll = rules.midRoll.enabled
+        ? {
+            adsPerBreak: rules.midRoll.adsPerBreak,
+            segmentsOf: (it: Intended): VideoSegment[] | null => {
+              if (!isLongVideo(it.ad) || it.durationOverride != null) return null;
+              if (!segCache.has(it.adId)) {
+                const breaks = resolveAdBreaks(it.ad, rules.midRoll).map((b) => b.t);
+                segCache.set(it.adId, breaks.length > 0 ? segmentsFor(it.ad.durationSec, breaks) : null);
+              }
+              return segCache.get(it.adId) ?? null;
+            },
+          }
+        : undefined;
       // 挿入が効いているときだけ orderIndex を合成後の位置に振り直す
       // (挿入なしの端末は従来どおりの列・従来どおりの指紋のまま)。
-      intended = composeWithInsertions(base, cycle, decision).map((c, i) =>
+      intended = composeWithInsertions(base, cycle, decision, undefined, midRoll).map((c, i) =>
         c.kind === 'local'
-          ? { ...c.item, orderIndex: i }
+          ? { ...c.item, orderIndex: i, segment: c.segment ?? null }
           : {
               adId: c.item.id,
               ad: c.item,
@@ -288,6 +375,8 @@ export async function resolvePlayerPlaylist(
               durationOverride: null,
               transition: 'NONE' as Transition,
               inserted: true,
+              midRoll: c.midRoll === true,
+              segment: null,
             },
       );
       const insertedCount = intended.filter((it) => it.inserted).length;
@@ -299,6 +388,9 @@ export async function resolvePlayerPlaylist(
         localCount: intended.length - insertedCount,
         insertedCount,
         poolSize: new Set(cycle.map((a) => a.id)).size,
+        midRollBreaks: new Set(
+          intended.filter((it) => it.segment && it.segment.index > 0).map((it) => it.orderIndex),
+        ).size,
       };
     }
   }
@@ -308,35 +400,30 @@ export async function resolvePlayerPlaylist(
     intended.map((it) => ({
       adId: it.adId,
       orderIndex: it.orderIndex,
-      durationSec: it.durationOverride ?? it.ad.durationSec,
+      durationSec: it.segment?.durationSec ?? it.durationOverride ?? it.ad.durationSec,
       mediaType: it.ad.mediaType,
       transition: it.transition,
+      startSec: it.segment?.startSec ?? null,
     })),
   );
 
   // 署名は一括発行。1件ずつ createSignedUrl を呼ぶと素材数ぶん HTTP 往復が出るうえ、
   // 個別の失敗理由も拾えなかった。
-  const paths = Array.from(new Set(intended.map((it) => it.ad.mediaUrl)));
+  // 長尺動画だけ有効期限を長くする (TTL は一括発行の単位なので 2 回に分ける)。
+  const longPaths = new Set(intended.filter((it) => isLongVideo(it.ad)).map((it) => it.ad.mediaUrl));
+  const allPaths = Array.from(new Set(intended.map((it) => it.ad.mediaUrl)));
   const signedByPath = new Map<string, string | null>();
-  if (paths.length > 0) {
-    const supabase = createAdminClient();
-    const { data, error } = await supabase.storage
-      .from('ads')
-      .createSignedUrls(paths, SIGNED_URL_TTL_SEC);
-    if (error) {
-      console.error('[player-config] createSignedUrls failed', {
-        playlistId: pl.id,
-        pathCount: paths.length,
-        error: error.message,
-      });
-    }
-    for (const row of data ?? []) {
-      signedByPath.set(row.path ?? '', row.error ? null : row.signedUrl);
-    }
+  const batches: [string[], number][] = [
+    [allPaths.filter((p) => !longPaths.has(p)), SIGNED_URL_TTL_SEC],
+    [allPaths.filter((p) => longPaths.has(p)), LONG_SIGNED_URL_TTL_SEC],
+  ];
+  for (const [paths, ttl] of batches) {
+    if (paths.length === 0) continue;
+    for (const [p, url] of await signMediaUrls(paths, ttl)) signedByPath.set(p, url);
   }
 
   const items: ResolvedItem[] = [];
-  const dropped: DroppedItem[] = [];
+  const dropped: DroppedItem[] = [...outdated];
   for (const it of intended) {
     const url = signedByPath.get(it.ad.mediaUrl) ?? null;
     if (!url) {
@@ -361,10 +448,21 @@ export async function resolvePlayerPlaylist(
       adId: it.adId,
       mediaUrl: url,
       mediaType: it.ad.mediaType,
-      durationSec: it.durationOverride ?? it.ad.durationSec,
+      durationSec: it.segment?.durationSec ?? it.durationOverride ?? it.ad.durationSec,
       orderIndex: it.orderIndex,
       transition: it.transition,
       inserted: it.inserted,
+      midRoll: it.midRoll,
+      streaming: isLongVideo(it.ad),
+      segment: it.segment
+        ? {
+            index: it.segment.index,
+            count: it.segment.count,
+            startSec: it.segment.startSec,
+            endSec: it.segment.endSec,
+          }
+        : null,
+      gainDb: isLongVideo(it.ad) ? (it.ad.playbackGainDb ?? null) : null,
     });
   }
 

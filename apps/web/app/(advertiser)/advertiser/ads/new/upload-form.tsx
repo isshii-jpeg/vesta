@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { uploadToSignedUrlWithProgress } from '@/lib/client-upload';
 import { prepareAdUpload, finalizeAdUpload } from '../actions';
 
 const MAX_BYTES = 200 * 1024 * 1024; // 200MB (Storage bucket と揃える)
@@ -46,18 +46,11 @@ export function AdUploadForm({ campaigns }: { campaigns: CampaignOption[] }) {
     try {
       // 1. Server: 署名付き Upload URL を発行
       setStatus({ kind: 'preparing' });
-      const { objectPath, token } = await prepareAdUpload(file.name, file.type, file.size);
+      const { objectPath, signedUrl } = await prepareAdUpload(file.name, file.type, file.size);
 
-      // 2. Browser: Supabase Storage に直接 PUT
+      // 2. Browser: ストレージに直接 PUT
       setStatus({ kind: 'uploading' });
-      const supabase = createClient();
-      const { error: upErr } = await supabase.storage
-        .from('ads')
-        .uploadToSignedUrl(objectPath, token, file, { contentType: file.type });
-      if (upErr) {
-        setStatus({ kind: 'error', message: `アップロード失敗: ${upErr.message}` });
-        return;
-      }
+      await uploadToSignedUrlWithProgress(signedUrl, file, () => {});
 
       // 3. Server: metadata を渡して Ad レコード作成 → /advertiser/ads に redirect
       setStatus({ kind: 'finalizing' });

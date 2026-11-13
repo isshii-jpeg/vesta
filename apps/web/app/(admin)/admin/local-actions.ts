@@ -28,10 +28,9 @@ export async function prepareLocalUpload(
   fileName: string,
   mimeType: string,
   sizeBytes: number,
-): Promise<{ objectPath: string; token: string }> {
+): Promise<{ objectPath: string; signedUrl: string; multipart: boolean }> {
   await requireAdmin();
-  const { objectPath, token } = await prepareAdsUploadCore({ fileName, mimeType, sizeBytes });
-  return { objectPath, token };
+  return prepareAdsUploadCore({ fileName, mimeType, sizeBytes });
 }
 
 // 公開フロー本体: 1 つの Ad を作成し、選択された各端末の自動プレイリストに同時に追加する。

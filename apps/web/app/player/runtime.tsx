@@ -12,6 +12,14 @@ const LOG_FLUSH_MS = 30 * 1000; // 30s
 const LOG_FLUSH_THRESHOLD = 10;
 const HEARTBEAT_MS = 60 * 1000; // 60s — lib/player-status.ts の 3min しきい値とセット
 const SCREENSHOT_INTERVAL_MS = 20 * 1000; // 20s。MatchUpBridge.captureScreen が存在する時のみ
+// この Web Player が対応している機能。config 取得時に申告し、サーバは対応している端末にだけ
+// 長尺動画 (区間再生・ストリーミング) を送る (lib/player-config.ts の PlayerCaps)。
+const PLAYER_CAPS = 'segments,streaming';
+// アプリ (ページ) の起動時刻。heartbeat で送り、サーバが再起動の履歴を残す。
+const BOOTED_AT = new Date();
+// 長尺動画を広告ブレイクをはさんで区間ごとに再生するとき、続きの区間がこれ以上来なければ
+// 途中までの視聴として再生ログを確定する。
+const LONG_SESSION_STALE_MS = 30 * 60 * 1000;
 
 // ── config 取得のデッドマンスイッチ ──
 // config 取得が失敗しても、メディアは Cache Storage から再生できてしまい、heartbeat は
@@ -92,6 +100,21 @@ function MediaSlot({
   onError: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  // 長尺動画の区間再生: startSec から始めて endSec で止める (endSec null = 最後まで)
+  const startSec = item?.segment?.startSec ?? 0;
+  const endSec = item?.segment?.endSec ?? null;
+  const identity = item ? `${item.adId}@${startSec}` : '';
+  // 再生中は src を固定する。署名 URL は config 取得 (5 分) ごとに変わり、長尺動画は裏で
+  // キャッシュが終わると blob URL に切り替わる。再生中の <video> の src が変わると頭から
+  // 読み直しになるので、アクティブな間は最初の URL を使い続け、非アクティブ (次の準備) の
+  // 間だけ最新の URL を拾う。
+  const pinnedRef = useRef<{ id: string; url: string } | null>(null);
+  if (item && (!active || !pinnedRef.current || pinnedRef.current.id !== identity)) {
+    pinnedRef.current = { id: identity, url: item.mediaUrl };
+  }
+  const src = pinnedRef.current?.url ?? item?.mediaUrl;
+  // 区間の終わりで onEnded を 1 回だけ出すためのフラグ
+  const segmentEndedRef = useRef(false);
   // onEnded/onError は親の再レンダーごとに新しい lambda になりがちで、
   // それを useEffect の deps に入れると毎レンダーで currentTime=0 + play() を
   // やり直してしまい、decode エラー時に cascade で次アイテムにスキップする。
@@ -109,15 +132,17 @@ function MediaSlot({
   const [videoMountKey, setVideoMountKey] = useState(0);
   const retryCountRef = useRef(0);
   const lastVideoAdIdRef = useRef<string | null>(null);
-  // item が変わったら retry カウンタをリセット
+  // item (長尺動画なら区間) が変わったら retry カウンタをリセット
   useEffect(() => {
-    if (item?.adId !== lastVideoAdIdRef.current) {
+    if (identity !== lastVideoAdIdRef.current) {
       retryCountRef.current = 0;
-      lastVideoAdIdRef.current = item?.adId ?? null;
+      lastVideoAdIdRef.current = identity;
     }
-  }, [item?.adId]);
+  }, [identity]);
 
   const handleVideoError = () => {
+    // 次に使うときは最新の URL を拾い直す (期限切れの署名 URL を握り続けないため)
+    pinnedRef.current = null;
     if (retryCountRef.current >= 1) {
       // 既に1回 remount したが回復しなかった → 次アイテムへ
       onErrorRef.current();
@@ -133,11 +158,15 @@ function MediaSlot({
     if (!v) return;
     if (!item || item.mediaType !== 'VIDEO') return;
     if (active && !sleeping) {
+      segmentEndedRef.current = false;
       try {
-        v.currentTime = 0;
+        if (Math.abs(v.currentTime - startSec) > 0.3) v.currentTime = startSec;
       } catch {
         v.load();
       }
+      // 長尺動画はファイルを書き換えずに音量だけ下げる (gainDb <= 0)
+      v.volume =
+        item.gainDb != null && item.gainDb < 0 ? Math.max(0.05, Math.pow(10, item.gainDb / 20)) : 1;
       v.muted = true;
       void v.play().catch(() => handleVideoError());
 
@@ -150,7 +179,7 @@ function MediaSlot({
       let stuckCount = 0;
       const watcher = setInterval(() => {
         const vv = videoRef.current;
-        if (!vv || vv.ended) return;
+        if (!vv || vv.ended || segmentEndedRef.current) return;
         const ready = vv.readyState >= 3;
         const notAdvanced = lastTime >= 0 && vv.currentTime === lastTime;
         const isStuck = ready && (vv.paused || notAdvanced);
@@ -171,7 +200,7 @@ function MediaSlot({
     }
     // 注: handleVideoError は ref に閉じてるので deps 不要
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, sleeping, item?.adId, item?.mediaType, videoMountKey]);
+  }, [active, sleeping, item?.adId, item?.mediaType, startSec, videoMountKey]);
 
   if (!item) return null;
 
@@ -193,9 +222,10 @@ function MediaSlot({
           // key を bump すると React が <video> を unmount → 新規 mount してくれる。
           // これで Chromium が中の MediaCodec インスタンスを破棄 → 新規作成してくれるので、
           // OMX の状態劣化を回避できる。adId が変わっても自動 remount。
-          key={`${item.adId}-${videoMountKey}`}
+          key={`${identity}-${videoMountKey}`}
           ref={videoRef}
-          src={item.mediaUrl}
+          src={src}
+          data-active={active ? '1' : undefined}
           muted
           playsInline
           // 同時に複数 MediaCodec を握ると MStar OMX が詰まるので、preload は metadata まで。
@@ -216,7 +246,28 @@ function MediaSlot({
               void v.play().catch(() => {});
             });
           }}
-          onEnded={active ? () => onEndedRef.current() : undefined}
+          onTimeUpdate={
+            active && endSec != null
+              ? (e) => {
+                  // 区間の終わり (= 広告ブレイクの位置) に来たら止めて次へ
+                  if (segmentEndedRef.current) return;
+                  if (e.currentTarget.currentTime >= endSec - 0.1) {
+                    segmentEndedRef.current = true;
+                    e.currentTarget.pause();
+                    onEndedRef.current();
+                  }
+                }
+              : undefined
+          }
+          onEnded={
+            active
+              ? () => {
+                  if (segmentEndedRef.current) return;
+                  segmentEndedRef.current = true;
+                  onEndedRef.current();
+                }
+              : undefined
+          }
           onError={active ? handleVideoError : undefined}
           className="h-full w-full object-contain"
         />
@@ -227,7 +278,7 @@ function MediaSlot({
     <div style={wrapperStyle}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={item.mediaUrl}
+        src={src}
         alt=""
         className="h-full w-full object-contain"
         onError={active ? () => onErrorRef.current() : undefined}
@@ -248,6 +299,11 @@ import {
   getCacheStats,
   getStorageQuota,
   requestPersistentStorage,
+  getCachedMediaUrlIfPresent,
+  queueBackgroundCache,
+  cancelBackgroundCacheNotIn,
+  getBackgroundCacheState,
+  onBackgroundCached,
   type StorageQuota,
 } from '@/lib/media-cache';
 
@@ -397,7 +453,27 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
   }, []);
 
   const pendingLogsRef = useRef<PlayLogEntry[]>([]);
-  const playStartRef = useRef<{ impressionId: string; adId: string; startedAt: Date } | null>(null);
+  // 再生中のアイテム。長尺動画の区間は、広告ブレイクをはさんでも 1 回の視聴 (1 件の
+  // 再生ログ) にまとめる: firstStartedAt = 1 区間目の開始、accumulatedSec = 前の区間までの再生秒数。
+  type PlayStart = {
+    impressionId: string;
+    adId: string;
+    startedAt: Date;
+    firstStartedAt: Date;
+    accumulatedSec: number;
+    segment: PlaylistItem['segment'];
+    inserted: boolean;
+  };
+  const playStartRef = useRef<PlayStart | null>(null);
+  // 区間の終わりまで見て、続きの区間 (広告ブレイクの後) を待っている長尺動画
+  const longSessionRef = useRef<{
+    adId: string;
+    impressionId: string;
+    firstStartedAt: Date;
+    accumulatedSec: number;
+    nextStartSec: number;
+    pausedAt: number;
+  } | null>(null);
   // heartbeat 用: status を deps に入れると interval が毎回作り直されるので ref で参照
   const lastErrorRef = useRef<string | null>(null);
 
@@ -417,7 +493,7 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
   const fetchConfig = useCallback(async () => {
     try {
       const res = await fetch('/api/player/config', {
-        headers: { Authorization: `Bearer ${apiKey}` },
+        headers: { Authorization: `Bearer ${apiKey}`, 'X-MatchUp-Player-Caps': PLAYER_CAPS },
         cache: 'no-store',
       });
       if (res.status === 401) {
@@ -649,8 +725,61 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
   // 既に処理中のコマンド ID を track (重複実行防止)
   const inflightCommandIdsRef = useRef<Set<string>>(new Set());
 
+  // heartbeat に載せる詳細状態の材料 (render ごとに更新)。interval を作り直さないよう ref で持つ
+  const stateRef = useRef<{
+    sleeping: boolean;
+    current: PlaylistItem | undefined;
+    cacheStats: { count: number; bytes: number };
+    storageQuota: StorageQuota | null;
+  }>({ sleeping: false, current: undefined, cacheStats: { count: 0, bytes: 0 }, storageQuota: null });
+
   const sendHeartbeat = useCallback(async () => {
     const playing = playStartRef.current;
+    const st = stateRef.current;
+    const activeVideo = document.querySelector<HTMLVideoElement>('video[data-active="1"]');
+    const bgCache = getBackgroundCacheState();
+    let device: unknown = null;
+    const bridge = (window as unknown as { MatchUpBridge?: { getDeviceState?: () => string } })
+      .MatchUpBridge;
+    if (bridge?.getDeviceState) {
+      try {
+        device = JSON.parse(bridge.getDeviceState());
+      } catch {
+        device = null;
+      }
+    }
+    const clientState = {
+      v: 1,
+      visibility: document.visibilityState,
+      sleeping: st.sleeping,
+      playback: st.current
+        ? {
+            adId: st.current.adId,
+            mediaType: st.current.mediaType,
+            positionSec:
+              st.current.mediaType === 'VIDEO' && activeVideo
+                ? Math.round(activeVideo.currentTime)
+                : null,
+            segmentIndex: st.current.segment?.index ?? null,
+            segmentCount: st.current.segment?.count ?? null,
+            inserted: st.current.inserted === true,
+            streaming: st.current.streaming === true,
+          }
+        : null,
+      cache: {
+        count: st.cacheStats.count,
+        bytes: st.cacheStats.bytes,
+        downloadingAdId: bgCache.activeAdId,
+        downloadedBytes: bgCache.activeBytes,
+        downloadTotalBytes: bgCache.activeTotalBytes,
+        queued: bgCache.queued,
+        lastError: bgCache.lastError,
+      },
+      storage: st.storageQuota,
+      device,
+      screen: { w: window.innerWidth, h: window.innerHeight },
+      userAgent: navigator.userAgent.slice(0, 300),
+    };
     try {
       const res = await fetch('/api/player/heartbeat', {
         method: 'POST',
@@ -668,6 +797,8 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
           clientFingerprint: appliedRef.current?.fingerprint ?? null,
           clientItemCount: appliedRef.current?.itemCount ?? null,
           clientConfigOkAt: configOkAtRef.current?.toISOString() ?? null,
+          clientBootedAt: BOOTED_AT.toISOString(),
+          clientState,
         }),
       });
       if (res.ok) {
@@ -760,27 +891,61 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
   }, [captureAndUpload]);
 
   // 再生が終わったときに呼ぶ → ログ記録 + 次へ
+  const pushLog = useCallback(
+    (entry: PlayLogEntry) => {
+      pendingLogsRef.current.push(entry);
+      setStatus((s) => ({ ...s, pendingLogs: pendingLogsRef.current.length }));
+      if (pendingLogsRef.current.length >= LOG_FLUSH_THRESHOLD) {
+        void flushLogs();
+      }
+    },
+    [flushLogs],
+  );
+
+  // 続きの区間が来ないまま終わった長尺動画を「途中まで視聴」として記録する
+  const flushLongSession = useCallback(() => {
+    const s = longSessionRef.current;
+    if (!s) return;
+    longSessionRef.current = null;
+    pushLog({
+      adId: s.adId,
+      playedAt: s.firstStartedAt.toISOString(),
+      durationSec: Math.max(1, Math.round(s.accumulatedSec)),
+      completed: false,
+      impressionId: s.impressionId,
+    });
+  }, [pushLog]);
+
   const onItemComplete = useCallback(
     (completed: boolean) => {
       const start = playStartRef.current;
       if (start) {
-        const durationSec = Math.max(1, Math.round((Date.now() - start.startedAt.getTime()) / 1000));
-        pendingLogsRef.current.push({
-          adId: start.adId,
-          playedAt: start.startedAt.toISOString(),
-          durationSec,
-          completed,
-          impressionId: start.impressionId,
-        });
-        setStatus((s) => ({ ...s, pendingLogs: pendingLogsRef.current.length }));
-        if (pendingLogsRef.current.length >= LOG_FLUSH_THRESHOLD) {
-          void flushLogs();
+        const segSec = (Date.now() - start.startedAt.getTime()) / 1000;
+        const totalSec = start.accumulatedSec + segSec;
+        if (completed && start.segment && start.segment.endSec != null) {
+          // 長尺動画の途中の区間を見終えた: 広告ブレイクの後の続きを待つ (まだ記録しない)
+          longSessionRef.current = {
+            adId: start.adId,
+            impressionId: start.impressionId,
+            firstStartedAt: start.firstStartedAt,
+            accumulatedSec: totalSec,
+            nextStartSec: start.segment.endSec,
+            pausedAt: Date.now(),
+          };
+        } else {
+          pushLog({
+            adId: start.adId,
+            playedAt: start.firstStartedAt.toISOString(),
+            durationSec: Math.max(1, Math.round(totalSec)),
+            completed,
+            impressionId: start.impressionId,
+          });
         }
       }
       playStartRef.current = null;
       setStep((s) => s + 1);
     },
-    [flushLogs],
+    [pushLog],
   );
 
   // メディアキャッシュ解決済みの items。
@@ -807,10 +972,16 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     };
   }, []);
 
+  // 長尺動画の裏キャッシュが終わったら解決し直す (次の再生からキャッシュを使う)。
+  // 再生中の <video> は src を固定しているので、ここで URL が変わっても止まらない。
+  const [cacheVersion, setCacheVersion] = useState(0);
+  useEffect(() => onBackgroundCached(() => setCacheVersion((v) => v + 1)), []);
+
   useEffect(() => {
     let cancelled = false;
     const raw = config?.playlist?.items ?? [];
     if (raw.length === 0) {
+      cancelBackgroundCacheNotIn(new Set());
       setResolvedItems([]);
       appliedRef.current = config?.playlist
         ? {
@@ -823,13 +994,28 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
       return;
     }
     const adIds = new Set(raw.map((it) => it.adId));
-    setCachePending(true);
+    cancelBackgroundCacheNotIn(adIds);
+    // 長尺動画 (streaming) は待たない。キャッシュ済みならそれ、無ければ署名 URL のまま
+    // ストリーミング再生し、裏で 1 本ずつキャッシュする。それ以外は従来どおり落としてから再生。
+    const hasBlocking = raw.some((it) => !it.streaming);
+    if (hasBlocking) setCachePending(true);
     (async () => {
       const resolved: PlaylistItem[] = [];
+      const urlByAd = new Map<string, string | null>();
       for (const it of raw) {
-        const blob = await getCachedMediaUrl(it.adId, it.mediaUrl);
+        let url: string | null;
+        if (urlByAd.has(it.adId)) {
+          url = urlByAd.get(it.adId) ?? null;
+        } else if (it.streaming) {
+          url = await getCachedMediaUrlIfPresent(it.adId);
+          if (!url) queueBackgroundCache(it.adId, it.mediaUrl);
+          urlByAd.set(it.adId, url);
+        } else {
+          url = await getCachedMediaUrl(it.adId, it.mediaUrl);
+          urlByAd.set(it.adId, url);
+        }
         if (cancelled) return;
-        resolved.push(blob ? { ...it, mediaUrl: blob } : it);
+        resolved.push(url ? { ...it, mediaUrl: url } : it);
       }
       if (cancelled) return;
       setResolvedItems(resolved);
@@ -856,11 +1042,24 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     return () => {
       cancelled = true;
     };
-  }, [config]);
+  }, [config, cacheVersion]);
+
+  // 下の effect からは ref 経由で呼ぶ (config が変わるたびに関数が作り直されるので、
+  // deps に入れると再生中のアイテムの開始時刻やタイマーがリセットされてしまう)
+  const onItemCompleteRef = useRef(onItemComplete);
+  const flushLongSessionRef = useRef(flushLongSession);
+  useEffect(() => {
+    onItemCompleteRef.current = onItemComplete;
+    flushLongSessionRef.current = flushLongSession;
+  }, [onItemComplete, flushLongSession]);
 
   const items = resolvedItems;
   const currentIndex = items.length === 0 ? 0 : step % items.length;
   const current: PlaylistItem | undefined = items[currentIndex];
+  // アイテムの同一性。config の再取得 (5 分ごと) や裏キャッシュ完了で items は作り直されるが、
+  // 同じアイテムを再生中なら再生開始時刻・画像タイマー・フェードをやり直さない
+  // (60 分動画が 5 分ごとに「再生開始」扱いになり再生時間が記録できなかった)。
+  const currentKey = current ? `${current.adId}@${current.segment?.startSec ?? 0}` : null;
   // dual-slot: slot0 は偶数 step、slot1 は奇数 step を担当。
   // active 側は現在の item、非 active 側は次の item を src に持たせて preload する。
   const activeSlotIdx = step % 2;
@@ -879,24 +1078,56 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
       playStartRef.current = null;
       return;
     }
-    playStartRef.current = {
-      impressionId:
-        (typeof crypto !== 'undefined' && 'randomUUID' in crypto
-          ? crypto.randomUUID()
-          : `imp_${Date.now()}_${Math.random().toString(36).slice(2)}`),
-      adId: current.adId,
-      startedAt: new Date(),
-    };
+    const now = new Date();
+    const pending = longSessionRef.current;
+    // 長尺動画の続きの区間なら、前の区間と同じ視聴として数え続ける
+    if (
+      pending &&
+      current.segment &&
+      pending.adId === current.adId &&
+      Math.abs(pending.nextStartSec - current.segment.startSec) < 0.5 &&
+      Date.now() - pending.pausedAt < LONG_SESSION_STALE_MS
+    ) {
+      longSessionRef.current = null;
+      playStartRef.current = {
+        impressionId: pending.impressionId,
+        adId: current.adId,
+        startedAt: now,
+        firstStartedAt: pending.firstStartedAt,
+        accumulatedSec: pending.accumulatedSec,
+        segment: current.segment ?? null,
+        inserted: current.inserted === true,
+      };
+    } else {
+      // ブレイク中の広告は待つ。それ以外 (別のコンテンツが始まった) なら途中までとして確定
+      if (pending && (!current.inserted || Date.now() - pending.pausedAt >= LONG_SESSION_STALE_MS)) {
+        flushLongSessionRef.current();
+      }
+      playStartRef.current = {
+        impressionId:
+          (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+            ? crypto.randomUUID()
+            : `imp_${Date.now()}_${Math.random().toString(36).slice(2)}`),
+        adId: current.adId,
+        startedAt: now,
+        firstStartedAt: now,
+        accumulatedSec: 0,
+        segment: current.segment ?? null,
+        inserted: current.inserted === true,
+      };
+    }
     setStatus((s) => ({ ...s, currentItemIndex: currentIndex }));
-  }, [current, currentIndex, started, step]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentKey, currentIndex, started, step]);
 
   // 画像はタイマーで次へ、動画は ended イベントで次へ
   useEffect(() => {
     if (!current || !started) return;
     if (current.mediaType === 'VIDEO') return; // <video> の onEnded に任せる
-    const t = setTimeout(() => onItemComplete(true), current.durationSec * 1000);
+    const t = setTimeout(() => onItemCompleteRef.current(true), current.durationSec * 1000);
     return () => clearTimeout(t);
-  }, [current, started, step, onItemComplete]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentKey, started, step]);
 
   // FADE 遷移用: 各アイテム冒頭で opacity を 0→1 にアニメーション
   const [fadeIn, setFadeIn] = useState(false);
@@ -909,7 +1140,10 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     setFadeIn(false);
     const t = requestAnimationFrame(() => setFadeIn(true));
     return () => cancelAnimationFrame(t);
-  }, [current, started, step]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentKey, started, step]);
+
+  stateRef.current = { sleeping, current, cacheStats, storageQuota };
 
   // ページを閉じるときに pending log を送る
   useEffect(() => {

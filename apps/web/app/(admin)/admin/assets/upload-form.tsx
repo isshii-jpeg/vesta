@@ -1,17 +1,23 @@
 'use client';
 
 import { useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import {
+  formatBytes,
+  readVideoDurationSec,
+  uploadMediaFile,
+  type UploadProgress,
+} from '@/lib/client-upload';
+import { MAX_DURATION_SEC, MAX_UPLOAD_BYTES, formatDuration } from '@/lib/media-limits';
 import { prepareAssetUpload, finalizeAssetUpload } from './actions';
 
-const MAX_BYTES = 200 * 1024 * 1024;
+const MAX_BYTES = MAX_UPLOAD_BYTES;
 
 export type PlaylistOption = { id: string; name: string };
 
 type Status =
   | { kind: 'idle' }
   | { kind: 'preparing' }
-  | { kind: 'uploading' }
+  | { kind: 'uploading'; progress: UploadProgress | null }
   | { kind: 'finalizing' }
   | { kind: 'done' }
   | { kind: 'error'; message: string };
@@ -33,6 +39,8 @@ export function AssetUploadForm({
 }) {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [fileType, setFileType] = useState<'video' | 'image' | null>(null);
+  // 動画はファイルから実尺を読んで入れる (60 分動画の秒数を手で入れさせない)
+  const [videoSec, setVideoSec] = useState<number | null>(null);
 
   async function onSubmit(formData: FormData) {
     setStatus({ kind: 'idle' });
@@ -51,7 +59,7 @@ export function AssetUploadForm({
     if (file.size > MAX_BYTES) {
       setStatus({
         kind: 'error',
-        message: `ファイルサイズが上限 ${Math.floor(MAX_BYTES / 1024 / 1024)}MB を超えています`,
+        message: `ファイルサイズが上限 ${formatBytes(MAX_BYTES)} を超えています`,
       });
       return;
     }
@@ -62,17 +70,13 @@ export function AssetUploadForm({
 
     try {
       setStatus({ kind: 'preparing' });
-      const { objectPath, token } = await prepareAssetUpload(file.name, file.type, file.size);
+      const prep = await prepareAssetUpload(file.name, file.type, file.size);
+      const { objectPath } = prep;
 
-      setStatus({ kind: 'uploading' });
-      const supabase = createClient();
-      const { error: upErr } = await supabase.storage
-        .from('ads')
-        .uploadToSignedUrl(objectPath, token, file, { contentType: file.type });
-      if (upErr) {
-        setStatus({ kind: 'error', message: `アップロード失敗: ${upErr.message}` });
-        return;
-      }
+      setStatus({ kind: 'uploading', progress: null });
+      await uploadMediaFile(prep, file, (progress) =>
+        setStatus({ kind: 'uploading', progress }),
+      );
 
       setStatus({ kind: 'finalizing' });
       const { adId } = await finalizeAssetUpload({
@@ -80,6 +84,7 @@ export function AssetUploadForm({
         title,
         durationSec,
         mimeType: file.type,
+        sizeBytes: file.size,
         addToPlaylistId: defaultPlaylistId ?? addToPlaylistId,
         folderId: defaultFolderId ?? null,
       });
@@ -98,7 +103,12 @@ export function AssetUploadForm({
     status.kind === 'finalizing';
   const statusText: Partial<Record<Status['kind'], string>> = {
     preparing: 'サーバ準備中...',
-    uploading: 'アップロード中...',
+    uploading:
+      status.kind === 'uploading' && status.progress && status.progress.total > 0
+        ? `アップロード中... ${Math.floor((status.progress.loaded / status.progress.total) * 100)}% (${formatBytes(
+            status.progress.loaded,
+          )} / ${formatBytes(status.progress.total)})`
+        : 'アップロード中...',
     finalizing: '保存中...',
     done: '✓ アップロード完了',
   };
@@ -134,7 +144,7 @@ export function AssetUploadForm({
 
       <label className="block">
         <span className="text-sm font-medium">
-          素材ファイル (mp4 / webm / png / jpeg / webp / 最大 {Math.floor(MAX_BYTES / 1024 / 1024)}MB)
+          素材ファイル (mp4 / webm / png / jpeg / webp / 最大 {formatBytes(MAX_BYTES)})
         </span>
         <input
           name="file"
@@ -144,8 +154,12 @@ export function AssetUploadForm({
           accept="video/mp4,video/webm,image/png,image/jpeg,image/webp"
           onChange={(e) => {
             const f = e.target.files?.[0];
+            setVideoSec(null);
             if (!f) return setFileType(null);
-            if (f.type.startsWith('video/')) setFileType('video');
+            if (f.type.startsWith('video/')) {
+              setFileType('video');
+              void readVideoDurationSec(f).then(setVideoSec);
+            }
             else if (f.type.startsWith('image/')) setFileType('image');
             else setFileType(null);
           }}
@@ -163,13 +177,17 @@ export function AssetUploadForm({
           required
           disabled={busy}
           min={1}
-          max={600}
-          defaultValue={fileType === 'image' ? 5 : 15}
+          max={MAX_DURATION_SEC}
+          // 動画は読み取った実尺を入れる。key で読み取り後に入れ直す
+          key={`${fileType}-${videoSec ?? ''}`}
+          defaultValue={fileType === 'image' ? 5 : (videoSec ?? 15)}
           className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600 disabled:bg-neutral-50"
         />
         {fileType === 'video' && (
           <span className="mt-1 block text-xs text-neutral-500">
-            動画の実尺と合わせるのが基本ですが、プレイリストでも上書き可能です
+            {videoSec !== null
+              ? `ファイルから読み取った長さ: ${formatDuration(videoSec)} (${videoSec} 秒)。10 分を超える動画は登録後にサーバが CM 位置を解析します`
+              : '動画の実尺と合わせるのが基本ですが、プレイリストでも上書き可能です'}
           </span>
         )}
       </label>

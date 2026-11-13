@@ -10,7 +10,9 @@
 import { z } from 'zod';
 import { MediaType } from '@prisma/client';
 import { prisma } from '../prisma';
-import { createAdminClient } from '../supabase/admin';
+import { MAX_DURATION_SEC, MAX_UPLOAD_BYTES } from '../media-limits';
+import { describeLongVideo, reanalyzeCore, setAdBreaksCore } from './media-core';
+import { signMediaUrl } from '../media-storage';
 import { defineOp, type AdminOp } from './define';
 import {
   addAssetToPlaylistCore,
@@ -180,7 +182,8 @@ const assetsGet = defineOp({
   name: 'assets_get',
   title: '素材の詳細',
   description:
-    '素材 1 件の詳細。使われているプレイリスト (何回入っているか)、いま再生中の端末、確認用の一時プレビュー URL (10 分有効) を返す。',
+    '素材 1 件の詳細。使われているプレイリスト (何回入っているか)、いま再生中の端末、確認用の一時プレビュー URL (10 分有効) を返す。' +
+      '動画なら longVideo に、長尺 (10 分超) かどうか・解析状態・実際に広告が入る位置 (breaks、自然な切れ目か目安の位置か)・候補 (topCandidates) が入る。',
   scope: 'read',
   input: z.object({ adId: adIdField }),
   run: async ({ adId }) => {
@@ -204,9 +207,7 @@ const assetsGet = defineOp({
       if (u) u.count += 1;
       else usage.set(it.playlist.id, { ...it.playlist, count: 1 });
     }
-    const { data } = await createAdminClient()
-      .storage.from('ads')
-      .createSignedUrl(ad.mediaUrl, PREVIEW_URL_TTL_SEC);
+    const previewUrl = await signMediaUrl(ad.mediaUrl, PREVIEW_URL_TTL_SEC);
     return {
       id: ad.id,
       title: ad.title,
@@ -218,9 +219,10 @@ const assetsGet = defineOp({
       folder: ad.folder,
       owner: ad.createdBy,
       audioNormalized: ad.audioNormalized,
+      longVideo: ad.mediaType === 'VIDEO' ? await describeLongVideo(ad) : null,
       usedInPlaylists: [...usage.values()],
       nowPlayingOn: ad.currentOnPlayers,
-      previewUrl: data?.signedUrl ?? null,
+      previewUrl,
       createdAt: ad.createdAt.toISOString(),
       updatedAt: ad.updatedAt.toISOString(),
     };
@@ -235,7 +237,7 @@ const assetsPrepareUpload = defineOp({
   description:
     'ファイルをアップロードするための署名 URL を発行する。返る signedUrl にファイル本体を HTTP PUT し (Content-Type にファイルの MIME)、' +
     '成功したら objectPath を assets_finalize_upload (素材ライブラリに登録) か assets_quick_publish (端末に直接公開) に渡す。' +
-    '対応形式は mp4/webm/png/jpeg/webp、最大 200MB。',
+    '対応形式は mp4/webm/png/jpeg/webp、最大 4GB。60 分程度の長尺動画もそのまま上げてよい (端末はストリーミング再生しつつ裏でキャッシュする)。',
   scope: 'write',
   input: z.object({
     fileName: z.string().min(1).max(255).describe('元のファイル名 (保存パスに使う。拡張子込み)'),
@@ -246,8 +248,8 @@ const assetsPrepareUpload = defineOp({
       .number()
       .int()
       .nonnegative()
-      .max(200 * 1024 * 1024)
-      .describe('ファイルサイズ (バイト、最大 200MB)'),
+      .max(MAX_UPLOAD_BYTES)
+      .describe('ファイルサイズ (バイト、最大 4GB)'),
   }),
   run: async (input) => {
     const { objectPath, signedUrl } = await prepareAdsUploadCore(input);
@@ -269,9 +271,17 @@ const assetsFinalizeUpload = defineOp({
       .number()
       .int()
       .min(1)
-      .max(600)
-      .describe('再生秒数 (1〜600)。動画は実尺、画像は表示したい秒数'),
+      .max(MAX_DURATION_SEC)
+      .describe(
+        '再生秒数。動画は実尺 (最大 4 時間。10 分を超える長尺動画は登録後にサーバが実尺を測り直し、CM 位置を自動で解析する)、画像は表示したい秒数',
+      ),
     mimeType: z.string().describe('アップロードしたファイルの MIME (prepare と同じ値)'),
+    sizeBytes: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe('ファイルサイズ (バイト)。prepare と同じ値。長尺動画の判定に使う'),
     addToPlaylistId: z
       .string()
       .nullable()
@@ -301,9 +311,17 @@ const assetsQuickPublish = defineOp({
       .number()
       .int()
       .min(1)
-      .max(600)
-      .describe('再生秒数 (1〜600)。動画は実尺、画像は表示したい秒数'),
+      .max(MAX_DURATION_SEC)
+      .describe(
+        '再生秒数。動画は実尺 (最大 4 時間。10 分を超える長尺動画は登録後にサーバが実尺を測り直し、CM 位置を自動で解析する)、画像は表示したい秒数',
+      ),
     mimeType: z.string().describe('アップロードしたファイルの MIME (prepare と同じ値)'),
+    sizeBytes: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe('ファイルサイズ (バイト)。prepare と同じ値。長尺動画の判定に使う'),
     deviceIds: z.array(z.string().min(1)).min(1).describe('公開先の端末 id の配列'),
   }),
   run: async (input, user) => quickPublishCore(user, input),
@@ -457,7 +475,40 @@ const assetsFolderMove = defineOp({
   },
 });
 
+// ── 長尺動画の CM 位置 ───────────────────────────────────────────
+
+const assetsSetAdBreaks = defineOp({
+  name: 'assets_set_ad_breaks',
+  title: '長尺動画の CM 位置を指定',
+  description:
+    '長尺動画 (10 分超) のどこで止めて運営広告をはさむかを手で決める。breaksSec は動画の頭からの秒数の配列 (例: 12 分 30 秒 = 750)。' +
+    'null で自動 (解析した自然な切れ目から選ぶ) に戻す。[] でこの動画には途中の広告を入れない。' +
+    '先に assets_get の longVideo.breaks / topCandidates を見て、候補の位置から選ぶとよい。変更は全端末に即時反映を通知する。',
+  scope: 'write',
+  input: z.object({
+    adId: adIdField,
+    breaksSec: z
+      .array(z.number().nonnegative())
+      .max(50)
+      .nullable()
+      .describe('CM を入れる位置 (秒)。null = 自動に戻す / [] = 入れない'),
+  }),
+  run: async (input, user) => setAdBreaksCore(user, input),
+});
+
+const assetsReanalyze = defineOp({
+  name: 'assets_reanalyze',
+  title: '長尺動画を再解析',
+  description:
+    '長尺動画の実尺・自然な切れ目・音量の解析をやり直す (解析に失敗した / ファイルを差し替えた とき)。5 分以内に始まり、60 分動画で数分かかる。手動の CM 位置はそのまま残る。',
+  scope: 'write',
+  input: z.object({ adId: adIdField }),
+  run: async ({ adId }, user) => reanalyzeCore(user, adId),
+});
+
 export const assetsOps: AdminOp[] = [
+  assetsSetAdBreaks,
+  assetsReanalyze,
   assetsList,
   assetsGet,
   assetsPrepareUpload,

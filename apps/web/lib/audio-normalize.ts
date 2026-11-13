@@ -18,7 +18,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import ffmpegPath from 'ffmpeg-static';
 import { prisma } from '@/lib/prisma';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { downloadMedia, uploadMedia } from '@/lib/media-storage';
+import { LONG_VIDEO_MIN_BYTES, LONG_VIDEO_MIN_SEC } from '@/lib/media-limits';
 
 const TARGET_I = -16; // LUFS (YouTube/podcast 帯、サイネージにも自然)
 const TARGET_TP = -1.5; // True Peak dBTP
@@ -26,6 +27,14 @@ const TARGET_LRA = 11; // Loudness Range
 
 // soft lock の TTL。これより古い processingAt は stale 扱いで上書き可能。
 export const LOCK_TTL_MS = 10 * 60 * 1000;
+
+// 長尺動画 (lib/media-limits.ts) はここでは扱わない。ファイル全体を /tmp とメモリに載せて
+// 書き戻す方式なので数 GB は載らない。長尺は lib/media-analysis.ts がラウドネスだけ測り、
+// 再生側で音量を下げる。
+const SHORT_VIDEO_ONLY = {
+  durationSec: { lte: LONG_VIDEO_MIN_SEC },
+  AND: [{ OR: [{ sizeBytes: null }, { sizeBytes: { lte: LONG_VIDEO_MIN_BYTES } }] }],
+};
 
 type LoudnessStats = {
   input_i: string;
@@ -84,15 +93,15 @@ export async function normalizeAdAudio(adId: string): Promise<NormalizeResult> {
     return { ok: true, measuredLufs: null };
   }
 
-  const supabase = createAdminClient();
   const objectPath = ad.mediaUrl;
 
   // 1. ダウンロード
-  const dl = await supabase.storage.from('ads').download(objectPath);
-  if (dl.error || !dl.data) {
-    return { ok: false, error: `download failed: ${dl.error?.message ?? 'unknown'}` };
+  let inputBuf: Buffer;
+  try {
+    inputBuf = await downloadMedia(objectPath);
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
-  const inputBuf = Buffer.from(await dl.data.arrayBuffer());
 
   // /tmp に書き出す (Vercel function は /tmp が write 可)
   const workDir = await mkdtemp(path.join(tmpdir(), 'matchup-norm-'));
@@ -153,14 +162,10 @@ export async function normalizeAdAudio(adId: string): Promise<NormalizeResult> {
 
     // 4. アップロード (上書き)
     const outBuf = await readFile(outputPath);
-    const up = await supabase.storage
-      .from('ads')
-      .upload(objectPath, outBuf, {
-        contentType: 'video/mp4',
-        upsert: true,
-      });
-    if (up.error) {
-      return { ok: false, error: `upload failed: ${up.error.message}` };
+    try {
+      await uploadMedia(objectPath, outBuf, 'video/mp4');
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
 
     // 5. DB 反映
@@ -193,6 +198,7 @@ export async function claimAndNormalizeOne(): Promise<{
     where: {
       audioNormalized: false,
       mediaType: 'VIDEO',
+      ...SHORT_VIDEO_ONLY,
       OR: [
         { audioProcessingStartedAt: null },
         { audioProcessingStartedAt: { lt: staleCutoff } },

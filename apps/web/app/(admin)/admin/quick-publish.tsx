@@ -8,12 +8,18 @@
 
 import { useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
+import {
+  formatBytes,
+  readVideoDurationSec,
+  uploadMediaFile,
+  type UploadProgress,
+} from '@/lib/client-upload';
+import { MAX_UPLOAD_BYTES, formatDuration, isLongVideo } from '@/lib/media-limits';
 import { prepareLocalUpload, quickPublishToDevices } from './local-actions';
 
 const UNCATEGORIZED_AREA = '__uncategorized__';
 
-const MAX_BYTES = 200 * 1024 * 1024;
+const MAX_BYTES = MAX_UPLOAD_BYTES;
 
 export type QuickPublishDevice = {
   id: string;
@@ -26,7 +32,7 @@ export type QuickPublishDevice = {
 type Status =
   | { kind: 'idle' }
   | { kind: 'preparing' }
-  | { kind: 'uploading' }
+  | { kind: 'uploading'; progress: UploadProgress | null }
   | { kind: 'finalizing' }
   | { kind: 'done'; attachedCount: number; title: string }
   | { kind: 'error'; message: string };
@@ -37,6 +43,8 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [duration, setDuration] = useState(10);
+  // 動画の実尺 (ファイルから読む)。読めなければ null → サーバの解析で測り直す
+  const [videoSec, setVideoSec] = useState<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(devices.map((d) => d.id)));
   const [areaFilter, setAreaFilter] = useState<string>('__all__');
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
@@ -90,13 +98,15 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
     if (f.size > MAX_BYTES) {
       setStatus({
         kind: 'error',
-        message: `ファイルサイズが上限 ${MAX_BYTES / 1024 / 1024}MB を超えています`,
+        message: `ファイルサイズが上限 ${formatBytes(MAX_BYTES)} を超えています`,
       });
       return;
     }
     setFile(f);
     setTitle((prev) => prev || f.name.replace(/\.[^.]+$/, ''));
     setStatus({ kind: 'idle' });
+    setVideoSec(null);
+    if (f.type.startsWith('video/')) void readVideoDurationSec(f).then(setVideoSec);
   }
 
   function reset() {
@@ -134,24 +144,23 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
     if (!file || !canPublish) return;
     try {
       setStatus({ kind: 'preparing' });
-      const { objectPath, token } = await prepareLocalUpload(file.name, file.type, file.size);
+      const prep = await prepareLocalUpload(file.name, file.type, file.size);
+      const { objectPath } = prep;
 
-      setStatus({ kind: 'uploading' });
-      const supabase = createClient();
-      const { error: upErr } = await supabase.storage
-        .from('ads')
-        .uploadToSignedUrl(objectPath, token, file, { contentType: file.type });
-      if (upErr) {
-        setStatus({ kind: 'error', message: `アップロード失敗: ${upErr.message}` });
-        return;
-      }
+      setStatus({ kind: 'uploading', progress: null });
+      await uploadMediaFile(prep, file, (progress) =>
+        setStatus({ kind: 'uploading', progress }),
+      );
 
       setStatus({ kind: 'finalizing' });
       const result = await quickPublishToDevices({
         objectPath,
         title: title.trim(),
-        durationSec: duration,
+        // 動画は実尺 (以前は画像用の秒数がそのまま入っていた)。読めなければ 1 秒を仮置きし、
+        // 長尺ならサーバの解析で実尺に直る。再生は動画の終わりまで (ended) なので影響しない。
+        durationSec: file.type.startsWith('video/') ? (videoSec ?? 1) : duration,
         mimeType: file.type,
+        sizeBytes: file.size,
         deviceIds: Array.from(selectedIds),
       });
       setStatus({
@@ -200,7 +209,7 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
           <span className="text-3xl">📤</span>
           <span className="text-sm font-medium">クリックして選択 or ドラッグ&ドロップ</span>
           <span className="text-xs text-neutral-500">
-            mp4 / webm / jpg / png / webp · 最大 {MAX_BYTES / 1024 / 1024}MB
+            mp4 / webm / jpg / png / webp · 最大 {formatBytes(MAX_BYTES)} (60 分程度の動画も可)
           </span>
           <input
             ref={inputRef}
@@ -265,7 +274,15 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
           )}
           {isVideo && (
             <p className="text-xs text-neutral-500">
-              動画は最後まで再生されます (durationSec は自動)
+              動画は最後まで再生されます
+              {videoSec !== null && <> (長さ {formatDuration(videoSec)})</>}
+              {file &&
+                isLongVideo({ mediaType: 'VIDEO', durationSec: videoSec ?? 0, sizeBytes: file.size }) && (
+                  <span className="mt-1 block text-neutral-600">
+                    長尺動画として配信します: 端末はダウンロードを待たずに再生を始め、裏で保存します。
+                    運営広告が有効な端末では、話の切れ目を自動で探して途中に広告が入ります。
+                  </span>
+                )}
             </p>
           )}
         </div>
@@ -381,7 +398,9 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
       {(status.kind === 'preparing' || status.kind === 'uploading' || status.kind === 'finalizing') && (
         <div className="rounded-md border border-neutral-300 bg-neutral-50 px-3 py-2 text-sm text-neutral-700">
           {status.kind === 'preparing' && '署名 URL を発行中…'}
-          {status.kind === 'uploading' && 'アップロード中…'}
+          {status.kind === 'uploading' && (
+            <UploadProgressText progress={status.progress} />
+          )}
           {status.kind === 'finalizing' && '端末に配信中…'}
         </div>
       )}
@@ -395,5 +414,18 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
         🚀 今すぐ公開 ({selectedIds.size} 台)
       </button>
     </section>
+  );
+}
+
+function UploadProgressText({ progress }: { progress: UploadProgress | null }) {
+  if (!progress || progress.total === 0) return <>アップロード中…</>;
+  const pct = Math.floor((progress.loaded / progress.total) * 100);
+  return (
+    <span className="block">
+      アップロード中… {pct}% ({formatBytes(progress.loaded)} / {formatBytes(progress.total)})
+      <span className="mt-1 block h-1.5 overflow-hidden rounded bg-neutral-200">
+        <span className="block h-full bg-brand-600 transition-all" style={{ width: `${pct}%` }} />
+      </span>
+    </span>
   );
 }

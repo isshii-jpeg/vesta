@@ -7,6 +7,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { authenticatePlayer } from '@/lib/player-auth';
+import { markSeen } from '@/lib/player-uptime';
 import { PlayLogBatchSchema } from '@matchup/shared-types';
 
 export const dynamic = 'force-dynamic';
@@ -58,10 +59,7 @@ export async function POST(request: Request) {
     })),
   });
 
-  await prisma.player.update({
-    where: { id: player.id },
-    data: { lastSeenAt: new Date() },
-  });
+  await markSeen(player);
 
   return NextResponse.json({ accepted: valid.length, skipped: entries.length - valid.length });
 }

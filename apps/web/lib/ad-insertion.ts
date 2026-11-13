@@ -16,6 +16,7 @@
 //   5. 基本ルール   … rules.everyN / rules.adsPerBreak。
 
 import { z } from 'zod';
+import { DEFAULT_MID_ROLL_RULES, MidRollRulesSchema } from './ad-breaks';
 
 const EveryN = z.number().int().min(1).max(50);
 const AdsPerBreak = z.number().int().min(1).max(5);
@@ -37,6 +38,9 @@ export const AdInsertionRulesSchema = z.object({
   everyN: EveryN.default(3),
   adsPerBreak: AdsPerBreak.default(1),
   timeBands: z.array(InsertionBandSchema).max(12).default([]),
+  // 長尺動画の途中 (自然な切れ目) に入れる広告。lib/ad-breaks.ts。
+  // 既存の保存値には無いので default で補う。
+  midRoll: MidRollRulesSchema.default(DEFAULT_MID_ROLL_RULES),
 });
 export type AdInsertionRules = z.infer<typeof AdInsertionRulesSchema>;
 
@@ -45,6 +49,7 @@ export const DEFAULT_AD_INSERTION_RULES: AdInsertionRules = {
   everyN: 3,
   adsPerBreak: 1,
   timeBands: [],
+  midRoll: DEFAULT_MID_ROLL_RULES,
 };
 
 // 端末個別の上書き。everyN が無ければ「上書きなし」。
@@ -161,32 +166,58 @@ export function weightedCycle<T>(entries: { item: T; weight: number }[]): T[] {
 // (ループの継ぎ目で広告の間隔が少しだけ伸びる)。
 export const MAX_COMPOSED_ITEMS = 200;
 
-export type Composed<L, A> = { kind: 'local'; item: L } | { kind: 'ad'; item: A };
+export type Composed<L, A, S = never> =
+  | { kind: 'local'; item: L; segment?: S }
+  | { kind: 'ad'; item: A; midRoll?: boolean };
+
+// 長尺動画のミッドロール。segmentsOf が 2 区間以上を返したローカルアイテムは、区間ごとに
+// 分けて並べ、区間の切れ目ごとに adsPerBreak 本の広告をはさむ。広告のローテーションは
+// 通常の挿入と同じ列 (adCycle) を共有する。長尺動画は everyN の数え方では 1 本と数える。
+export type MidRollPlan<L, S> = {
+  segmentsOf: (item: L) => S[] | null;
+  adsPerBreak: number;
+};
 
 // local を everyN 本流すごとに adCycle から adsPerBreak 本をはさんだ 1 ループを作る。
 // local か adCycle が空なら local をそのまま返す。
-export function composeWithInsertions<L, A>(
+export function composeWithInsertions<L, A, S = never>(
   local: L[],
   adCycle: A[],
   freq: InsertionFrequency,
   maxItems: number = MAX_COMPOSED_ITEMS,
-): Composed<L, A>[] {
-  const asLocal = (item: L): Composed<L, A> => ({ kind: 'local', item });
+  midRoll?: MidRollPlan<L, S>,
+): Composed<L, A, S>[] {
+  const asLocal = (item: L): Composed<L, A, S> => ({ kind: 'local', item });
   if (local.length === 0 || adCycle.length === 0 || freq.everyN < 1) return local.map(asLocal);
 
-  const out: Composed<L, A>[] = [];
+  const out: Composed<L, A, S>[] = [];
   let sinceBreak = 0;
   let adIdx = 0;
   let passes = 0;
+  const pushAds = (n: number, mid: boolean) => {
+    for (let j = 0; j < n; j++) {
+      out.push(
+        mid
+          ? { kind: 'ad', item: adCycle[adIdx % adCycle.length]!, midRoll: true }
+          : { kind: 'ad', item: adCycle[adIdx % adCycle.length]! },
+      );
+      adIdx++;
+    }
+  };
   for (;;) {
     for (const item of local) {
-      out.push(asLocal(item));
+      const segs = midRoll?.segmentsOf(item) ?? null;
+      if (segs && segs.length > 1) {
+        segs.forEach((segment, i) => {
+          out.push({ kind: 'local', item, segment });
+          if (i < segs.length - 1) pushAds(midRoll!.adsPerBreak, true);
+        });
+      } else {
+        out.push(asLocal(item));
+      }
       sinceBreak++;
       if (sinceBreak === freq.everyN) {
-        for (let j = 0; j < freq.adsPerBreak; j++) {
-          out.push({ kind: 'ad', item: adCycle[adIdx % adCycle.length]! });
-          adIdx++;
-        }
+        pushAds(freq.adsPerBreak, false);
         sinceBreak = 0;
       }
     }

@@ -18,6 +18,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.StatFs
+import android.os.SystemClock
+import android.view.Display
+import org.json.JSONObject
 import android.util.Base64
 import android.util.Log
 import java.io.ByteArrayOutputStream
@@ -286,6 +291,37 @@ class MainActivity : Activity() {
             // ブロックされてるケース)。空文字を返して JS 側で skip させる。
             return if (latch.await(5, TimeUnit.SECONDS)) result else ""
         }
+
+        // 端末自身の電源・画面の状態を JSON で返す (Web Player が heartbeat に載せる)。
+        // 管理画面 / MCP の「電源ついてる？」に答えるための材料。
+        // 注: HDMI スティック型では、テレビ本体の電源 (HDMI の先) はここからは分からない。
+        @JavascriptInterface
+        fun getDeviceState(): String {
+            val json = JSONObject()
+            try {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                json.put("interactive", pm.isInteractive)
+                val state = when (webView.display?.state) {
+                    Display.STATE_ON -> "ON"
+                    Display.STATE_OFF -> "OFF"
+                    Display.STATE_DOZE, Display.STATE_DOZE_SUSPEND -> "DOZE"
+                    null -> "UNKNOWN"
+                    else -> "OTHER"
+                }
+                json.put("displayState", state)
+                json.put("appScreenSleeping", screenSleeping)
+                json.put("appVersion", packageManager.getPackageInfo(packageName, 0).versionName ?: "")
+                json.put("androidVersion", Build.VERSION.RELEASE)
+                json.put("model", "${Build.MANUFACTURER} ${Build.MODEL}".take(80))
+                json.put("uptimeSec", SystemClock.elapsedRealtime() / 1000)
+                val fs = StatFs(filesDir.absolutePath)
+                json.put("freeStorageBytes", fs.availableBytes)
+                json.put("totalStorageBytes", fs.totalBytes)
+            } catch (e: Exception) {
+                Log.w(TAG, "getDeviceState failed", e)
+            }
+            return json.toString()
+        }
     }
 
     private fun applyCurrentScheduleState() {
@@ -296,8 +332,13 @@ class MainActivity : Activity() {
     // 画面を真っ黒 + KEEP_SCREEN_ON 解除で system のスリープ機構に任せる。
     // バックライト完全 off は KEYCODE_POWER を投げないと不確実だが、
     // 商用 root なし運用での最大値はここ (TV 機種によっては実際に off になる)。
+    // 営業時間外で画面を消している最中か (getDeviceState で報告する)
+    @Volatile
+    private var screenSleeping = false
+
     private fun setScreenSleeping(sleeping: Boolean) {
         Log.i(TAG, "setScreenSleeping($sleeping)")
+        screenSleeping = sleeping
         val attrs = window.attributes
         attrs.screenBrightness = if (sleeping) 0f else -1f
         window.attributes = attrs

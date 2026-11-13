@@ -1,7 +1,7 @@
 // サーバー専用: フォルダツリーの構築と path パースを担当
 import 'server-only';
 import { prisma } from '@/lib/prisma';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { signMediaUrls } from '@/lib/media-storage';
 import type { AssetFolder, Ad, Organization } from '@prisma/client';
 import { displayLoginName } from '@/lib/store-login';
 import { DEFAULT_ASSET_SORT, type Segment, type FolderTreeNode, type AssetCard, type AssetSort } from './types';
@@ -147,15 +147,10 @@ export async function loadAssetsData(
   // 署名URL を一括発行 (1 リクエスト。1 件ずつだと素材数ぶん HTTP 往復が発生して遅い)
   const signed = new Map<string, string | null>();
   if (allAds.length > 0) {
-    const supabase = createAdminClient();
-    const paths = Array.from(new Set(allAds.map((a) => a.mediaUrl)));
-    const { data } = await supabase.storage
-      .from('ads')
-      .createSignedUrls(paths, SIGNED_URL_TTL_SEC);
-    const byPath = new Map<string, string | null>();
-    for (const row of data ?? []) {
-      byPath.set(row.path ?? '', row.error ? null : row.signedUrl);
-    }
+    const byPath = await signMediaUrls(
+      allAds.map((a) => a.mediaUrl),
+      SIGNED_URL_TTL_SEC,
+    );
     for (const a of allAds) {
       signed.set(a.id, byPath.get(a.mediaUrl) ?? null);
     }

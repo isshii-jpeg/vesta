@@ -1,5 +1,7 @@
 {
-  "regions": ["hnd1"],
+  "regions": [
+    "hnd1"
+  ],
   "crons": [
     {
       "path": "/api/cron/wbgt",
@@ -11,6 +13,10 @@
     },
     {
       "path": "/api/cron/normalize-audio",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/analyze-media",
       "schedule": "*/5 * * * *"
     },
     {

@@ -8,6 +8,9 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { authenticatePlayer } from '@/lib/player-auth';
 import { parseSchedule, isWithinSchedule } from '@/lib/schedule';
+import { markSeen } from '@/lib/player-uptime';
+import { ClientStateSchema } from '@/lib/player-client-state';
+import type { Prisma } from '@prisma/client';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +24,10 @@ const BodySchema = z
     clientFingerprint: z.string().max(100).nullable().optional(),
     clientItemCount: z.number().int().nonnegative().max(10000).nullable().optional(),
     clientConfigOkAt: z.string().datetime().nullable().optional(),
+    // アプリ (ページ) の起動時刻。前回と変わっていたら再起動として履歴に残す
+    clientBootedAt: z.string().datetime().nullable().optional(),
+    // 画面 ON/OFF・再生位置・キャッシュなどの詳細 (lib/player-client-state.ts)
+    clientState: z.unknown().optional(),
   })
   .partial();
 
@@ -48,6 +55,9 @@ export async function POST(request: Request) {
     clientFingerprint?: string | null;
     clientItemCount?: number | null;
     clientConfigOkAt?: Date | null;
+    clientStateJson?: Prisma.InputJsonValue;
+    clientStateAt?: Date;
+    clientBootedAt?: Date;
   } = { lastSeenAt: new Date() };
 
   if (body.currentAdId !== undefined) {
@@ -67,10 +77,35 @@ export async function POST(request: Request) {
     data.clientConfigOkAt = body.clientConfigOkAt ? new Date(body.clientConfigOkAt) : null;
   }
 
+  // 詳細状態は形が合うものだけ保存する (壊れた値で管理画面を落とさない)
+  if (body.clientState !== undefined) {
+    const st = ClientStateSchema.safeParse(body.clientState);
+    if (st.success) {
+      data.clientStateJson = st.data as Prisma.InputJsonValue;
+      data.clientStateAt = data.lastSeenAt;
+    }
+  }
+
+  // ── 稼働履歴 ── (オフライン区間は markSeen、アプリの再起動はここで記録)
+  await markSeen(player, data.lastSeenAt);
+  const events: Prisma.PlayerUptimeEventCreateManyInput[] = [];
+  if (body.clientBootedAt) {
+    const booted = new Date(body.clientBootedAt);
+    const prev = player.clientBootedAt;
+    // 端末の時計のズレで毎回「再起動」にならないよう 5 秒の遊びを持たせる
+    if (!prev || Math.abs(prev.getTime() - booted.getTime()) > 5000) {
+      data.clientBootedAt = booted;
+      events.push({ playerId: player.id, type: 'APP_START', startedAt: booted });
+    }
+  }
+
   await prisma.player.update({
     where: { id: player.id },
     data,
   });
+  if (events.length > 0) {
+    await prisma.playerUptimeEvent.createMany({ data: events });
+  }
 
   // 営業時間スケジュール判定 (空 schedule = 常時稼働 = sleep=false)
   const schedule = parseSchedule(player.activeScheduleJson);
