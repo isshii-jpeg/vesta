@@ -11,6 +11,7 @@ import { requireAdmin, requireGlobalAdmin, requireLocalAdminOrAbove } from '@/li
 import { ensureCanManagePlayer, ensureCanEditWbgt } from '@/lib/admin-scope';
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
+import { setAutoReloadCore } from '@/lib/player-auto-reload';
 import {
   assignPlayerOwnerCore,
   createPlayerCore,
@@ -296,4 +297,14 @@ export async function assignPlayerOwner(playerId: string, formData: FormData) {
   const raw = formData.get('ownerId');
   const ownerId = typeof raw === 'string' && raw.trim() !== '' ? raw : null;
   await assignPlayerOwnerCore(user, playerId, ownerId);
+}
+
+// 古い Player の自動読み込み直し (lib/player-auto-reload.ts)。グローバル管理者のみ
+export async function setAutoReload(formData: FormData) {
+  const user = await requireGlobalAdmin();
+  await setAutoReloadCore(user, {
+    enabled: formData.get('enabled') === 'on',
+    onlyWhileSleeping: formData.get('onlyWhileSleeping') === 'on',
+  });
+  revalidatePath('/admin/players');
 }

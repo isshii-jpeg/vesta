@@ -7,6 +7,8 @@ import { requireAdmin, adminScopeWhere, isEditor, editorPlayerScope } from '@/li
 import { buildPlayerPreviews, describeWbgtTiming, type PlayerPreview } from '@/lib/player-preview';
 import { INSERTION_OFF_LABEL, describeFrequency } from '@/lib/ad-insertion';
 import { VirtualPlayerTile } from '@/components/virtual-player';
+import { getAutoReloadStatus, MAX_AUTO_RELOADS_PER_DAY } from '@/lib/player-auto-reload';
+import { setAutoReload } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +35,8 @@ export default async function PlayersListPage() {
     orderBy: { createdAt: 'desc' },
     include: { currentAd: { select: { id: true, title: true } } },
   });
+
+  const autoReload = globalAdmin ? await getAutoReloadStatus() : null;
 
   // 店舗管理者で担当端末が 1 台だけなら、一覧を挟まず詳細 (プレイリスト画面) へ直行
   if (editor && players.length === 1) {
@@ -63,6 +67,37 @@ export default async function PlayersListPage() {
           </Link>
         )}
       </div>
+
+      {autoReload && (
+        <form
+          action={setAutoReload}
+          className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-neutral-200 bg-white px-4 py-3 text-sm"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">古い Player の自動読み込み直し</p>
+            <p className="mt-0.5 text-xs text-neutral-500">
+              古いバージョンのまま動いている端末から通信が来たら RELOAD を送る (同じ端末へは 30 分に 1 回、1 日{' '}
+              {MAX_AUTO_RELOADS_PER_DAY} 回まで)。いま古いまま通信中: {autoReload.outdatedOnline.length} 台 /
+              まだ一度も更新されていない: {autoReload.neverUpdatedCount} 台 / 直近 24 時間の自動送信:{' '}
+              {autoReload.autoReloadsLast24h} 回
+            </p>
+          </div>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="enabled" defaultChecked={autoReload.enabled} />
+            有効
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="onlyWhileSleeping" defaultChecked={autoReload.onlyWhileSleeping} />
+            営業時間外の端末だけ
+          </label>
+          <button
+            type="submit"
+            className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-50"
+          >
+            保存
+          </button>
+        </form>
+      )}
 
       {players.length === 0 ? (
         <p className="rounded-lg border border-dashed border-neutral-300 bg-white p-10 text-center text-neutral-500">
