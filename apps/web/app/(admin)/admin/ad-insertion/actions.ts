@@ -62,9 +62,17 @@ export async function saveInsertionRules(formData: FormData) {
     everyN: intField(formData, 'everyN') ?? NaN,
     adsPerBreak: intField(formData, 'adsPerBreak') ?? NaN,
     timeBands,
+    midRoll: {
+      enabled: formData.get('midRollEnabled') === 'on',
+      intervalMin: intField(formData, 'midRollIntervalMin') ?? NaN,
+      adsPerBreak: intField(formData, 'midRollAdsPerBreak') ?? NaN,
+    },
   });
   if (!parsed.success) {
-    back({ error: '入力内容を確認してください (本数は 1〜50、1 回あたりの広告は 1〜5 本)' });
+    back({
+      error:
+        '入力内容を確認してください (本数は 1〜50、1 回あたりの広告は 1〜5 本、長尺動画の間隔は 3〜60 分)',
+    });
   }
   if (parsed.data.timeBands.some((b) => b.fromHour === b.toHour)) {
     back({ error: '時間帯ルールの開始と終了が同じ行があります' });

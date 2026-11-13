@@ -194,3 +194,157 @@ export async function requestPersistentStorage(): Promise<boolean> {
     return false;
   }
 }
+
+// ── 長尺動画: ストリーミング再生 + 裏でキャッシュ ─────────────────────
+//
+// 60 分動画 (1〜3GB) を getCachedMediaUrl のように「全部落としてから再生」にすると、
+// 落とし終わるまで配信全体が止まり、さらに resp.blob() でメモリに載せきれず落ちる。
+// 長尺は:
+//   1. キャッシュ済みならそれ (blob URL) を使う
+//   2. 無ければ署名 URL のままストリーミング再生させ、裏で 1 本ずつ Cache Storage へ保存する
+//      (cache.put(key, response) はボディをストリームのままディスクへ書くのでメモリを食わない)
+//   3. 保存が終わったら onBackgroundCached を呼ぶ → 次の解決からキャッシュを使う
+// 容量が足りないときは保存せず、ストリーミング再生のまま続ける。
+
+// キャッシュがあれば blob URL、無ければ null (ネットワークには行かない)
+export async function getCachedMediaUrlIfPresent(adId: string): Promise<string | null> {
+  const inMemory = memoryIndex.get(adId);
+  if (inMemory) return inMemory.blobUrl;
+  const entry = await lookupCacheStorage(adId, await openCache());
+  return entry?.blobUrl ?? null;
+}
+
+export type BackgroundCacheState = {
+  activeAdId: string | null;
+  activeBytes: number; // 進捗 (分かる範囲)
+  activeTotalBytes: number | null;
+  queued: number;
+  lastError: string | null;
+  doneCount: number;
+};
+
+const bg: {
+  queue: { adId: string; url: string }[];
+  active: { adId: string; abort: AbortController; cancelled: boolean } | null;
+  state: BackgroundCacheState;
+  listeners: Set<(adId: string) => void>;
+} = {
+  queue: [],
+  active: null,
+  state: {
+    activeAdId: null,
+    activeBytes: 0,
+    activeTotalBytes: null,
+    queued: 0,
+    lastError: null,
+    doneCount: 0,
+  },
+  listeners: new Set(),
+};
+
+export function getBackgroundCacheState(): BackgroundCacheState {
+  return { ...bg.state, queued: bg.queue.length };
+}
+
+export function onBackgroundCached(fn: (adId: string) => void): () => void {
+  bg.listeners.add(fn);
+  return () => bg.listeners.delete(fn);
+}
+
+// 長尺動画を裏でキャッシュする予約。同じ adId は二重に積まない。
+export function queueBackgroundCache(adId: string, signedUrl: string): void {
+  if (memoryIndex.has(adId)) return;
+  if (bg.active?.adId === adId) return;
+  const queued = bg.queue.find((q) => q.adId === adId);
+  if (queued) {
+    queued.url = signedUrl; // 新しい署名 URL に差し替え (古い方は期限切れの可能性)
+    return;
+  }
+  bg.queue.push({ adId, url: signedUrl });
+  void pumpBackgroundQueue();
+}
+
+// プレイリストから外れた長尺の予約・ダウンロードを取り消す
+export function cancelBackgroundCacheNotIn(currentAdIds: Set<string>): void {
+  bg.queue = bg.queue.filter((q) => currentAdIds.has(q.adId));
+  if (bg.active && !currentAdIds.has(bg.active.adId)) {
+    bg.active.cancelled = true;
+    bg.active.abort.abort();
+  }
+}
+
+async function pumpBackgroundQueue(): Promise<void> {
+  if (bg.active) return;
+  const next = bg.queue.shift();
+  if (!next) return;
+  const abort = new AbortController();
+  const active = { adId: next.adId, abort, cancelled: false };
+  bg.active = active;
+  bg.state.activeAdId = next.adId;
+  bg.state.activeBytes = 0;
+  bg.state.activeTotalBytes = null;
+  try {
+    const cache = await openCache();
+    if (!cache) throw new Error('Cache Storage が使えません');
+    // すでに保存済み (前回起動時に落とし終わっている)
+    if (await cache.match(cacheKeyFor(next.adId))) {
+      await lookupCacheStorage(next.adId, cache);
+    } else {
+      const resp = await fetch(next.url, { cache: 'no-store', signal: abort.signal });
+      if (!resp.ok || !resp.body) throw new Error(`download ${resp.status}`);
+      const total = Number(resp.headers.get('content-length') ?? '') || null;
+      bg.state.activeTotalBytes = total;
+      // 空き容量の確認 (足りなければ保存しない。再生はストリーミングのまま続く)
+      const q = await getStorageQuota();
+      if (total && q && q.quota > 0 && q.quota - q.usage < total * 1.1) {
+        abort.abort();
+        throw new Error(
+          `空き容量不足でキャッシュしません (必要 ${Math.round(total / 1e6)}MB / 空き ${Math.round(
+            (q.quota - q.usage) / 1e6,
+          )}MB)`,
+        );
+      }
+      // 進捗を数えながらそのままディスクへ流す
+      const counted = resp.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, ctl) {
+            bg.state.activeBytes += chunk.byteLength;
+            ctl.enqueue(chunk);
+          },
+        }),
+      );
+      await cache.put(
+        cacheKeyFor(next.adId),
+        new Response(counted, {
+          headers: {
+            'Content-Type': resp.headers.get('content-type') ?? 'video/mp4',
+            ...(total ? { 'Content-Length': String(total) } : {}),
+          },
+        }),
+      );
+      // 途中で切れていたら壊れたキャッシュになるので捨てる
+      if (total && bg.state.activeBytes < total) {
+        await cache.delete(cacheKeyFor(next.adId));
+        throw new Error('ダウンロードが途中で切れました');
+      }
+      await lookupCacheStorage(next.adId, cache);
+    }
+    bg.state.doneCount += 1;
+    bg.state.lastError = null;
+    for (const fn of bg.listeners) {
+      try {
+        fn(next.adId);
+      } catch {
+        // noop
+      }
+    }
+  } catch (e) {
+    // プレイリストから外れて取り消した分はエラー扱いしない
+    if (!active.cancelled) bg.state.lastError = e instanceof Error ? e.message : String(e);
+    console.warn('[media-cache] background cache failed', next.adId, e);
+  } finally {
+    bg.active = null;
+    bg.state.activeAdId = null;
+    void pumpBackgroundQueue();
+  }
+}

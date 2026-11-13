@@ -139,6 +139,7 @@ enum AuditAction {
   PLAYER_SETTINGS_CHANGED // 端末設定 (割当/時間帯スロット/モード/スケジュール) の変更。meta.field と before/after
   WBGT_SOURCE_CHANGED // WBGT データ取得元の切替 (環境省 ⇄ 東京暑さマップ)。グローバル管理者のみ
   AD_INSERTION_CHANGED // 運営広告の挿入設定 (頻度ルール/挿入プール/契約除外) の変更。meta.op で区別
+  AD_BREAKS_CHANGED // 長尺動画の CM 位置 (手動指定 / 自動に戻す / 再解析) の変更
   // 2段階認証 (グローバル管理者は必須)
   MFA_ENROLLED // 2段階認証の登録 (meta.method)
   MFA_VERIFIED // 2段階認証の成功
@@ -332,6 +333,22 @@ model Ad {
   // 元素材のラウドネス (デバッグ・統計用)。音声無しなら null。
   measuredLufs             Float?
 
+  // ── 長尺動画 (lib/media-analysis.ts / lib/ad-breaks.ts) ──
+  // アップロード時のファイルサイズ。長尺判定 (端末側でストリーミング再生するか) に使う。
+  sizeBytes              Float?
+  // 解析ジョブ (ffmpeg) の状態。長尺動画だけが対象。解析で実尺・CM 候補・音量を取る。
+  mediaAnalyzedAt        DateTime?
+  // cron 処理中の soft lock (audioProcessingStartedAt と同じ流儀)
+  mediaAnalysisStartedAt DateTime?
+  mediaAnalysisAttempts  Int       @default(0)
+  mediaAnalysisError     String?
+  // 自然な切れ目の候補 ([{t, score, kinds}])。無音・シーン転換・暗転から作る。
+  breakCandidatesJson    Json?
+  // 管理者が手で決めた CM 位置 (秒の配列)。null なら候補から自動で選ぶ。[] は「CM を入れない」。
+  adBreaksOverrideJson   Json?
+  // 長尺動画はファイルを書き換えずに音量だけ再生側で合わせる (dB, 0 以下 = 下げるだけ)。
+  playbackGainDb         Float?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -449,27 +466,56 @@ model Player {
   adInsertionOverrideJson Json         @default("{}")
   // Phase 2: 直近のスクリーンショットアップロード時刻
   lastScreenshotAt        DateTime?
+  // 端末が heartbeat で送る詳細状態 (画面 ON/OFF・アプリ起動時刻・再生位置・キャッシュ・空き容量など)。
+  // 形は lib/player-client-state.ts。古い端末は送ってこないので null のまま。
+  clientStateJson         Json?
+  clientStateAt           DateTime?
+  // 端末アプリ (Web Player) が最後に起動した時刻。変わったら再起動として PlayerUptimeEvent に残す。
+  clientBootedAt          DateTime?
   // ローカル管理者の閲覧スコープ判定に使う「作成者」。既存レコードは null のまま
   // (= グローバル管理者だけが見える) 扱いになる。
   createdById             String?
   createdAt               DateTime     @default(now())
   updatedAt               DateTime     @updatedAt
 
-  assignedPlaylist  Playlist?       @relation(fields: [assignedPlaylistId], references: [id])
-  assignedRuleset   Ruleset?        @relation(fields: [assignedRulesetId], references: [id])
-  currentAd         Ad?             @relation("PlayerCurrentAd", fields: [currentAdId], references: [id], onDelete: SetNull)
-  createdBy         User?           @relation("PlayerCreatedBy", fields: [createdById], references: [id])
+  assignedPlaylist  Playlist?           @relation(fields: [assignedPlaylistId], references: [id])
+  assignedRuleset   Ruleset?            @relation(fields: [assignedRulesetId], references: [id])
+  currentAd         Ad?                 @relation("PlayerCurrentAd", fields: [currentAdId], references: [id], onDelete: SetNull)
+  createdBy         User?               @relation("PlayerCreatedBy", fields: [createdById], references: [id])
   playLogs          PlayLog[]
   audienceEvents    AudienceEvent[]
   pricingRules      PricingRule[]
   commands          PlayerCommand[]
-  editorAssignments EditorPlayer[]  @relation("PlayerEditors")
+  editorAssignments EditorPlayer[]      @relation("PlayerEditors")
+  uptimeEvents      PlayerUptimeEvent[]
 
   @@index([status])
   @@index([mode])
   @@index([createdById])
   @@index([tier])
   @@index([area])
+}
+
+// 端末の稼働履歴。heartbeat の到着だけから作る (cron 不要):
+//   OFFLINE    … 前回 heartbeat から 3 分以上空いて届いた = その間つながっていなかった (startedAt〜endedAt)
+//   APP_START  … 端末アプリが (再) 起動した (電源投入・クラッシュ・リロード)。startedAt = 起動時刻
+// 「いつから落ちていたか」「昨日は何時に電源が入ったか」をあとから答えるためのもの。
+model PlayerUptimeEvent {
+  id        String                @id @default(cuid())
+  playerId  String
+  type      PlayerUptimeEventType
+  startedAt DateTime
+  endedAt   DateTime?
+  createdAt DateTime              @default(now())
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId, startedAt(sort: Desc)])
+}
+
+enum PlayerUptimeEventType {
+  OFFLINE
+  APP_START
 }
 
 // 管理者から Player へのリモート操作コマンド。

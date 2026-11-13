@@ -10,7 +10,7 @@ import { prisma } from './prisma';
 import { audit } from './audit';
 import type { AuthedUser } from './auth';
 import { getSetting, writeSetting } from './app-settings';
-import { createAdminClient } from './supabase/admin';
+import { createMediaUploadUrl } from './media-storage';
 import { ALLOWED_MIME, inferMediaType } from './ads';
 import { enqueueConfigRefreshForPlayers } from './player-refresh';
 import { displayLoginName } from './store-login';
@@ -304,12 +304,13 @@ export async function prepareInsertionUpload(input: unknown) {
   const opsOrgId = await getOpsOrgId();
   const safeName = fileName.replace(/[^\w.\-]+/g, '_');
   const objectPath = `${opsOrgId}/${Date.now()}_${safeName}`;
-  const { data, error } = await createAdminClient()
-    .storage.from('ads')
-    .createSignedUploadUrl(objectPath);
-  if (error || !data) fail(500, `署名URL発行失敗: ${error?.message ?? 'unknown'}`);
   void sizeBytes;
-  return { objectPath: data.path, signedUrl: data.signedUrl };
+  try {
+    const up = await createMediaUploadUrl(objectPath);
+    return { objectPath: up.path, signedUrl: up.signedUrl };
+  } catch (e) {
+    fail(500, e instanceof Error ? e.message : String(e));
+  }
 }
 
 export async function createInsertion(input: unknown, user: AuthedUser) {
@@ -454,9 +455,12 @@ export async function removeInsertion(insertionAdId: string, user: AuthedUser) {
 
 export async function updateRules(input: unknown, user: AuthedUser) {
   const before = await getSetting('adInsertion.rules');
+  const patch = z.object({}).passthrough().parse(input) as { midRoll?: object };
   const merged = AdInsertionRulesSchema.parse({
     ...before,
-    ...(z.object({}).passthrough().parse(input) as object),
+    ...patch,
+    // midRoll は項目ごとに上書きする (一部だけ指定されても残りを既定値に戻さない)
+    midRoll: { ...before.midRoll, ...(patch.midRoll ?? {}) },
   });
   if (merged.timeBands.some((b) => b.fromHour === b.toHour)) {
     fail(400, '時間帯ルールの開始と終了が同じ行があります');

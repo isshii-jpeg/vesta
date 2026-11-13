@@ -6,6 +6,7 @@
 
 import { z } from 'zod';
 import { prisma } from '../prisma';
+import { judgePower, parseClientState, POWER_LABEL } from '../player-client-state';
 import { deriveStatus, formatLastSeen } from '../player-status';
 import { describeSchedule, isEmptySchedule, isWithinSchedule, parseSchedule } from '../schedule';
 import { currentSlot, describeSlot, parsePlaylistSlots } from '../playlist-slots';
@@ -275,6 +276,25 @@ const playersGet = defineOp({
             ? player.clientFingerprint === preview.fingerprint
             : null,
         lastScreenshotAt: jst(player.lastScreenshotAt),
+        // 電源・画面の判定と端末の詳細 (lib/player-client-state.ts)。履歴は players_uptime
+        power: (() => {
+          const st = parseClientState(player.clientStateJson);
+          const code = judgePower({
+            online: status === 'ONLINE',
+            everConnected: player.lastSeenAt !== null,
+            withinHours: isWithinSchedule(schedule, now),
+            state: st,
+          });
+          return {
+            code,
+            label: POWER_LABEL[code],
+            appStartedAt: jst(player.clientBootedAt),
+            stateReportedAt: jst(player.clientStateAt),
+            deviceState: st?.device ?? null,
+            playback: st?.playback ?? null,
+            cache: st?.cache ?? null,
+          };
+        })(),
       },
       mode: player.mode,
       assignment: {

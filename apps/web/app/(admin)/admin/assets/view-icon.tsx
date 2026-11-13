@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { formatDuration, LONG_VIDEO_MIN_SEC } from '@/lib/media-limits';
 import { STATUS_LABEL, STATUS_COLOR } from '@/lib/ads';
 import type { AssetCard, FolderTreeNode } from './types';
 import { MoveMenu, type MoveTarget } from './move-menu';
@@ -144,7 +145,12 @@ function AssetTile({
         </div>
         <dl className="space-y-0.5 text-[11px] text-neutral-600">
           <div>
-            {asset.mediaType} · {asset.durationSec}秒
+            {asset.mediaType} · {formatDuration(asset.durationSec)}
+            {asset.mediaType === 'VIDEO' && asset.durationSec > LONG_VIDEO_MIN_SEC && (
+              <Link href={`/admin/assets/${asset.id}/breaks`} className="ml-1 text-brand-700 hover:underline">
+                CM 位置 ›
+              </Link>
+            )}
           </div>
           <div>{asset.orgName}</div>
           <div>

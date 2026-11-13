@@ -11,17 +11,19 @@ import { z } from 'zod';
 import type { AuthedUser } from '../auth';
 import { prisma } from '../prisma';
 import { inferMediaType } from '../ads';
-import { createAdminClient } from '../supabase/admin';
+import { removeMedia } from '../media-storage';
 import { audit } from '../audit';
 import { findOrCreateAutoPlaylistFor } from '../auto-playlist';
 import { enqueueConfigRefreshForPlayers } from '../player-refresh';
-import { getOpsOrgId } from './assets-core';
+import { getOpsOrgId, verifyUploadedObject } from './assets-core';
+import { MAX_DURATION_SEC, MAX_UPLOAD_BYTES } from '../media-limits';
 
 const QuickPublishSchema = z.object({
   objectPath: z.string().min(1),
   title: z.string().min(1).max(200),
-  durationSec: z.number().int().min(1).max(600),
+  durationSec: z.number().int().min(1).max(MAX_DURATION_SEC),
   mimeType: z.string(),
+  sizeBytes: z.number().int().nonnegative().max(MAX_UPLOAD_BYTES).optional(),
   deviceIds: z.array(z.string().min(1)).min(1),
 });
 
@@ -30,6 +32,7 @@ export type QuickPublishInput = {
   title: string;
   durationSec: number;
   mimeType: string;
+  sizeBytes?: number;
   deviceIds: string[];
 };
 
@@ -63,6 +66,7 @@ export async function quickPublishCore(
     select: { id: true, name: true },
   });
   if (ownedDevices.length === 0) throw new Error('公開先の端末がありません');
+  const sizeBytes = await verifyUploadedObject(parsed.data.objectPath, parsed.data.sizeBytes);
 
   // EDITOR の自動プレイリストは親 LOCAL_ADMIN が所有者になる (共有)
   const playlistOwnerId = user.role === 'EDITOR' && user.parentAdminId ? user.parentAdminId : user.id;
@@ -75,6 +79,7 @@ export async function quickPublishCore(
       mediaUrl: parsed.data.objectPath,
       mediaType: inferMediaType(parsed.data.mimeType),
       durationSec: parsed.data.durationSec,
+      sizeBytes,
       status: 'APPROVED',
       reviewedById: user.id,
       reviewedAt: new Date(),
@@ -145,8 +150,7 @@ export async function unpublishQuickItemCore(user: AuthedUser, adId: string): Pr
 
   // 全プレイリストから外す (1 つの Ad が複数端末の自動プレイリストに入っている可能性)
   await prisma.playlistItem.deleteMany({ where: { adId } });
-  const supabase = createAdminClient();
-  await supabase.storage.from('ads').remove([ad.mediaUrl]);
+  await removeMedia([ad.mediaUrl]);
   await prisma.ad.delete({ where: { id: adId } });
   revalidatePath('/admin');
 }

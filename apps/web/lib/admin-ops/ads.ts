@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import type { AdStatus } from '@prisma/client';
 import { prisma } from '../prisma';
-import { createAdminClient } from '../supabase/admin';
+import { signMediaUrl } from '../media-storage';
 import { STATUS_LABEL } from '../ads';
 import { formatJst } from '../ad-insertion';
 import { generateRandomPassword } from '../password-gen';
@@ -30,10 +30,7 @@ import {
 const AD_STATUSES = Object.keys(STATUS_LABEL) as [AdStatus, ...AdStatus[]];
 
 async function signedMediaUrl(path: string): Promise<string | null> {
-  const supabase = createAdminClient();
-  const { data, error } = await supabase.storage.from('ads').createSignedUrl(path, 60 * 10);
-  if (error) return null;
-  return data.signedUrl;
+  return signMediaUrl(path, 60 * 10);
 }
 
 async function mustFindAd(adId: string) {

@@ -19,6 +19,8 @@ import {
   switchTokyoWbgtSourceCore,
   TokyoSourceSchema,
 } from './system-core';
+import { migrateMediaToR2 } from '../media-migration';
+import { mediaBackend } from '../media-storage';
 import { getGlobalDashboard, getPlayStats, getWbgtStatus, listAuditLogs } from './stats-core';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -247,7 +249,36 @@ const auditList = defineOp({
   }),
 });
 
+// ── 素材ストレージの移行 (Supabase → R2) ──────────────────────────
+
+const storageMigrateToR2 = defineOp({
+  name: 'storage_migrate_to_r2',
+  title: '素材ファイルを Supabase から R2 へコピー',
+  description:
+    '既存の素材ファイル (Supabase Storage の bucket "ads") を、同じパスで Cloudflare R2 にコピーする。' +
+    'アプリが Supabase を使っている間 (環境変数 MEDIA_STORAGE=supabase) でも実行でき、切り替え前にコピーを済ませられる。' +
+    'backend はアプリがいま実際に使っている保存先。DB と Supabase 側のファイルは変更しない。' +
+    'R2 に同じサイズのファイルがあればスキップするので何度呼んでもよい。apply=false (既定) は確認だけ。' +
+    '1 回の呼び出しは約 45 秒で打ち切るので、remaining が 0 になるまで繰り返し呼ぶ。',
+  scope: 'write',
+  input: z.object({
+    apply: z.boolean().default(false).describe('true で実際にコピーする。false は何をコピーするかの確認だけ'),
+  }),
+  run: async ({ apply }) => {
+    const r = await migrateMediaToR2({ apply, deadlineMs: Date.now() + 45_000 });
+    return {
+      backend: mediaBackend(),
+      ...r,
+      copied: r.copied.slice(0, 50),
+      copiedCount: r.copied.length,
+      copiedMB: Math.round((r.copiedBytes / 1024 / 1024) * 10) / 10,
+      done: r.remaining === 0 && r.failed.length === 0,
+    };
+  },
+});
+
 export const systemOps: AdminOp[] = [
+  storageMigrateToR2,
   wbgtStatus,
   wbgtSwitchTokyoSource,
   wbgtRefetchJwaTokyo,

@@ -2,7 +2,7 @@
 // プレイリスト詳細ページと端末詳細ページ (店舗管理者向け埋め込み) で共用する。
 
 import { prisma } from '@/lib/prisma';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { signMediaUrls } from '@/lib/media-storage';
 import type { EditorItem, AvailableAsset } from './[id]/editor';
 
 const SIGNED_URL_TTL_SEC = 60 * 30; // 30 min: 編集中に切れにくいよう長めに
@@ -36,16 +36,7 @@ export async function loadPlaylistEditorData(
   const paths = Array.from(
     new Set([...items.map((it) => it.ad.mediaUrl), ...availableAds.map((a) => a.mediaUrl)]),
   );
-  const signedByPath = new Map<string, string | null>();
-  if (paths.length > 0) {
-    const supabase = createAdminClient();
-    const { data } = await supabase.storage
-      .from('ads')
-      .createSignedUrls(paths, SIGNED_URL_TTL_SEC);
-    for (const row of data ?? []) {
-      signedByPath.set(row.path ?? '', row.error ? null : row.signedUrl);
-    }
-  }
+  const signedByPath = await signMediaUrls(paths, SIGNED_URL_TTL_SEC);
   const sign = (path: string): string | null => signedByPath.get(path) ?? null;
 
   const initialItems: EditorItem[] = items.map((it) => ({

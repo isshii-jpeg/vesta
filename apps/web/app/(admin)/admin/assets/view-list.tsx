@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { formatDuration, LONG_VIDEO_MIN_SEC } from '@/lib/media-limits';
 import { STATUS_LABEL, STATUS_COLOR } from '@/lib/ads';
 import type { AssetCard, FolderTreeNode } from './types';
 import { MoveMenu, type MoveTarget } from './move-menu';
@@ -121,7 +122,17 @@ export function ListView({
                 </div>
               </td>
               <td className="px-3 py-2 text-xs text-neutral-600">{a.mediaType}</td>
-              <td className="px-3 py-2 text-right text-xs">{a.durationSec}秒</td>
+              <td className="px-3 py-2 text-right text-xs">
+                {formatDuration(a.durationSec)}
+                {a.mediaType === 'VIDEO' && a.durationSec > LONG_VIDEO_MIN_SEC && (
+                  <Link
+                    href={`/admin/assets/${a.id}/breaks`}
+                    className="ml-1 block text-[10px] text-brand-700 hover:underline"
+                  >
+                    CM 位置 ›
+                  </Link>
+                )}
+              </td>
               <td className="px-3 py-2">
                 <span
                   className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${

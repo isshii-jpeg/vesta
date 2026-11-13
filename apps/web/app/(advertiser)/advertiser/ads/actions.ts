@@ -5,12 +5,12 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireAdvertiser } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { createMediaUploadUrl } from '@/lib/media-storage';
 import { inferMediaType, ALLOWED_MIME } from '@/lib/ads';
 
 // 2段階アップロード:
 //   1. prepareAdUpload: サーバで署名付き Upload URL を発行 (ブラウザ宛てのトークン)
-//   2. ブラウザが直接 Supabase Storage に PUT (Vercel 関数を経由しないので
+//   2. ブラウザが直接ストレージ (R2 / Supabase: lib/media-storage.ts) に PUT (Vercel 関数を経由しないので
 //      ファイルサイズ上限 1MB / 4.5MB に引っかからない)
 //   3. finalizeAdUpload: metadata だけサーバに送って Ad レコード作成
 
@@ -24,7 +24,7 @@ export async function prepareAdUpload(
   fileName: string,
   mimeType: string,
   sizeBytes: number,
-): Promise<{ objectPath: string; token: string }> {
+): Promise<{ objectPath: string; signedUrl: string }> {
   const user = await requireAdvertiser();
   const parsed = PrepareSchema.safeParse({ fileName, mimeType, sizeBytes });
   if (!parsed.success) throw new Error('ファイル情報が不正です');
@@ -36,13 +36,8 @@ export async function prepareAdUpload(
   const safeName = fileName.replace(/[^\w.\-]+/g, '_');
   const objectPath = `${user.orgId}/${Date.now()}_${safeName}`;
 
-  const supabase = createAdminClient();
-  const { data, error } = await supabase.storage
-    .from('ads')
-    .createSignedUploadUrl(objectPath);
-  if (error || !data) throw new Error(`署名URL発行失敗: ${error?.message ?? 'unknown'}`);
-
-  return { objectPath: data.path, token: data.token };
+  const up = await createMediaUploadUrl(objectPath);
+  return { objectPath: up.path, signedUrl: up.signedUrl };
 }
 
 const FinalizeSchema = z.object({

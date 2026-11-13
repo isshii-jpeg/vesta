@@ -80,6 +80,24 @@ export const PlayerConfigSchema = z.object({
           // 運営広告として合間に挿入されたアイテムなら true (プレイリスト本体には無い)。
           // 端末の再生処理は区別しない。旧端末との互換のため任意。
           inserted: z.boolean().optional(),
+          // 長尺動画の途中に入ったブレイク (ミッドロール) の広告
+          midRoll: z.boolean().optional(),
+          // ── 長尺動画 (端末が X-MatchUp-Player-Caps: segments,streaming を申告したときだけ付く) ──
+          // true: ダウンロード完了を待たずにストリーミング再生し、裏でキャッシュする
+          streaming: z.boolean().optional(),
+          // 動画の一部区間だけを再生する。endSec が null なら最後まで (ended で終わる)。
+          // 同じ adId の区間が広告をはさんで続く。
+          segment: z
+            .object({
+              index: z.number().int().nonnegative(),
+              count: z.number().int().positive(),
+              startSec: z.number().nonnegative(),
+              endSec: z.number().positive().nullable(),
+            })
+            .nullable()
+            .optional(),
+          // 再生側で下げる音量 (dB, 0 以下)。長尺動画はファイルを書き換えずにここで揃える。
+          gainDb: z.number().nullable().optional(),
         }),
       ),
       // 配信意図はあったが署名 URL を発行できず端末に送れなかった素材。

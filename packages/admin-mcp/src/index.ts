@@ -13,7 +13,9 @@
 //   MATCHUP_API_URL     … 例: https://vesta-web-phi.vercel.app (既定)
 //   MATCHUP_ADMIN_TOKEN … /admin/api-tokens で発行した mua_... トークン (閲覧のみ / 閲覧 + 変更)
 
-import { readFile, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { basename, extname } from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -89,11 +91,13 @@ async function uploadLocalFile(
   const size = (await stat(filePath)).size;
   const fileName = basename(filePath);
   const up = await prepare({ fileName, mimeType, sizeBytes: size });
+  // 60 分動画 (数 GB) もあるので、メモリに読み込まずストリームで送る
   const put = await fetch(up.signedUrl, {
     method: 'PUT',
-    headers: { 'content-type': mimeType, 'x-upsert': 'false' },
-    body: await readFile(filePath),
-  });
+    headers: { 'content-type': mimeType, 'content-length': String(size) },
+    body: Readable.toWeb(createReadStream(filePath)) as unknown as BodyInit,
+    duplex: 'half',
+  } as RequestInit & { duplex: 'half' });
   if (!put.ok) throw new Error(`${filePath}: アップロード失敗 ${put.status} ${await put.text()}`);
   return {
     objectPath: up.objectPath,
@@ -101,6 +105,7 @@ async function uploadLocalFile(
     fileName,
     defaultTitle: fileName.replace(/\.[^.]+$/, ''),
     durationSec: durationSec ?? DEFAULT_IMAGE_SEC,
+    sizeBytes: size,
   };
 }
 
@@ -170,12 +175,42 @@ const fileItem = z.object({
     .number()
     .int()
     .min(1)
-    .max(600)
+    .max(4 * 60 * 60)
     .optional()
-    .describe(`表示秒数。画像は省略時 ${DEFAULT_IMAGE_SEC} 秒。動画は必須 (実尺)`),
+    .describe(
+      `表示秒数。画像は省略時 ${DEFAULT_IMAGE_SEC} 秒。動画は必須 (実尺、最大 4 時間)。` +
+        '10 分を超える長尺動画は登録後にサーバが実尺を測り直して CM 位置 (自然な切れ目) を解析するので、だいたいの値でよい',
+    ),
 });
 
 const LOCAL_TOOLS: LocalTool[] = [
+  localTool({
+    name: 'players_screenshot',
+    title: '端末の画面を見る (スクリーンショット)',
+    description:
+      '端末が 20 秒ごとに送っている最新の画面 (Android アプリのみ) を画像で返す。「ちゃんと映ってる?」「何が出てる?」を確かめるときに使う。' +
+      '取得時刻 (capturedAt / ageSec) が古ければ、端末が止まっているか画面を送れていない。電源・通信状態は players_health の power。',
+    write: false,
+    input: { playerId: z.string().describe('端末 id (players_list / players_health)') },
+    run: async ({ playerId }) => {
+      const info = await runOp<{ imageUrl: string | null; capturedAt: string | null; ageSec?: number; name: string; note?: string }>(
+        'players_screenshot',
+        { playerId },
+      );
+      if (!info.imageUrl) return ok(info);
+      const res = await fetch(info.imageUrl);
+      if (!res.ok) return ok({ ...info, error: `画像の取得に失敗 (${res.status})` });
+      const data = Buffer.from(await res.arrayBuffer()).toString('base64');
+      const { imageUrl: _url, ...meta } = info;
+      return {
+        content: [
+          { type: 'text', text: JSON.stringify(meta, null, 2) },
+          { type: 'image', data, mimeType: res.headers.get('content-type') ?? 'image/jpeg' },
+        ],
+      };
+    },
+  }),
+
   localTool({
     name: 'upload_assets',
     title: '素材ライブラリにファイルを追加',
@@ -201,6 +236,7 @@ const LOCAL_TOOLS: LocalTool[] = [
               title: item.title ?? f.defaultTitle,
               durationSec: f.durationSec,
               mimeType: f.mimeType,
+              sizeBytes: f.sizeBytes,
               folderId: folderId ?? null,
               addToPlaylistId: addToPlaylistId ?? null,
             }),
@@ -238,6 +274,7 @@ const LOCAL_TOOLS: LocalTool[] = [
               title: item.title ?? f.defaultTitle,
               durationSec: f.durationSec,
               mimeType: f.mimeType,
+              sizeBytes: f.sizeBytes,
               deviceIds,
             }),
           );
@@ -383,7 +420,8 @@ const LOCAL_TOOLS: LocalTool[] = [
     name: 'update_insertion_rules',
     title: '挿入頻度ルールを変更',
     description:
-      '全体の挿入頻度を変更する (全端末に効く)。everyN=コンテンツ何本ごとに広告を挟むか、adsPerBreak=1回に挟む本数、timeBands=時間帯別ルール (JST の時、everyN=0 でその時間帯は挿入しない)。enabled は全体スイッチ: ユーザーが明示したときだけ変える。',
+      '全体の挿入頻度を変更する (全端末に効く)。everyN=コンテンツ何本ごとに広告を挟むか、adsPerBreak=1回に挟む本数、timeBands=時間帯別ルール (JST の時、everyN=0 でその時間帯は挿入しない)、' +
+      'midRoll=長尺動画の途中 (自然な切れ目) に入れる広告の間隔と本数。enabled は全体スイッチ: ユーザーが明示したときだけ変える。',
     write: true,
     input: {
       enabled: z.boolean().optional(),
@@ -401,6 +439,22 @@ const LOCAL_TOOLS: LocalTool[] = [
         .max(12)
         .optional()
         .describe('指定すると時間帯ルール全体を置き換える'),
+      midRoll: z
+        .object({
+          enabled: z.boolean().optional().describe('長尺動画の途中に広告を入れるか'),
+          intervalMin: z
+            .number()
+            .int()
+            .min(3)
+            .max(60)
+            .optional()
+            .describe('何分おきを目安に入れるか。実際の位置は目安の前後で自然な切れ目を探す'),
+          adsPerBreak: z.number().int().min(1).max(5).optional().describe('1 回のブレイクで流す広告の本数'),
+        })
+        .optional()
+        .describe(
+          '長尺動画 (10 分超) のミッドロール。指定した項目だけ変わる。素材ごとの CM 位置は assets_get / assets_set_ad_breaks',
+        ),
     },
     run: async (args) => ok(await api('PATCH', '/insertion/rules', args)),
   }),
@@ -459,7 +513,10 @@ const INSTRUCTIONS = [
   '共通の進め方:',
   '- 端末・チェーン・プレイリスト・素材は名前で言われるので、まず一覧系 (players_list / chains_list / playlists_list / assets_list など) で id に解決する。',
   '  表記ゆれ (カタカナ/英字/大文字小文字) は推測してよいが、候補が複数ある・見つからない場合は必ずユーザーに確認する。',
-  '- 「止まっている」「つながっていない」「営業時間なのに消えている」端末を聞かれたら players_health を使う (issues で種類を絞れる)。',
+  '- 「止まっている」「つながっていない」「営業時間なのに消えている」「電源ついてる?」を聞かれたら players_health を使う (issues で種類を絞れる、power に電源・画面の判定)。',
+  '  OFFLINE は電源 OFF と回線断の区別がつかない。HDMI スティック型はテレビ本体の電源までは分からないので、確かめるなら players_screenshot で画面を見る。',
+  '  「いつから落ちてた?」「昨日何時に電源が入った?」「今週の稼働率」は players_uptime。',
+  '- 長尺動画 (10 分超) の途中の広告位置は assets_get の longVideo.breaks。変更は assets_set_ad_breaks、間隔の全体ルールは update_insertion_rules の midRoll。',
   '- 相対日時 (「明日から」「今週末まで」) は日本時間で解決し、+09:00 付きの ISO で渡す。日付のみの指定は 00:00 開始、終了日は翌日 00:00 を終わりにする。',
   '- 変更系は、実行前に「何を・どの端末/対象に・どう変えるか (台数も)」を短く要約してユーザーの確認を取ってから実行する。',
   '  destructive なツール (削除・キー再発行・全端末リロードなど) は特に、対象を列挙して明示的な OK をもらう。',
@@ -475,7 +532,7 @@ const INSTRUCTIONS = [
 ].join('\n');
 
 const server = new Server(
-  { name: 'matchup-admin', version: '0.2.0' },
+  { name: 'matchup-admin', version: '0.3.0' },
   { capabilities: { tools: { listChanged: false } }, instructions: INSTRUCTIONS },
 );
 

@@ -419,6 +419,52 @@ export default async function AdInsertionPage({
             )}
           </div>
 
+          <div className="rounded-md border border-neutral-200 p-4">
+            <h3 className="text-sm font-semibold">長尺動画の途中に入れる広告 (ミッドロール)</h3>
+            <p className="mt-1 text-xs text-neutral-500">
+              10 分を超える動画は、目安の間隔ごとに「話の切れ目」(無音・シーン転換・暗転) を探して、
+              そこで止めて広告をはさみます。位置は素材ごとに確認・手直しできます (素材ライブラリ → 素材の詳細)。
+              上の全体スイッチが OFF・除外端末・「自社コンテンツのみ」契約の端末には入りません。
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  name="midRollEnabled"
+                  key={`mr-${rules.midRoll.enabled}`}
+                  defaultChecked={rules.midRoll.enabled}
+                />
+                入れる
+              </label>
+              <label className="flex items-center gap-2">
+                目安
+                <input
+                  type="number"
+                  name="midRollIntervalMin"
+                  min={3}
+                  max={60}
+                  key={`mri-${rules.midRoll.intervalMin}`}
+                  defaultValue={rules.midRoll.intervalMin}
+                  className="w-20 rounded border border-neutral-300 px-2 py-1"
+                />
+                分おき
+              </label>
+              <label className="flex items-center gap-2">
+                1 回に
+                <input
+                  type="number"
+                  name="midRollAdsPerBreak"
+                  min={1}
+                  max={5}
+                  key={`mra-${rules.midRoll.adsPerBreak}`}
+                  defaultValue={rules.midRoll.adsPerBreak}
+                  className="w-16 rounded border border-neutral-300 px-2 py-1"
+                />
+                本
+              </label>
+            </div>
+          </div>
+
           <div className="flex items-center gap-3 border-t border-neutral-200 pt-4">
             <SubmitButton pendingText="保存中…">頻度ルールを保存</SubmitButton>
             <span className="text-xs text-neutral-500">

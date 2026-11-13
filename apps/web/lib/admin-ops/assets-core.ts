@@ -8,8 +8,9 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import type { AuthedUser } from '../auth';
 import { prisma } from '../prisma';
-import { createAdminClient } from '../supabase/admin';
+import { createMediaUploadUrl, headMedia, multipartAvailable, removeMedia } from '../media-storage';
 import { inferMediaType, ALLOWED_MIME } from '../ads';
+import { MAX_DURATION_SEC, MAX_UPLOAD_BYTES } from '../media-limits';
 
 // 管理者直接アップロードは MatchUp Operations org の Ad として保存し、自動 APPROVED にする。
 export async function getOpsOrgId(): Promise<string> {
@@ -23,19 +24,25 @@ export async function getOpsOrgId(): Promise<string> {
 const PrepareSchema = z.object({
   fileName: z.string().min(1).max(255),
   mimeType: z.string(),
-  sizeBytes: z.number().int().nonnegative().max(200 * 1024 * 1024),
+  sizeBytes: z.number().int().nonnegative().max(MAX_UPLOAD_BYTES),
 });
 
-// Supabase Storage (bucket "ads") への署名付きアップロード URL を発行する。
-// - token     : 画面側 (supabase-js uploadToSignedUrl) が使う
-// - signedUrl : token 込みの完全な URL。API クライアントはここへファイル本体を HTTP PUT する
+// 素材の保存先 (R2 / Supabase: lib/media-storage.ts) への署名付きアップロード URL を発行する。
+// - signedUrl : ファイル本体を 1 回の HTTP PUT で送る先 (API クライアント・小さいファイル)
+// - multipart : true なら分割アップロードも使える。管理画面は大きいファイルで
+//               app/(admin)/admin/media-upload-actions.ts を使って分割で送る (途中で切れても続きから)
 export async function prepareAdsUploadCore(input: {
   fileName: string;
   mimeType: string;
   sizeBytes: number;
-}): Promise<{ objectPath: string; token: string; signedUrl: string }> {
+}): Promise<{ objectPath: string; signedUrl: string; multipart: boolean }> {
   const parsed = PrepareSchema.safeParse(input);
-  if (!parsed.success) throw new Error('ファイル情報が不正です');
+  if (!parsed.success) {
+    if (input.sizeBytes > MAX_UPLOAD_BYTES) {
+      throw new Error(`ファイルが大きすぎます (上限 ${MAX_UPLOAD_BYTES / 1024 ** 3}GB)`);
+    }
+    throw new Error('ファイル情報が不正です');
+  }
   if (!ALLOWED_MIME.includes(parsed.data.mimeType as (typeof ALLOWED_MIME)[number])) {
     throw new Error('対応していないファイル形式です (mp4/webm/png/jpeg/webp のみ)');
   }
@@ -44,17 +51,32 @@ export async function prepareAdsUploadCore(input: {
   const safeName = parsed.data.fileName.replace(/[^\w.\-]+/g, '_');
   const objectPath = `${opsOrgId}/${Date.now()}_${safeName}`;
 
-  const supabase = createAdminClient();
-  const { data, error } = await supabase.storage.from('ads').createSignedUploadUrl(objectPath);
-  if (error || !data) throw new Error(`署名URL発行失敗: ${error?.message ?? 'unknown'}`);
-  return { objectPath: data.path, token: data.token, signedUrl: data.signedUrl };
+  const up = await createMediaUploadUrl(objectPath);
+  return { objectPath: up.path, signedUrl: up.signedUrl, multipart: multipartAvailable() };
+}
+
+// finalize 時に「本当にアップロードされたか」を確かめ、実際のサイズを返す。
+// PUT の失敗に気付かず finalize されると、端末に 404 の素材が配られてしまうため。
+// ストレージの一時的なエラーで登録まで止めないよう、確認自体に失敗したら申告値を使う。
+export async function verifyUploadedObject(objectPath: string, claimedBytes?: number): Promise<number | null> {
+  let head: Awaited<ReturnType<typeof headMedia>>;
+  try {
+    head = await headMedia(objectPath);
+  } catch (e) {
+    console.error('[assets] headMedia failed', objectPath, e);
+    return claimedBytes ?? null;
+  }
+  if (!head) throw new Error('アップロードしたファイルが見つかりません。アップロードをやり直してください');
+  return head.sizeBytes > 0 ? head.sizeBytes : (claimedBytes ?? null);
 }
 
 const FinalizeSchema = z.object({
   objectPath: z.string().min(1),
   title: z.string().min(1).max(200),
-  durationSec: z.number().int().min(1).max(600),
+  durationSec: z.number().int().min(1).max(MAX_DURATION_SEC),
   mimeType: z.string(),
+  // アップロードしたファイルのサイズ。長尺判定に使う (lib/media-limits.ts)。旧クライアントは送らない
+  sizeBytes: z.number().int().nonnegative().max(MAX_UPLOAD_BYTES).optional(),
   addToPlaylistId: z.string().optional().nullable(),
   folderId: z.string().optional().nullable(),
 });
@@ -64,6 +86,7 @@ export type FinalizeAssetInput = {
   title: string;
   durationSec: number;
   mimeType: string;
+  sizeBytes?: number;
   addToPlaylistId?: string | null;
   folderId?: string | null;
 };
@@ -90,6 +113,7 @@ export async function finalizeAssetUploadCore(
     });
     if (!p) throw new Error('追加先のプレイリストが見つかりません');
   }
+  const sizeBytes = await verifyUploadedObject(parsed.data.objectPath, parsed.data.sizeBytes);
 
   const ad = await prisma.ad.create({
     data: {
@@ -98,6 +122,7 @@ export async function finalizeAssetUploadCore(
       mediaUrl: parsed.data.objectPath,
       mediaType: inferMediaType(parsed.data.mimeType),
       durationSec: parsed.data.durationSec,
+      sizeBytes,
       status: 'APPROVED',
       reviewedById: user.id,
       reviewedAt: new Date(),
@@ -160,8 +185,7 @@ export async function deleteAssetCore(_user: AuthedUser, adId: string): Promise<
     throw new Error('管理者アップロードのアセットのみ削除できます');
   }
   await prisma.playlistItem.deleteMany({ where: { adId } });
-  const supabase = createAdminClient();
-  await supabase.storage.from('ads').remove([ad.mediaUrl]);
+  await removeMedia([ad.mediaUrl]);
   await prisma.ad.delete({ where: { id: adId } });
   revalidatePath('/admin/assets');
 }

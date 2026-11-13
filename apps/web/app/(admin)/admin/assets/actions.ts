@@ -27,10 +27,9 @@ export async function prepareAssetUpload(
   fileName: string,
   mimeType: string,
   sizeBytes: number,
-): Promise<{ objectPath: string; token: string }> {
+): Promise<{ objectPath: string; signedUrl: string; multipart: boolean }> {
   await requireAdmin();
-  const { objectPath, token } = await prepareAdsUploadCore({ fileName, mimeType, sizeBytes });
-  return { objectPath, token };
+  return prepareAdsUploadCore({ fileName, mimeType, sizeBytes });
 }
 
 export async function finalizeAssetUpload(input: FinalizeAssetInput): Promise<{ adId: string }> {

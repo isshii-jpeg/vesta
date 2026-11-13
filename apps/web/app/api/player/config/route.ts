@@ -11,11 +11,14 @@
 // レスポンス形式は @matchup/shared-types の PlayerConfig に準拠。
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { signMediaUrl } from '@/lib/media-storage';
 import { authenticatePlayer } from '@/lib/player-auth';
+import { markSeen } from '@/lib/player-uptime';
 import {
   resolvePlayerPlaylist,
   isAdRunning,
+  parsePlayerCaps,
+  PLAYER_CAPS_HEADER,
   SIGNED_URL_TTL_SEC,
 } from '@/lib/player-config';
 import { parseWbgtConfig } from '@/lib/wbgt';
@@ -33,23 +36,17 @@ export async function GET(request: Request) {
 
   // 状態は lib/player-status.ts の deriveStatus が lastSeenAt から計算するので、
   // ここでは lastSeenAt のみ更新 (status 列は使わない)
-  await prisma.player.update({
-    where: { id: player.id },
-    data: { lastSeenAt: new Date() },
-  });
+  // (オフラインからの復帰ならその区間を稼働履歴に残す: lib/player-uptime.ts)
+  await markSeen(player);
 
   const now = new Date();
-  const supabase = createAdminClient();
-  const sign = async (path: string): Promise<string | null> => {
-    const { data, error } = await supabase.storage
-      .from('ads')
-      .createSignedUrl(path, SIGNED_URL_TTL_SEC);
-    return error ? null : data.signedUrl;
-  };
+  const sign = (path: string): Promise<string | null> => signMediaUrl(path, SIGNED_URL_TTL_SEC);
 
   // ── PLAYLIST モード ──
   // 解決は lib/player-config.ts に集約 (管理画面が同じ計算を再現できるようにするため)
-  const resolved = await resolvePlayerPlaylist(player, now);
+  // 端末が申告した対応機能 (長尺動画の区間再生・ストリーミング)。旧端末は申告しない。
+  const caps = parsePlayerCaps(request.headers.get(PLAYER_CAPS_HEADER));
+  const resolved = await resolvePlayerPlaylist(player, now, { caps });
   const playlistOut: PlayerConfig['playlist'] = resolved
     ? {
         id: resolved.playlistId,

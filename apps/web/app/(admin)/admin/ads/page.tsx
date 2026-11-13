@@ -1,13 +1,10 @@
 import { prisma } from '@/lib/prisma';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { signMediaUrl } from '@/lib/media-storage';
 import { STATUS_LABEL, STATUS_COLOR } from '@/lib/ads';
 import { approveAd, rejectAd } from './actions';
 
 async function signedUrl(path: string): Promise<string | null> {
-  const supabase = createAdminClient();
-  const { data, error } = await supabase.storage.from('ads').createSignedUrl(path, 60 * 10);
-  if (error) return null;
-  return data.signedUrl;
+  return signMediaUrl(path, 60 * 10);
 }
 
 export default async function AdReviewPage() {
