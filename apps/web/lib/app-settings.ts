@@ -21,6 +21,13 @@ export const WbgtTokyoSourceSchema = z.object({
 });
 export type WbgtTokyoSourceSetting = z.infer<typeof WbgtTokyoSourceSchema>;
 
+// 古い Web Player を見つけたら自動で RELOAD を積むか (lib/player-auto-reload.ts)。既定は無効。
+export const AutoReloadOutdatedSchema = z.object({
+  enabled: z.boolean().default(false),
+  // true なら営業時間外 (黒画面中) の端末だけ読み込み直す
+  onlyWhileSleeping: z.boolean().default(false),
+});
+
 const SETTING_SPECS = {
   'wbgt.tokyoSource': {
     schema: WbgtTokyoSourceSchema,
@@ -30,6 +37,10 @@ const SETTING_SPECS = {
   'adInsertion.rules': {
     schema: AdInsertionRulesSchema,
     fallback: DEFAULT_AD_INSERTION_RULES,
+  },
+  'players.autoReloadOutdated': {
+    schema: AutoReloadOutdatedSchema,
+    fallback: { enabled: false, onlyWhileSleeping: false } as z.infer<typeof AutoReloadOutdatedSchema>,
   },
 } as const;
 

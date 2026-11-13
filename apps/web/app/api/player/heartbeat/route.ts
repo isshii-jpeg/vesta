@@ -10,6 +10,7 @@ import { authenticatePlayer } from '@/lib/player-auth';
 import { parseSchedule, isWithinSchedule } from '@/lib/schedule';
 import { markSeen } from '@/lib/player-uptime';
 import { ClientStateSchema } from '@/lib/player-client-state';
+import { isOutdatedHeartbeat, maybeEnqueueAutoReload } from '@/lib/player-auto-reload';
 import type { Prisma } from '@prisma/client';
 
 export const dynamic = 'force-dynamic';
@@ -110,6 +111,14 @@ export async function POST(request: Request) {
   // 営業時間スケジュール判定 (空 schedule = 常時稼働 = sleep=false)
   const schedule = parseSchedule(player.activeScheduleJson);
   const awake = isWithinSchedule(schedule);
+
+  // 古い Player なら (設定が有効なとき) RELOAD を積む。積んだものはこの下ですぐ配信される。
+  // 失敗しても heartbeat 本体は返す
+  if (isOutdatedHeartbeat(body)) {
+    await maybeEnqueueAutoReload(player.id, !awake).catch((e) =>
+      console.error('[heartbeat] auto reload failed', player.id, e),
+    );
+  }
 
   // PENDING のコマンドを ACKED に遷移させて Player に渡す。
   // 同じ heartbeat 内でアトミックに行うため updateMany → findMany の順。

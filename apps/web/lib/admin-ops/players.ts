@@ -47,6 +47,7 @@ import {
   updatePlayerWbgtConfigCore,
   updateStoreWbgtEnabledCore,
 } from './players-core';
+import { getAutoReloadStatus, setAutoReloadCore } from '../player-auto-reload';
 
 // ── 共通 ──
 
@@ -915,7 +916,41 @@ const playersHardReset = defineOp({
   },
 });
 
+// ── 古い Player の自動読み込み直し (lib/player-auto-reload.ts) ──
+
+const playersGetAutoReload = defineOp({
+  name: 'players_get_auto_reload',
+  title: '古い Player の自動読み込み直し: 設定と対象端末',
+  description:
+    '古い Web Player (デプロイ前のバンドルのまま動いている端末) を見つけたら自動で RELOAD を積む設定の状態と、' +
+    'いま通信しているのに古いままの端末の一覧 (outdatedOnline)、一度も新しい Player になっていない端末数を返す。',
+  scope: 'read',
+  input: z.object({}),
+  run: async () => getAutoReloadStatus(),
+});
+
+const playersSetAutoReload = defineOp({
+  name: 'players_set_auto_reload',
+  title: '古い Player の自動読み込み直しを有効/無効にする',
+  description:
+    '有効にすると、古い Web Player から heartbeat が来たときにその端末へ RELOAD を積む (オフラインだった端末も戻った時点で新しくなる)。' +
+    '同じ端末へは 30 分に 1 回まで・自動では 24 時間に 3 回まで。onlyWhileSleeping=true なら営業時間外の端末だけ。' +
+    '有効にすると稼働中の画面も数秒切り替わるので、1 台で新しい Player を確認してから有効にする。',
+  scope: 'write',
+  input: z.object({
+    enabled: z.boolean().describe('true で有効、false で無効'),
+    onlyWhileSleeping: z.boolean().optional().describe('true なら営業時間外 (黒画面中) の端末だけ読み込み直す。省略時は今の値のまま'),
+  }),
+  run: async (input, user) => {
+    if (user.role !== 'ADMIN') throw new Error('権限がありません');
+    await setAutoReloadCore(user, input);
+    return getAutoReloadStatus();
+  },
+});
+
 export const playersOps: AdminOp[] = [
+  playersGetAutoReload,
+  playersSetAutoReload,
   playersList,
   playersGet,
   playersCommandStatus,
