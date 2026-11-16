@@ -472,6 +472,15 @@ model Player {
   clientStateAt           DateTime?
   // 端末アプリ (Web Player) が最後に起動した時刻。変わったら再起動として PlayerUptimeEvent に残す。
   clientBootedAt          DateTime?
+  // 営業時間内の停止通知 (lib/player-down-alert.ts) の状態。cron が書く。
+  //   downSince       … 「営業時間内なのにオフライン / 休止」を最初に検知した時刻。正常に戻ったら null
+  //   downKind        … 'OFFLINE' | 'NOT_SHOWING'
+  //   downAlertSentAt … その停止について通知メールを送った時刻 (同じ停止で何度も送らないため)
+  downSince               DateTime?
+  downKind                String?
+  downAlertSentAt         DateTime?
+  // 停止通知の対象から外す (撤去・長期休止中の端末など)。グローバル管理者が切替
+  downAlertExcluded       Boolean      @default(false)
   // ローカル管理者の閲覧スコープ判定に使う「作成者」。既存レコードは null のまま
   // (= グローバル管理者だけが見える) 扱いになる。
   createdById             String?

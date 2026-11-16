@@ -39,6 +39,7 @@ import {
   updatePlayerSchedule,
   updatePlayerWbgtConfig,
   updateStoreWbgtEnabled,
+  updatePlayerDownAlertExcluded,
   createStorePlaylist,
   updatePlayerEditors,
   issueSimplePlayerCommand,
@@ -665,6 +666,24 @@ export default async function PlayerDetailPage({
           </div>
           <SubmitButton pendingText="保存中…">スケジュールを保存</SubmitButton>
         </form>
+        {globalAdmin && (
+          <form
+            action={updatePlayerDownAlertExcluded.bind(null, player.id)}
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2"
+          >
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="downAlertExcluded"
+                key={`down-alert-excluded-${player.downAlertExcluded}`}
+                defaultChecked={player.downAlertExcluded}
+                className="h-4 w-4 rounded border-neutral-300"
+              />
+              この端末は停止通知メールを送らない (撤去済み・長期休止中など)
+            </label>
+            <SubmitButton variant="secondary" pendingText="更新中…">更新</SubmitButton>
+          </form>
+        )}
       </section>
 
       {/* 「配信したつもりの内容」と「端末が実際に握っている内容」を並べる。

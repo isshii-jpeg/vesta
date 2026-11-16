@@ -9,6 +9,8 @@ import { INSERTION_OFF_LABEL, describeFrequency } from '@/lib/ad-insertion';
 import { VirtualPlayerTile } from '@/components/virtual-player';
 import { getAutoReloadStatus, MAX_AUTO_RELOADS_PER_DAY } from '@/lib/player-auto-reload';
 import { setAutoReload } from './actions';
+import { getPlayerDownAlertStatus } from '@/lib/player-down-alert';
+import { DownAlertForm } from './down-alert-form';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,6 +39,7 @@ export default async function PlayersListPage() {
   });
 
   const autoReload = globalAdmin ? await getAutoReloadStatus() : null;
+  const downAlert = globalAdmin ? await getPlayerDownAlertStatus() : null;
 
   // 店舗管理者で担当端末が 1 台だけなら、一覧を挟まず詳細 (プレイリスト画面) へ直行
   if (editor && players.length === 1) {
@@ -98,6 +101,8 @@ export default async function PlayersListPage() {
           </button>
         </form>
       )}
+
+      {downAlert && <DownAlertForm status={downAlert} />}
 
       {players.length === 0 ? (
         <p className="rounded-lg border border-dashed border-neutral-300 bg-white p-10 text-center text-neutral-500">
