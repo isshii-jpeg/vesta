@@ -13,6 +13,12 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { setAutoReloadCore } from '@/lib/player-auto-reload';
 import {
+  parseEmailList,
+  sendPlayerDownAlertTest,
+  setPlayerDownAlertCore,
+  setPlayerDownAlertExcludedCore,
+} from '@/lib/player-down-alert';
+import {
   assignPlayerOwnerCore,
   createPlayerCore,
   deletePlayerCore,
@@ -306,5 +312,40 @@ export async function setAutoReload(formData: FormData) {
     enabled: formData.get('enabled') === 'on',
     onlyWhileSleeping: formData.get('onlyWhileSleeping') === 'on',
   });
+  revalidatePath('/admin/players');
+}
+
+// 営業時間内の停止通知 (lib/player-down-alert.ts)。グローバル管理者のみ
+export async function savePlayerDownAlert(input: {
+  enabled: boolean;
+  emails: string;
+  graceMinutes: number;
+  notifyRecovery: boolean;
+}): Promise<{ ok: boolean; message: string }> {
+  const user = await requireGlobalAdmin();
+  try {
+    await setPlayerDownAlertCore(user, {
+      enabled: input.enabled,
+      emails: parseEmailList(input.emails),
+      graceMinutes: input.graceMinutes,
+      notifyRecovery: input.notifyRecovery,
+    });
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : '保存に失敗しました' };
+  }
+  revalidatePath('/admin/players');
+  return { ok: true, message: '保存しました' };
+}
+
+export async function testPlayerDownAlert(): Promise<{ ok: boolean; message: string }> {
+  await requireGlobalAdmin();
+  return sendPlayerDownAlertTest();
+}
+
+// この端末を停止通知の対象から外す / 戻す。グローバル管理者のみ
+export async function updatePlayerDownAlertExcluded(playerId: string, formData: FormData) {
+  await requireGlobalAdmin();
+  await setPlayerDownAlertExcludedCore(playerId, formData.get('downAlertExcluded') === 'on');
+  revalidatePath(`/admin/players/${playerId}`);
   revalidatePath('/admin/players');
 }

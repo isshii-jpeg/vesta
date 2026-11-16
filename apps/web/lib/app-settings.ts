@@ -28,6 +28,18 @@ export const AutoReloadOutdatedSchema = z.object({
   onlyWhileSleeping: z.boolean().default(false),
 });
 
+// 営業時間内なのにオフライン / 休止している端末をメールで知らせる (lib/player-down-alert.ts)。既定は無効。
+export const PlayerDownAlertSchema = z.object({
+  enabled: z.boolean().default(false),
+  // 通知先。グローバル管理者が自由に指定する (管理者アカウントのアドレスでなくてもよい)
+  emails: z.array(z.string().trim().email()).max(20).default([]),
+  // 停止がこの分数続いたら通知する (一時的な回線断・再起動で鳴らさないため)
+  graceMinutes: z.number().int().min(5).max(180).default(10),
+  // 通知した端末が営業時間内に復旧したら「復旧しました」も送る
+  notifyRecovery: z.boolean().default(true),
+});
+export type PlayerDownAlertSetting = z.infer<typeof PlayerDownAlertSchema>;
+
 const SETTING_SPECS = {
   'wbgt.tokyoSource': {
     schema: WbgtTokyoSourceSchema,
@@ -41,6 +53,10 @@ const SETTING_SPECS = {
   'players.autoReloadOutdated': {
     schema: AutoReloadOutdatedSchema,
     fallback: { enabled: false, onlyWhileSleeping: false } as z.infer<typeof AutoReloadOutdatedSchema>,
+  },
+  'alerts.playerDown': {
+    schema: PlayerDownAlertSchema,
+    fallback: { enabled: false, emails: [], graceMinutes: 10, notifyRecovery: true } as PlayerDownAlertSetting,
   },
 } as const;
 

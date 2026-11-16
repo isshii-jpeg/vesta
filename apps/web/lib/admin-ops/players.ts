@@ -48,6 +48,12 @@ import {
   updateStoreWbgtEnabledCore,
 } from './players-core';
 import { getAutoReloadStatus, setAutoReloadCore } from '../player-auto-reload';
+import {
+  getPlayerDownAlertStatus,
+  sendPlayerDownAlertTest,
+  setPlayerDownAlertCore,
+  setPlayerDownAlertExcludedCore,
+} from '../player-down-alert';
 
 // ── 共通 ──
 
@@ -948,7 +954,65 @@ const playersSetAutoReload = defineOp({
   },
 });
 
+// ── 営業時間内の停止通知 (lib/player-down-alert.ts) ──
+
+const playersGetDownAlert = defineOp({
+  name: 'players_get_down_alert',
+  title: '営業時間内の停止通知: 設定といま止まっている端末',
+  description:
+    '営業時間になってもオフライン / 休止 (黒画面・画面消灯) のままの端末を、指定したメールアドレスへ知らせる設定 ' +
+    '(enabled, emails, graceMinutes=何分続いたら通知するか, notifyRecovery) と、いま止まっていると検知している端末 (downNow) を返す。',
+  scope: 'read',
+  input: z.object({}),
+  run: async () => getPlayerDownAlertStatus(),
+});
+
+const playersSetDownAlert = defineOp({
+  name: 'players_set_down_alert',
+  title: '営業時間内の停止通知を設定する',
+  description:
+    '通知の有効/無効・通知先メールアドレス・通知までの猶予分数・復旧通知の有無を変える。省略した項目は今の値のまま。' +
+    '有効にするには通知先が 1 件以上必要。sendTest=true なら保存後に通知先へテストメールを送る。',
+  scope: 'write',
+  input: z.object({
+    enabled: z.boolean().optional().describe('true で有効、false で無効'),
+    emails: z.array(z.string().email()).max(20).optional().describe('通知先メールアドレス (丸ごと置き換え)'),
+    graceMinutes: z.number().int().min(5).max(180).optional().describe('停止がこの分数続いたら通知 (既定 10)'),
+    notifyRecovery: z.boolean().optional().describe('通知した端末が復旧したら復旧メールも送る'),
+    sendTest: z.boolean().optional().describe('true なら保存後にテストメールを送る'),
+  }),
+  run: async ({ sendTest, ...input }, user) => {
+    if (user.role !== 'ADMIN') throw new Error('権限がありません');
+    await setPlayerDownAlertCore(user, input);
+    const test = sendTest ? await sendPlayerDownAlertTest() : undefined;
+    return { ...(await getPlayerDownAlertStatus()), ...(test ? { test } : {}) };
+  },
+});
+
+const playersSetDownAlertExcluded = defineOp({
+  name: 'players_set_down_alert_excluded',
+  title: '端末を停止通知の対象から外す / 戻す',
+  description:
+    '撤去した端末・長期休止中の端末など、止まっていても通知しなくてよい端末を営業時間内の停止通知から外す (excluded=true)。' +
+    'false で対象に戻す。外している端末の一覧は players_get_down_alert の excluded。',
+  scope: 'write',
+  input: z.object({
+    playerIds: z.array(z.string().min(1)).min(1).max(100).describe('端末 id の配列 (players_list の players[].id)'),
+    excluded: z.boolean().describe('true = 通知しない / false = 通知の対象に戻す'),
+  }),
+  run: async ({ playerIds, excluded }, user) => {
+    if (user.role !== 'ADMIN') throw new Error('権限がありません');
+    const ids = [...new Set(playerIds)];
+    for (const id of ids) await loadPlayerOrThrow(id);
+    for (const id of ids) await setPlayerDownAlertExcludedCore(id, excluded);
+    return { updated: ids.length, setTo: excluded, status: await getPlayerDownAlertStatus() };
+  },
+});
+
 export const playersOps: AdminOp[] = [
+  playersGetDownAlert,
+  playersSetDownAlert,
+  playersSetDownAlertExcluded,
   playersGetAutoReload,
   playersSetAutoReload,
   playersList,
