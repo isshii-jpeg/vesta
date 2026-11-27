@@ -4,10 +4,10 @@
 // メール送信する。営業終了後の夜 (JST) に 1 日 1 回回す想定。
 //
 // 認証: Authorization: Bearer <CRON_SECRET> 必須。
-// 送信基盤: lib/email.ts (Resend)。RESEND_API_KEY 未設定なら送信スキップ (200 で返す)。
+// 送信基盤: lib/email.ts (Gmail SMTP / Resend)。未設定なら送信スキップ (200 で返す)。
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { sendEmail, isEmailConfigured } from '@/lib/email';
+import { sendEmail, isEmailConfigured, EMAIL_NOT_CONFIGURED_REASON } from '@/lib/email';
 import {
   buildDailyReport,
   renderDailyReportHtml,
@@ -26,7 +26,7 @@ async function run() {
     return { sent: 0, recipients: 0, reason: '受信対象の管理者なし' };
   }
   if (!isEmailConfigured()) {
-    return { sent: 0, recipients: recipients.length, reason: 'RESEND_API_KEY 未設定 (送信スキップ)' };
+    return { sent: 0, recipients: recipients.length, reason: `${EMAIL_NOT_CONFIGURED_REASON} (送信スキップ)` };
   }
 
   const data = await buildDailyReport(new Date());

@@ -29,7 +29,7 @@ export function isMfaRequired(role: UserRole): boolean {
   return role === 'ADMIN';
 }
 
-// メール方式は送信手段が無いと使えない (RESEND_API_KEY 未設定の環境)
+// メール方式は送信手段が無いと使えない (Gmail / Resend とも未設定の環境)
 export function isEmailMfaAvailable(): boolean {
   return isEmailConfigured();
 }
@@ -121,7 +121,7 @@ export async function sendMfaEmailCode(
   email: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!isEmailMfaAvailable()) {
-    return { ok: false, error: 'メール送信が設定されていません (RESEND_API_KEY)' };
+    return { ok: false, error: 'メール送信が設定されていません (Gmail または Resend)' };
   }
   const last = await prisma.mfaEmailCode.findFirst({
     where: { userId },

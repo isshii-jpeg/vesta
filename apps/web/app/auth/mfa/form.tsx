@@ -136,7 +136,7 @@ export function MfaForm({ mode, email, emailAvailable, totp }: Props) {
 
           {!emailAvailable && (
             <p className="text-xs text-neutral-500">
-              メール送信 (RESEND_API_KEY) が未設定のため、メール方式は選べません。
+              メール送信 (Gmail または Resend) が未設定のため、メール方式は選べません。
             </p>
           )}
         </>

@@ -21,7 +21,7 @@ import { isWithinSchedule, parseSchedule } from './schedule';
 import { judgePower, parseClientState, POWER_LABEL } from './player-client-state';
 import { getSetting, readSetting, writeSetting, PlayerDownAlertSchema } from './app-settings';
 import type { PlayerDownAlertSetting } from './app-settings';
-import { isEmailConfigured, sendEmail } from './email';
+import { EMAIL_NOT_CONFIGURED_REASON, isEmailConfigured, sendEmail } from './email';
 import { formatJst } from './ad-insertion';
 import type { AuthedUser } from './auth';
 
@@ -104,7 +104,7 @@ export async function runPlayerDownAlerts(now: Date = new Date()): Promise<RunRe
   const recoveryToSend = setting.notifyRecovery ? recovered : [];
   if (toAlert.length === 0 && recoveryToSend.length === 0) return base;
   if (setting.emails.length === 0) return { ...base, skippedReason: '通知先メールアドレスが未設定' };
-  if (!isEmailConfigured()) return { ...base, skippedReason: 'RESEND_API_KEY 未設定 (送信スキップ)' };
+  if (!isEmailConfigured()) return { ...base, skippedReason: `${EMAIL_NOT_CONFIGURED_REASON} (送信スキップ)` };
 
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://vesta-web-phi.vercel.app';
   let error: string | undefined;
