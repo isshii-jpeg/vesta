@@ -44,7 +44,7 @@ export function DownAlertForm({ status }: { status: PlayerDownAlertStatus }) {
           </p>
           {!status.emailConfigured && (
             <p className="mt-1 text-xs text-amber-700">
-              ⚠ 送信基盤 (RESEND_API_KEY) が未設定のため、現在は実際には送信されません。
+              ⚠ 送信基盤 (Gmail または Resend) が未設定のため、現在は実際には送信されません。
             </p>
           )}
         </div>

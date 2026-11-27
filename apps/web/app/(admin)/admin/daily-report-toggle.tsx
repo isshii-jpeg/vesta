@@ -47,7 +47,7 @@ export function DailyReportToggle({
           </span>
           {enabled && !emailConfigured && (
             <span className="mt-1 block text-xs text-amber-700">
-              ⚠ 送信基盤 (RESEND_API_KEY) が未設定のため、現在は実際には送信されません。
+              ⚠ 送信基盤 (Gmail または Resend) が未設定のため、現在は実際には送信されません。
             </span>
           )}
           {error && <span className="mt-1 block text-xs text-brand-700">{error}</span>}
