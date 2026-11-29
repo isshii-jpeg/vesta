@@ -80,6 +80,17 @@ export function PlayerRuntime() {
   );
 }
 
+// muted で始めた <video> を有音再生に切り替える。autoplay policy で拒否されたら
+// muted のまま再開する (画面停止より優先)。何度呼んでもよい。
+function unmuteVideo(v: HTMLVideoElement) {
+  if (!v.muted) return;
+  v.muted = false;
+  void v.play().catch(() => {
+    v.muted = true;
+    void v.play().catch(() => {});
+  });
+}
+
 // 同じ <video>/<img> 要素を保持したまま src を更新して、片方が再生中に裏でもう片方が
 // 次のアイテムを preload する dual-slot 構成。アクティブでないスロットは opacity 0 で
 // 隠れているが、ブラウザは preload="auto" のおかげで src のフェッチ + decoder の初期化を
@@ -168,7 +179,10 @@ function MediaSlot({
       v.volume =
         item.gainDb != null && item.gainDb < 0 ? Math.max(0.05, Math.pow(10, item.gainDb / 20)) : 1;
       v.muted = true;
-      void v.play().catch(() => handleVideoError());
+      // 先読み済み (キャッシュ済み) の動画は非アクティブの間に canplay が済んでいて、
+      // アクティブになっても canplay が再発火しない → onCanPlay の unmute が走らず
+      // 無音のまま再生され続けていた。play() が通った時点でここでも unmute する。
+      void v.play().then(() => unmuteVideo(v), () => handleVideoError());
 
       // 連続 Watchdog: 3 秒ごとに再生状態をチェック。再生可能 (readyState>=3)
       // なのに「paused のまま」または「currentTime が進んでない」が 2 回連続したら
@@ -234,17 +248,7 @@ function MediaSlot({
           poster={EMPTY_POSTER}
           onCanPlay={(e) => {
             if (!active) return;
-            const v = e.currentTarget;
-            if (!v.muted) return;
-            // unmute して有音再生に切替。失敗 (autoplay policy) しても黙って続行 —
-            // watchdog で「黙って paused」状態を検知して remount するので
-            // mute 戻し処理は要らない (戻すと watchdog が誤発火する可能性)。
-            v.muted = false;
-            void v.play().catch(() => {
-              v.muted = true;
-              // muted のまま再開 (画面停止より優先)
-              void v.play().catch(() => {});
-            });
+            unmuteVideo(e.currentTarget);
           }}
           onTimeUpdate={
             active && endSec != null
