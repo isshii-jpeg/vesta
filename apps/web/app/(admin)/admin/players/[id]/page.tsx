@@ -52,6 +52,9 @@ import { displayLoginName } from '@/lib/store-login';
 import { ApiKeyReveal } from './api-key-reveal';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
 import { WbgtConfigForm } from './wbgt-selector';
+import { DisplaySettingsForm, type ReportedScreen } from './display-settings-form';
+import { aspectRatio, orientationOfRatio, parseDisplayConfig } from '@/lib/display';
+import { parseClientState } from '@/lib/player-client-state';
 import { PlaylistEditor } from '../../playlists/[id]/editor';
 import { loadPlaylistEditorData } from '../../playlists/load-editor-data';
 import { SubmitButton } from '@/components/submit-button';
@@ -125,6 +128,34 @@ export default async function PlayerDetailPage({
     player.lastSeenAt && player.clientConfigOkAt
       ? player.lastSeenAt.getTime() - player.clientConfigOkAt.getTime()
       : null;
+
+  // ── 画面設定と、端末が申告した実際の画面の突き合わせ ──
+  const display = parseDisplayConfig(player.displayJson);
+  const clientState = parseClientState(player.clientStateJson);
+  const reportedScreen: ReportedScreen | null = clientState?.screen
+    ? {
+        w: Math.round(clientState.screen.w * (clientState.dpr ?? 1)),
+        h: Math.round(clientState.screen.h * (clientState.dpr ?? 1)),
+        dpr: clientState.dpr ?? null,
+        applied: clientState.displayApplied ?? null,
+      }
+    : null;
+  const displayWarnings: string[] = [];
+  if (display.configured && reportedScreen) {
+    // CSS で 90/270° 回すときは、端末の画面 (横) を回した後の形が面になる
+    const sideways = display.rotateBy === 'CSS' && (display.rotation === 90 || display.rotation === 270);
+    const expected = orientationOfRatio(sideways ? 1 / aspectRatio(display.aspect) : aspectRatio(display.aspect));
+    const actual = orientationOfRatio(reportedScreen.w / reportedScreen.h);
+    if (reportedScreen.applied === 'APP_UNSUPPORTED' && display.rotation !== 0) {
+      displayWarnings.push(
+        '端末のアプリが古く、管理画面から向きを変えられません。APK を更新するか、「プレイヤー画面ごと回す」を選んでください。',
+      );
+    } else if (expected !== 'SQUARE' && actual !== 'SQUARE' && expected !== actual) {
+      displayWarnings.push(
+        `設定 (${display.aspect}) と端末の実際の画面 (${reportedScreen.w}×${reportedScreen.h}) の縦横が違います。保存直後なら反映を待ってから確認してください。`,
+      );
+    }
+  }
 
   const liveStatus = deriveStatus(player.lastSeenAt);
   const playingFor =
@@ -430,6 +461,19 @@ export default async function PlayerDetailPage({
 
       {/* 運用設定 (モード/スロット/割当) は店舗管理者には見せない */}
       {!editor && (<>
+      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">画面設定</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          この端末の画面の形 (比率・縦横) と設置の回転、素材の既定のはめ方を決めます。素材ごとの切り取りはアセットの「はめ方」で設定できます。
+        </p>
+        <DisplaySettingsForm
+          playerId={player.id}
+          display={display}
+          reported={reportedScreen}
+          warnings={displayWarnings}
+        />
+      </section>
+
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">配信モード</h2>
         <p className="mt-1 text-sm text-neutral-600">

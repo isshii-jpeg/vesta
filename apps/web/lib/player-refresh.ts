@@ -69,3 +69,18 @@ export async function enqueueConfigRefreshForPlaylist(
   const ids = await playerIdsUsingPlaylist(playlistId);
   return enqueueConfigRefreshForPlayers(ids, issuer);
 }
+
+// この素材を流しうる端末 ID。素材を含むプレイリストを使う端末と、運営広告の挿入プールに
+// 入っているなら全端末 (挿入先の判定は配信時なので、ここでは絞らない)。
+export async function playerIdsUsingAd(adId: string): Promise<string[]> {
+  const [items, insertion] = await Promise.all([
+    prisma.playlistItem.findMany({ where: { adId }, select: { playlistId: true }, distinct: ['playlistId'] }),
+    prisma.insertionAd.findFirst({ where: { adId, enabled: true }, select: { id: true } }),
+  ]);
+  if (insertion) {
+    return (await prisma.player.findMany({ select: { id: true } })).map((p) => p.id);
+  }
+  const ids = new Set<string>();
+  for (const it of items) for (const id of await playerIdsUsingPlaylist(it.playlistId)) ids.add(id);
+  return [...ids];
+}

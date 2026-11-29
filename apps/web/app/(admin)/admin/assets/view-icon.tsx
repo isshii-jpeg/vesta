@@ -1,3 +1,4 @@
+import { FramingLink } from './framing-link';
 import Link from 'next/link';
 import { formatDuration, LONG_VIDEO_MIN_SEC } from '@/lib/media-limits';
 import { STATUS_LABEL, STATUS_COLOR } from '@/lib/ads';
@@ -153,6 +154,9 @@ function AssetTile({
             )}
           </div>
           <div>{asset.orgName}</div>
+          <div>
+            <FramingLink asset={asset} />
+          </div>
           <div>
             使用中 {asset.playlistCount} プレイリスト · {asset.createdAt.toLocaleDateString('ja-JP')}
           </div>

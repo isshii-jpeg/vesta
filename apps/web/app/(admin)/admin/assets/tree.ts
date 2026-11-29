@@ -171,6 +171,8 @@ export async function loadAssetsData(
       updatedAt: ad.updatedAt,
       folderId: ad.folderId,
       playlistCount: new Set(ad.playlistItems.map((p) => p.playlistId)).size,
+      widthPx: ad.widthPx,
+      heightPx: ad.heightPx,
       createdById: ad.createdById,
       ownerLabel: !splitByOwner
         ? null

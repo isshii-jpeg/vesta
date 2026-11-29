@@ -8,6 +8,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { WbgtBadge, badgePositionStyle } from '@/components/wbgt-badge';
+import { FrameBackdrop, mediaElementStyle, type FramingLike } from '@/components/media-frame';
+import { aspectRatio } from '@/lib/display';
 import type { WbgtMode } from '@/lib/wbgt';
 
 export type PreviewItem = {
@@ -19,6 +21,8 @@ export type PreviewItem = {
   durationSec: number;
   // 運営広告として挿入されたアイテム
   inserted: boolean;
+  // 端末の比率に合わせて解決済みのはめ方 (無ければ全体を収める)
+  framing?: FramingLike;
 };
 
 export type PreviewWbgt = {
@@ -69,7 +73,10 @@ export function InsertionPreview({
   wbgt,
   compact = false,
   forcePlaying,
+  aspect,
 }: {
+  // 端末の画面比率 ("9:16" など)。無ければ 16:9
+  aspect?: string;
   items: PreviewItem[];
   wbgt: PreviewWbgt | null;
   // タイル表示: 操作ボタンを出さず、細い進行バーだけにする
@@ -182,7 +189,16 @@ export function InsertionPreview({
 
   return (
     <div className={compact ? 'space-y-1' : 'space-y-3'}>
-      <div className="relative aspect-video w-full overflow-hidden rounded bg-black">
+      <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded bg-neutral-900">
+      <div
+        className="relative overflow-hidden bg-black"
+        style={
+          aspectRatio(aspect ?? '16:9') >= 16 / 9
+            ? { width: '100%', aspectRatio: String(aspectRatio(aspect ?? '16:9')) }
+            : { height: '100%', aspectRatio: String(aspectRatio(aspect ?? '16:9')) }
+        }
+      >
+        <FrameBackdrop framing={current.framing} src={current.mediaUrl} mediaType={current.mediaType} />
         {isVideo ? (
           <video
             // 同じ広告が続けて出ても作り直されるよう、位置も key に入れる
@@ -207,7 +223,7 @@ export function InsertionPreview({
             onError={() => {
               if (len > 1 && playing) goNext();
             }}
-            className="h-full w-full object-contain"
+            style={mediaElementStyle(current.framing)}
           />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
@@ -215,7 +231,7 @@ export function InsertionPreview({
             key={`${safeIdx}-${current.adId}`}
             src={current.mediaUrl}
             alt={current.title}
-            className="h-full w-full object-contain"
+            style={mediaElementStyle(current.framing)}
           />
         )}
 
@@ -248,6 +264,7 @@ export function InsertionPreview({
           </span>
           {safeIdx + 1} / {len} · {current.title}
         </div>
+      </div>
       </div>
 
       {compact && (
@@ -374,7 +391,9 @@ export function VirtualPlayerTile({
   contentKey,
   items,
   wbgt,
+  aspect,
 }: {
+  aspect?: string;
   contentKey: string;
   items: PreviewItem[];
   wbgt: PreviewWbgt | null;
@@ -403,6 +422,7 @@ export function VirtualPlayerTile({
         key={`${held.contentKey}-${held.at}`}
         items={held.items}
         wbgt={wbgt}
+        aspect={aspect}
         compact
         forcePlaying={inView}
       />

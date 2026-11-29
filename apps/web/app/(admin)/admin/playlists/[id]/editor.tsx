@@ -20,8 +20,11 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { FIT_LABELS, FITS, type Fit } from '@/lib/display';
+import { FramingLink } from '../../assets/framing-link';
 import {
   reorderPlaylistItems,
+  setPlaylistItemFit,
   updatePlaylistItem,
   removePlaylistItem,
   addPlaylistItem,
@@ -56,6 +59,12 @@ export type EditorItem = {
   baseDurationSec: number;
   durationOverride: number | null;
   transition: Transition;
+  // 元素材の寸法 (px)。分からなければ null
+  widthPx: number | null;
+  heightPx: number | null;
+  // この行だけのはめ方 (null = 素材の設定に従う) と、素材側のはめ方 (null = 端末の既定)
+  fitOverride: Fit | null;
+  adFit: Fit | null;
 };
 
 export type AvailableAsset = {
@@ -189,6 +198,18 @@ export function PlaylistEditor({
                       onCommitDuration={(value) =>
                         commitItemUpdate(item.id, { durationOverride: value })
                       }
+                      onFit={(fit) => {
+                        patchItem(item.id, { fitOverride: fit });
+                        startTransition(async () => {
+                          try {
+                            await setPlaylistItemFit(playlistId, item.id, fit);
+                            setError(null);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'はめ方の更新に失敗しました');
+                            router.refresh();
+                          }
+                        });
+                      }}
                       onRemove={() =>
                         startTransition(async () => {
                           try {
@@ -320,7 +341,9 @@ function SortableRow({
   onPatchLocal,
   onCommitDuration,
   onRemove,
+  onFit,
 }: {
+  onFit: (fit: Fit | null) => void;
   item: EditorItem;
   index: number;
   onPatch: (patch: Partial<EditorItem>) => void;
@@ -454,6 +477,27 @@ function SortableRow({
               ))}
             </select>
           </label>
+
+          {item.mediaType !== 'HTML' && (
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
+              <span>はめ方</span>
+              <select
+                value={item.fitOverride ?? ''}
+                onChange={(e) => onFit((e.target.value || null) as Fit | null)}
+                className="rounded border border-neutral-300 px-2 py-0.5 text-xs"
+              >
+                <option value="">
+                  素材の設定 ({item.adFit ? FIT_LABELS[item.adFit].replace(/ \(.*\)$/, '') : '端末の既定'})
+                </option>
+                {FITS.map((f) => (
+                  <option key={f} value={f}>
+                    {FIT_LABELS[f]}
+                  </option>
+                ))}
+              </select>
+              <FramingLink asset={{ id: item.adId, mediaType: item.mediaType, widthPx: item.widthPx, heightPx: item.heightPx }} />
+            </label>
+          )}
         </div>
       </div>
 

@@ -132,4 +132,33 @@ export function readVideoDurationSec(file: File): Promise<number | null> {
   });
 }
 
+// 画像・動画の幅と高さ (px)。読めなければ null。画面へのはめ方の警告と切り取りに使う。
+export function readMediaDimensions(file: File): Promise<{ widthPx: number; heightPx: number } | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    let settled = false;
+    const done = (d: { widthPx: number; heightPx: number } | null) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      resolve(d && d.widthPx > 0 && d.heightPx > 0 ? d : null);
+    };
+    setTimeout(() => done(null), 15_000);
+    if (file.type.startsWith('video/')) {
+      const v = document.createElement('video');
+      v.preload = 'metadata';
+      v.onloadedmetadata = () => done({ widthPx: v.videoWidth, heightPx: v.videoHeight });
+      v.onerror = () => done(null);
+      v.src = url;
+    } else if (file.type.startsWith('image/')) {
+      const img = new Image();
+      img.onload = () => done({ widthPx: img.naturalWidth, heightPx: img.naturalHeight });
+      img.onerror = () => done(null);
+      img.src = url;
+    } else {
+      done(null);
+    }
+  });
+}
+
 export { formatBytes } from './media-limits';

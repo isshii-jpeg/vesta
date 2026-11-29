@@ -20,7 +20,7 @@ export type AuditEntry = {
 export async function auditPlayerSetting(
   user: AuthedUser | null,
   playerId: string,
-  field: 'assignment' | 'playlistSlots' | 'mode' | 'schedule' | 'adInsertion',
+  field: 'assignment' | 'playlistSlots' | 'mode' | 'schedule' | 'adInsertion' | 'display',
   before: unknown,
   after: unknown,
 ): Promise<void> {

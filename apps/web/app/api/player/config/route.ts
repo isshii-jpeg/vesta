@@ -22,6 +22,7 @@ import {
   SIGNED_URL_TTL_SEC,
 } from '@/lib/player-config';
 import { parseWbgtConfig } from '@/lib/wbgt';
+import { parseDisplayConfig } from '@/lib/display';
 import { resolveWbgt } from '@/lib/wbgt-resolve';
 import { getTokyoWbgtSource } from '@/lib/wbgt-source';
 import type { PlayerConfig } from '@matchup/shared-types';
@@ -131,12 +132,25 @@ export async function GET(request: Request) {
     }
   }
 
+  // ── 画面の形 ──
+  // 未設定の端末には送らない (端末は従来どおり画面いっぱいに出し、回転も現地のボタンのまま)
+  const display = parseDisplayConfig(player.displayJson);
+  const displayOut: PlayerConfig['display'] = display.configured
+    ? {
+        aspect: display.aspect,
+        rotation: display.rotation,
+        rotateBy: display.rotateBy,
+        background: display.background,
+      }
+    : null;
+
   const response: PlayerConfig = {
     playerId: player.id,
     mode: player.mode,
     playlist: playlistOut,
     ruleset: rulesetOut,
     wbgt: wbgtOut,
+    display: displayOut,
   };
 
   return NextResponse.json(response, {

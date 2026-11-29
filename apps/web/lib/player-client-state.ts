@@ -67,6 +67,10 @@ export const ClientStateSchema = z
       .optional(),
     device: DeviceStateSchema.nullable().optional(),
     screen: z.object({ w: z.number(), h: z.number() }).optional(),
+    // 画面の物理ピクセル / CSS ピクセル (screen × dpr が実際の解像度)
+    dpr: z.number().positive().max(10).optional(),
+    // 画面設定の回転をどう適用したか (runtime.tsx の displayAppliedRef)
+    displayApplied: z.enum(['NONE', 'CSS', 'APP', 'APP_UNSUPPORTED']).optional(),
     userAgent: z.string().max(300).optional(),
   })
   .partial()

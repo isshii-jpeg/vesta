@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlayerConfig, PlayLogEntry } from '@matchup/shared-types';
 import { parseSchedule, isWithinSchedule, type Schedule } from '@/lib/schedule';
+import { androidOrientationOf } from '@/lib/display';
+import { DisplayStage, FrameBackdrop, mediaElementStyle } from '@/components/media-frame';
 
 const KEY_STORAGE = 'vesta.player.apiKey';
 // 最後に受信した営業スケジュール。オフライン時のローカル休止判定に使う。
@@ -224,6 +226,8 @@ function MediaSlot({
   const wrapperStyle: React.CSSProperties = {
     position: 'absolute',
     inset: 0,
+    // 切り取り (crop) はメディアを面より大きく描くので、はみ出しを隠す
+    overflow: 'hidden',
     opacity,
     transition: transitionStyle,
     pointerEvents: active ? 'auto' : 'none',
@@ -232,6 +236,7 @@ function MediaSlot({
   if (item.mediaType === 'VIDEO') {
     return (
       <div style={wrapperStyle}>
+        <FrameBackdrop framing={item.framing} src={src} mediaType="VIDEO" />
         <video
           // key を bump すると React が <video> を unmount → 新規 mount してくれる。
           // これで Chromium が中の MediaCodec インスタンスを破棄 → 新規作成してくれるので、
@@ -273,18 +278,19 @@ function MediaSlot({
               : undefined
           }
           onError={active ? handleVideoError : undefined}
-          className="h-full w-full object-contain"
+          style={mediaElementStyle(item.framing)}
         />
       </div>
     );
   }
   return (
     <div style={wrapperStyle}>
+      <FrameBackdrop framing={item.framing} src={src} mediaType="IMAGE" />
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={src}
         alt=""
-        className="h-full w-full object-contain"
+        style={mediaElementStyle(item.framing)}
         onError={active ? () => onErrorRef.current() : undefined}
       />
     </div>
@@ -431,6 +437,10 @@ function KeyPrompt({ onSubmit }: { onSubmit: (k: string) => void }) {
 
 function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void }) {
   const [config, setConfig] = useState<PlayerConfig | null>(null);
+  // 画面設定の回転をどう適用したか (heartbeat で申告し、管理画面でずれを警告する)
+  //   NONE … 画面設定なし / CSS … Web Player が回している / APP … Android アプリに依頼した
+  //   APP_UNSUPPORTED … APP 指定だが、アプリが古くて向きを変えられない (APK の更新が必要)
+  const displayAppliedRef = useRef<'NONE' | 'CSS' | 'APP' | 'APP_UNSUPPORTED'>('NONE');
   // step は単調増加。currentIndex = step % items.length。
   // これで items.length=1 でも毎回 key が変わって <video> が remount され loop する
   const [step, setStep] = useState(0);
@@ -782,6 +792,8 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
       storage: st.storageQuota,
       device,
       screen: { w: window.innerWidth, h: window.innerHeight },
+      dpr: window.devicePixelRatio,
+      displayApplied: displayAppliedRef.current,
       userAgent: navigator.userAgent.slice(0, 300),
     };
     try {
@@ -1172,8 +1184,43 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
     return () => window.removeEventListener('beforeunload', handler);
   }, [config]);
 
+  // 画面設定の回転を Android アプリに伝える。CSS で回すときはアプリ側を横に戻す
+  // (アプリと CSS の両方で回すと二重回転になる)。現地の回転ボタンの設定はこれで上書きされる。
+  const displayRotation = config?.display?.rotation;
+  const displayRotateBy = config?.display?.rotateBy;
+  useEffect(() => {
+    const bridge = (window as unknown as {
+      MatchUpBridge?: { setOrientation?: (o: string) => void };
+    }).MatchUpBridge;
+    if (displayRotation === undefined || !displayRotateBy) {
+      displayAppliedRef.current = 'NONE';
+      return;
+    }
+    if (displayRotateBy === 'CSS') {
+      displayAppliedRef.current = 'CSS';
+      try {
+        bridge?.setOrientation?.('LANDSCAPE');
+      } catch {
+        // 古いアプリ: 何もしない
+      }
+      return;
+    }
+    if (!bridge?.setOrientation) {
+      displayAppliedRef.current = 'APP_UNSUPPORTED';
+      return;
+    }
+    try {
+      bridge.setOrientation(androidOrientationOf(displayRotation));
+      displayAppliedRef.current = 'APP';
+    } catch {
+      displayAppliedRef.current = 'APP_UNSUPPORTED';
+    }
+  }, [displayRotation, displayRotateBy]);
+
   return (
     <main className="fixed inset-0 bg-black">
+      {/* 端末の画面設定 (比率・CSS 回転)。未設定の端末では何もしない (従来どおり画面いっぱい) */}
+      <DisplayStage display={config?.display}>
       {!current ? (
         <div className="flex h-full items-center justify-center text-neutral-500">
           <div className="text-center">
@@ -1224,6 +1271,7 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
 
       {/* WBGT オーバーレイ (sleep より下のレイヤ。sleep 中は黒画面に隠される) */}
       {!sleeping && config?.wbgt && <WbgtOverlay payload={config.wbgt} step={step} />}
+      </DisplayStage>
 
       {sleeping && (
         <div

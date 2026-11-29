@@ -29,6 +29,7 @@ import {
   rotateApiKeyCore,
   updatePlayerAdInsertionCore,
   updatePlayerAssignmentCore,
+  updatePlayerDisplayCore,
   updatePlayerEditorsCore,
   updatePlayerInfoCore,
   updatePlayerModeCore,
@@ -348,4 +349,23 @@ export async function updatePlayerDownAlertExcluded(playerId: string, formData: 
   await setPlayerDownAlertExcludedCore(playerId, formData.get('downAlertExcluded') === 'on');
   revalidatePath(`/admin/players/${playerId}`);
   revalidatePath('/admin/players');
+}
+
+// 画面の形 (比率・回転・既定のはめ方)。端末を管理できる管理者 (グローバル / 担当ローカル)。
+export async function updatePlayerDisplay(playerId: string, formData: FormData) {
+  const user = await requireAdmin();
+  if (formData.get('reset') === '1') {
+    await updatePlayerDisplayCore(user, playerId, { reset: true });
+    return;
+  }
+  const aspectPreset = String(formData.get('aspectPreset') ?? '');
+  const custom = `${formData.get('customW') ?? ''}:${formData.get('customH') ?? ''}`;
+  const bg = String(formData.get('background') ?? 'black');
+  await updatePlayerDisplayCore(user, playerId, {
+    aspect: aspectPreset === 'custom' ? custom : aspectPreset,
+    rotation: Number(formData.get('rotation') ?? 0) as 0 | 90 | 180 | 270,
+    rotateBy: formData.get('rotateBy') === 'CSS' ? 'CSS' : 'APP',
+    defaultFit: (formData.get('defaultFit') as 'contain' | 'cover' | 'fill' | 'none') ?? 'contain',
+    background: bg === 'color' ? String(formData.get('backgroundColor') ?? '#000000') : (bg as 'black' | 'blur'),
+  });
 }

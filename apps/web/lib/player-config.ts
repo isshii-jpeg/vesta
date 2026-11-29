@@ -34,6 +34,15 @@ import {
 } from './ad-insertion';
 import { resolveAdBreaks, segmentsFor, type VideoSegment } from './ad-breaks';
 import { isLongVideo } from './media-limits';
+import {
+  framingKey,
+  matchesTargetOrientation,
+  parseDisplayConfig,
+  parseFraming,
+  resolveFraming,
+  type DisplayConfig,
+  type ResolvedFraming,
+} from './display';
 import type { AdInsertionRules } from './ad-insertion';
 import type { Ad, Campaign, MediaType, PlayerTier, Transition } from '@prisma/client';
 
@@ -85,6 +94,8 @@ export type ResolvedItem = {
   segment: Pick<VideoSegment, 'index' | 'count' | 'startSec' | 'endSec'> | null;
   // 再生側で下げる音量 (dB)。null = 補正なし (短い動画はファイル自体を補正済み)
   gainDb: number | null;
+  // 端末の比率に合わせて解決済みのはめ方 (lib/display.ts)
+  framing: ResolvedFraming;
 };
 
 // 運営広告の挿入がこの端末にどう効いたか。管理画面の表示用。
@@ -114,6 +125,8 @@ export type PlaylistTarget = {
   createdById: string | null;
   adInsertionExcluded: boolean;
   adInsertionOverrideJson: unknown;
+  // 画面の形 (はめ方の解決と、運営広告の向きの絞り込みに使う)
+  displayJson: unknown;
 };
 
 // 配信意図はあるのに端末へ送れなかったアイテム。黙って捨てると
@@ -200,6 +213,7 @@ export async function loadPlayerChainIds(playerIds: string[]): Promise<Map<strin
 // ティア・掲載期間・チェーン指定・キャンペーン期間をすべて満たすものだけが入る。
 async function loadInsertionCycle(
   player: Pick<PlaylistTarget, 'id' | 'tier'>,
+  display: DisplayConfig,
   now: Date,
 ): Promise<AdWithCampaign[]> {
   const [pool, chains] = await Promise.all([
@@ -217,6 +231,8 @@ async function loadInsertionCycle(
       (p.tiers.length === 0 || p.tiers.includes(player.tier)) &&
       insertionPeriodState(p, now) === 'RUNNING' &&
       matchesInsertionTarget(p, myChains) &&
+      // 縦向け素材を横の端末に (またはその逆に) 差し込まない
+      matchesTargetOrientation(p.ad.targetOrientation, display.aspect) &&
       isAdRunning(p.ad, now),
   );
   return weightedCycle(eligible.map((p) => ({ item: p.ad, weight: p.weight })));
@@ -242,6 +258,7 @@ function fingerprintOf(
     mediaType: string;
     transition: string;
     startSec?: number | null;
+    framing?: string;
   }[],
 ): string {
   // 区間 (長尺動画の分割) があるアイテムだけ開始位置を足す。区間の無い列は従来と同じ指紋になる。
@@ -249,7 +266,9 @@ function fingerprintOf(
     .map(
       (it) =>
         `${it.adId}:${it.orderIndex}:${it.durationSec}:${it.mediaType}:${it.transition}` +
-        (it.startSec != null ? `@${it.startSec}` : ''),
+        (it.startSec != null ? `@${it.startSec}` : '') +
+        // はめ方を既定から変えたアイテムだけ足す (変えていない列は従来と同じ指紋)
+        (it.framing ? `~${it.framing}` : ''),
     )
     .join('|');
   return `${items.length}-${fnv1a(`${playlistId}#${body}`)}`;
@@ -277,6 +296,7 @@ export async function resolvePlayerPlaylist(
   opts: { assumeInsertionEnabled?: boolean; caps?: PlayerCaps } = {},
 ): Promise<ResolvedPlaylist | null> {
   const caps = opts.caps ?? ALL_PLAYER_CAPS;
+  const display = parseDisplayConfig(player.displayJson);
   const { playlistId, fromSlot } = playlistIdForPlayer(player, now);
   if (!playlistId) return null;
 
@@ -319,6 +339,7 @@ export async function resolvePlayerPlaylist(
     inserted: boolean;
     midRoll: boolean;
     segment: VideoSegment | null;
+    framing: ResolvedFraming;
   };
   let intended: Intended[] = local.map((it) => ({
     adId: it.adId,
@@ -329,6 +350,7 @@ export async function resolvePlayerPlaylist(
     inserted: false,
     midRoll: false,
     segment: null,
+    framing: resolveFraming(display, parseFraming(it.ad.framingJson), parseFraming(it.framingOverrideJson)),
   }));
   let insertion: InsertionSummary;
   const { decision, rules } = await decideInsertionFor(
@@ -342,7 +364,7 @@ export async function resolvePlayerPlaylist(
     // ローカルコンテンツが無い端末を広告だけの画面にはしない
     insertion = { active: false, reason: 'NO_LOCAL' };
   } else {
-    const cycle = await loadInsertionCycle(player, now);
+    const cycle = await loadInsertionCycle(player, display, now);
     if (cycle.length === 0) {
       insertion = { active: false, reason: 'NO_ADS' };
     } else {
@@ -377,6 +399,7 @@ export async function resolvePlayerPlaylist(
               inserted: true,
               midRoll: c.midRoll === true,
               segment: null,
+              framing: resolveFraming(display, parseFraming(c.item.framingJson)),
             },
       );
       const insertedCount = intended.filter((it) => it.inserted).length;
@@ -404,6 +427,7 @@ export async function resolvePlayerPlaylist(
       mediaType: it.ad.mediaType,
       transition: it.transition,
       startSec: it.segment?.startSec ?? null,
+      framing: framingKey(it.framing),
     })),
   );
 
@@ -463,6 +487,7 @@ export async function resolvePlayerPlaylist(
           }
         : null,
       gainDb: isLongVideo(it.ad) ? (it.ad.playbackGainDb ?? null) : null,
+      framing: it.framing,
     });
   }
 

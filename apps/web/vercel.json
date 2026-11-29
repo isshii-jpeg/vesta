@@ -26,6 +26,10 @@
     {
       "path": "/api/cron/player-alerts",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/media-dimensions",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

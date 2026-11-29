@@ -6,6 +6,7 @@ import type { Player } from '@prisma/client';
 import { prisma } from './prisma';
 import { resolvePlayerPlaylist, type InsertionSummary } from './player-config';
 import { isWithinSchedule, parseSchedule } from './schedule';
+import { parseDisplayConfig } from './display';
 import { LEVEL_LABEL, WBGT_SOURCE_META, parseWbgtConfig, resolveScale } from './wbgt';
 import { resolveWbgt } from './wbgt-resolve';
 import { getTokyoWbgtSource, sourceForPrefecture } from './wbgt-source';
@@ -28,6 +29,8 @@ export type PlayerPreview = {
   wbgtPlaceholder: boolean;
   // この時刻は営業時間外 (実機は消灯)
   sleeping: boolean;
+  // 端末の画面比率 (未設定なら 16:9)
+  aspect: string;
 };
 
 export async function buildPlayerPreviews(
@@ -91,6 +94,7 @@ export async function buildPlayerPreviews(
       mediaUrl: i.mediaUrl,
       durationSec: i.durationSec,
       inserted: i.inserted,
+      framing: i.framing,
     }));
     out.set(player.id, {
       playerId: player.id,
@@ -105,6 +109,7 @@ export async function buildPlayerPreviews(
       wbgt,
       wbgtPlaceholder: wbgt !== null && liveWbgt === null,
       sleeping: !isWithinSchedule(parseSchedule(player.activeScheduleJson), at),
+      aspect: parseDisplayConfig(player.displayJson).aspect,
     });
   }
   return out;

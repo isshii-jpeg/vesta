@@ -58,6 +58,9 @@ export type AssetCard = {
   updatedAt: Date;
   folderId: string | null;
   playlistCount: number;
+  // 元素材の幅・高さ (px)。分からなければ null
+  widthPx: number | null;
+  heightPx: number | null;
   // 担当ローカル管理者の id (グローバル管理者用 UI で割当変更可)。null = 未割当。
   createdById: string | null;
   // アップロードした人 (= 担当) の表示名。スコープ付き表示 (ローカル/店舗管理者) では null。

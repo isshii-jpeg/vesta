@@ -19,6 +19,7 @@ import { hardResetCodeFor } from '../player-hard-reset';
 import { enqueueConfigRefreshForPlayers } from '../player-refresh';
 import { audit, auditPlayerSetting } from '../audit';
 import { AdInsertionOverrideSchema, parseInsertionOverride } from '../ad-insertion';
+import { FITS, normalizeAspect, serializeDisplayConfig } from '../display';
 import type { PlayerCommandType } from '@prisma/client';
 
 // グローバル管理者専用の操作の念のための二重チェック
@@ -110,6 +111,37 @@ export async function updatePlayerModeCore(
   await prisma.player.update({ where: { id: playerId }, data: { mode } });
   await auditPlayerSetting(user, playerId, 'mode', before?.mode ?? null, mode);
   revalidatePath(`/admin/players/${playerId}`);
+}
+
+// ── 画面の形 (比率・回転・既定のはめ方) ──
+
+export const PlayerDisplaySchema = z.object({
+  aspect: z.string().refine((v) => normalizeAspect(v) !== null, '比率は 16:9 のように入力してください'),
+  rotation: z.coerce.number().pipe(z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)])),
+  rotateBy: z.enum(['APP', 'CSS']),
+  defaultFit: z.enum(FITS),
+  background: z.union([z.literal('black'), z.literal('blur'), z.string().regex(/^#[0-9a-fA-F]{6}$/)]),
+});
+export type PlayerDisplayInput = z.infer<typeof PlayerDisplaySchema>;
+
+// reset=true なら未設定 ({}) に戻す (従来どおり画面いっぱい・回転は現地ボタン任せ)
+export async function updatePlayerDisplayCore(
+  user: AuthedUser,
+  playerId: string,
+  input: PlayerDisplayInput | { reset: true },
+): Promise<void> {
+  await ensureCanManagePlayer(user, playerId);
+  const next = 'reset' in input ? {} : serializeDisplayConfig(PlayerDisplaySchema.parse(input));
+  const before = await prisma.player.findUnique({
+    where: { id: playerId },
+    select: { displayJson: true },
+  });
+  await prisma.player.update({ where: { id: playerId }, data: { displayJson: next } });
+  await auditPlayerSetting(user, playerId, 'display', before?.displayJson ?? null, next);
+  // 次の config 取得 (最大 5 分後) を待たず、次の heartbeat で反映させる
+  await enqueueConfigRefreshForPlayers([playerId], user);
+  revalidatePath(`/admin/players/${playerId}`);
+  revalidatePath('/admin/players');
 }
 
 // ── API キー / 削除 (グローバル管理者のみ) ──
