@@ -5,7 +5,7 @@
 //       切り取りモードでは比率どおりの枠をドラッグで動かし、スライダーで大きさを変える。
 //   右: 配信先の比率ごとの仕上がりプレビュー (実機と同じ描画部品) と画質の警告。
 
-import { useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import {
   FIT_LABELS,
   FITS,
@@ -61,6 +61,16 @@ export function FramingEditor({
   };
 
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  // サーバ描画の <img> は hydration より先に読み込みが終わることがあり、そのとき onLoad は
+  // 発火しない。マウント時に読み込み済みかを見て寸法を拾う (動画の loadedmetadata も同じ)。
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img?.complete && img.naturalWidth > 0) setMeasured({ w: img.naturalWidth, h: img.naturalHeight });
+    const v = videoRef.current;
+    if (v && v.readyState >= 1 && v.videoWidth > 0) setMeasured({ w: v.videoWidth, h: v.videoHeight });
+  }, []);
   const dragRef = useRef<{ startX: number; startY: number; rect: CropRect } | null>(null);
 
   const relPoint = (e: React.PointerEvent | React.MouseEvent) => {
@@ -159,6 +169,7 @@ export function FramingEditor({
           >
             {mediaType === 'VIDEO' ? (
               <video
+                ref={videoRef}
                 src={`${src}#t=0.1`}
                 muted
                 playsInline
@@ -171,6 +182,7 @@ export function FramingEditor({
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img
+                ref={imgRef}
                 src={src}
                 alt=""
                 draggable={false}
