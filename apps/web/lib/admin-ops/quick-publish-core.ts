@@ -6,6 +6,7 @@
 // アップロード自体は assets-core.ts の prepareAdsUploadCore を使う (保存先は同じ)。
 // ここでは require*() / redirect() は呼ばない。
 
+import { dimensionFields } from '../display';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import type { AuthedUser } from '../auth';
@@ -25,6 +26,9 @@ const QuickPublishSchema = z.object({
   mimeType: z.string(),
   sizeBytes: z.number().int().nonnegative().max(MAX_UPLOAD_BYTES).optional(),
   deviceIds: z.array(z.string().min(1)).min(1),
+  // ブラウザで測った幅・高さ (px)。測れなければ送らない (cron が ffmpeg で埋める)
+  widthPx: z.number().int().min(1).max(20000).optional(),
+  heightPx: z.number().int().min(1).max(20000).optional(),
 });
 
 export type QuickPublishInput = {
@@ -34,6 +38,8 @@ export type QuickPublishInput = {
   mimeType: string;
   sizeBytes?: number;
   deviceIds: string[];
+  widthPx?: number;
+  heightPx?: number;
 };
 
 export async function quickPublishCore(
@@ -84,6 +90,7 @@ export async function quickPublishCore(
       reviewedById: user.id,
       reviewedAt: new Date(),
       createdById: user.id,
+      ...dimensionFields(parsed.data.widthPx, parsed.data.heightPx),
     },
   });
 

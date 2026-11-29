@@ -1,5 +1,6 @@
 'use client';
 
+import { FramingLink } from './framing-link';
 import { useState } from 'react';
 import Link from 'next/link';
 import { formatDuration, LONG_VIDEO_MIN_SEC } from '@/lib/media-limits';
@@ -198,6 +199,12 @@ function DetailPane({
                 CM 位置 ›
               </Link>
             )}
+            </dd>
+          </div>
+          <div className="flex justify-between">
+            <dt>画面</dt>
+            <dd>
+              <FramingLink asset={asset} />
             </dd>
           </div>
           <div className="flex justify-between">

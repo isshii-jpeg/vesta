@@ -1,0 +1,12 @@
+-- 端末の画面の形と、素材のはめ方 (lib/display.ts)
+ALTER TABLE "Player" ADD COLUMN "displayJson" JSONB NOT NULL DEFAULT '{}';
+
+ALTER TABLE "Ad" ADD COLUMN "widthPx" INTEGER;
+ALTER TABLE "Ad" ADD COLUMN "heightPx" INTEGER;
+ALTER TABLE "Ad" ADD COLUMN "dimensionsCheckedAt" TIMESTAMP(3);
+ALTER TABLE "Ad" ADD COLUMN "framingJson" JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE "Ad" ADD COLUMN "targetOrientation" TEXT NOT NULL DEFAULT 'ANY';
+
+ALTER TABLE "PlaylistItem" ADD COLUMN "framingOverrideJson" JSONB NOT NULL DEFAULT '{}';
+
+ALTER TYPE "AuditAction" ADD VALUE 'AD_FRAMING_CHANGED';

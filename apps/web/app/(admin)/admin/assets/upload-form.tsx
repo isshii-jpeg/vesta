@@ -1,9 +1,11 @@
 'use client';
 
+import { DimensionHint } from '@/components/dimension-hint';
 import { useState } from 'react';
 import {
   formatBytes,
   readVideoDurationSec,
+  readMediaDimensions,
   uploadMediaFile,
   type UploadProgress,
 } from '@/lib/client-upload';
@@ -41,6 +43,7 @@ export function AssetUploadForm({
   const [fileType, setFileType] = useState<'video' | 'image' | null>(null);
   // 動画はファイルから実尺を読んで入れる (60 分動画の秒数を手で入れさせない)
   const [videoSec, setVideoSec] = useState<number | null>(null);
+  const [dims, setDims] = useState<{ widthPx: number; heightPx: number } | null>(null);
 
   async function onSubmit(formData: FormData) {
     setStatus({ kind: 'idle' });
@@ -87,6 +90,7 @@ export function AssetUploadForm({
         sizeBytes: file.size,
         addToPlaylistId: defaultPlaylistId ?? addToPlaylistId,
         folderId: defaultFolderId ?? null,
+        ...(dims ?? {}),
       });
       setStatus({ kind: 'done' });
       onUploaded?.(adId);
@@ -155,7 +159,9 @@ export function AssetUploadForm({
           onChange={(e) => {
             const f = e.target.files?.[0];
             setVideoSec(null);
+            setDims(null);
             if (!f) return setFileType(null);
+            void readMediaDimensions(f).then(setDims);
             if (f.type.startsWith('video/')) {
               setFileType('video');
               void readVideoDurationSec(f).then(setVideoSec);
@@ -165,6 +171,7 @@ export function AssetUploadForm({
           }}
           className="mt-1 block w-full text-sm disabled:opacity-60"
         />
+        <DimensionHint dims={dims} />
       </label>
 
       <label className="block">

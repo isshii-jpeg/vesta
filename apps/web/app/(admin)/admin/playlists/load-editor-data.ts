@@ -3,6 +3,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { signMediaUrls } from '@/lib/media-storage';
+import { parseFraming } from '@/lib/display';
 import type { EditorItem, AvailableAsset } from './[id]/editor';
 
 const SIGNED_URL_TTL_SEC = 60 * 30; // 30 min: 編集中に切れにくいよう長めに
@@ -50,6 +51,10 @@ export async function loadPlaylistEditorData(
     baseDurationSec: it.ad.durationSec,
     durationOverride: it.durationOverride,
     transition: it.transition,
+    widthPx: it.ad.widthPx,
+    heightPx: it.ad.heightPx,
+    fitOverride: parseFraming(it.framingOverrideJson).fit ?? null,
+    adFit: parseFraming(it.ad.framingJson).fit ?? null,
   }));
 
   const availableAssets: AvailableAsset[] = availableAds.map((a) => ({

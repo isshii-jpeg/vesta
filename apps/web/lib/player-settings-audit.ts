@@ -20,7 +20,16 @@ const FIELD_LABEL: Record<string, string> = {
   mode: 'モード',
   schedule: '稼働スケジュール',
   adInsertion: '広告挿入',
+  display: '画面設定',
 };
+
+function displaySummary(raw: unknown): string {
+  const v = asRecord(raw);
+  if (typeof v.aspect !== 'string') return '未設定';
+  const rot = typeof v.rotation === 'number' && v.rotation !== 0 ? ` ${v.rotation}°` : '';
+  const by = v.rotateBy === 'CSS' ? ' (CSS 回転)' : '';
+  return `${v.aspect}${rot}${by}`;
+}
 
 function adInsertionSummary(raw: unknown): string {
   const v = asRecord(raw);
@@ -102,6 +111,9 @@ export async function loadPlayerSettingChanges(
       }
       case 'adInsertion':
         summary = `${adInsertionSummary(meta.before)} → ${adInsertionSummary(meta.after)}`;
+        break;
+      case 'display':
+        summary = `${displaySummary(meta.before)} → ${displaySummary(meta.after)}`;
         break;
       default:
         summary = '—';

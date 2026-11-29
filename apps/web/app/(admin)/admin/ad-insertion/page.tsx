@@ -286,6 +286,7 @@ export default async function AdInsertionPage({
               key={`${previewId}-${preview.at.getTime()}`}
               items={preview.items}
               wbgt={preview.wbgt}
+              aspect={preview.aspect}
             />
           </div>
         )}

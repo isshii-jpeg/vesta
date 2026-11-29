@@ -4,6 +4,7 @@
 // 管理 API の op (./assets.ts) の両方から呼ぶ。
 // ここでは require*() / redirect() は呼ばない (認証・画面遷移は呼び出し側の責務)。
 
+import { dimensionFields } from '../display';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import type { AuthedUser } from '../auth';
@@ -79,6 +80,9 @@ const FinalizeSchema = z.object({
   sizeBytes: z.number().int().nonnegative().max(MAX_UPLOAD_BYTES).optional(),
   addToPlaylistId: z.string().optional().nullable(),
   folderId: z.string().optional().nullable(),
+  // ブラウザで測った幅・高さ (px)。測れなければ送らない (cron が ffmpeg で埋める)
+  widthPx: z.number().int().min(1).max(20000).optional(),
+  heightPx: z.number().int().min(1).max(20000).optional(),
 });
 
 export type FinalizeAssetInput = {
@@ -89,6 +93,8 @@ export type FinalizeAssetInput = {
   sizeBytes?: number;
   addToPlaylistId?: string | null;
   folderId?: string | null;
+  widthPx?: number;
+  heightPx?: number;
 };
 
 export async function finalizeAssetUploadCore(
@@ -128,6 +134,7 @@ export async function finalizeAssetUploadCore(
       reviewedAt: new Date(),
       folderId: parsed.data.folderId ?? null,
       createdById: user.id,
+      ...dimensionFields(parsed.data.widthPx, parsed.data.heightPx),
     },
   });
 

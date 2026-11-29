@@ -140,6 +140,7 @@ enum AuditAction {
   WBGT_SOURCE_CHANGED // WBGT データ取得元の切替 (環境省 ⇄ 東京暑さマップ)。グローバル管理者のみ
   AD_INSERTION_CHANGED // 運営広告の挿入設定 (頻度ルール/挿入プール/契約除外) の変更。meta.op で区別
   AD_BREAKS_CHANGED // 長尺動画の CM 位置 (手動指定 / 自動に戻す / 再解析) の変更
+  AD_FRAMING_CHANGED // 素材のはめ方 (fit・切り取り・背景) と対象の向きの変更
   // 2段階認証 (グローバル管理者は必須)
   MFA_ENROLLED // 2段階認証の登録 (meta.method)
   MFA_VERIFIED // 2段階認証の成功
@@ -349,6 +350,17 @@ model Ad {
   // 長尺動画はファイルを書き換えずに音量だけ再生側で合わせる (dB, 0 以下 = 下げるだけ)。
   playbackGainDb         Float?
 
+  // ── 画面へのはめ方 (lib/display.ts) ──
+  // 元素材の幅・高さ (px)。アップロード時にブラウザで測る。既存素材は cron が ffmpeg で埋める。
+  widthPx             Int?
+  heightPx            Int?
+  // 寸法の取得を試みた時刻 (取れなかった素材を毎回やり直さないため)
+  dimensionsCheckedAt DateTime?
+  // はめ方 ({fit, focal, crops: {"9:16": {x,y,w,h}}, background})。{} なら端末の既定
+  framingJson         Json      @default("{}")
+  // どの向きの端末向けか ('ANY' | 'LANDSCAPE' | 'PORTRAIT')。運営広告の挿入で合わない端末を外す
+  targetOrientation   String    @default("ANY")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -457,6 +469,8 @@ model Player {
   // WBGT (熱中症指数) オーバーレイ設定。lib/wbgt.ts の WbgtConfig 形式。
   // {} なら表示無し (デフォルト)。
   wbgtConfigJson          Json         @default("{}")
+  // 画面の形 (lib/display.ts の DisplayConfig)。{} なら未設定 = 従来どおり 16:9 横・画面いっぱい
+  displayJson             Json         @default("{}")
   // 店舗管理者 (EDITOR) にこの端末の WBGT 設定を見せる/編集させるか。グローバル管理者が切替。
   storeWbgtEnabled        Boolean      @default(true)
   // 運営広告の挿入 (lib/ad-insertion.ts) からこの端末だけ外す。グローバル管理者が切替。
@@ -623,12 +637,14 @@ model Playlist {
 }
 
 model PlaylistItem {
-  id               String     @id @default(cuid())
-  playlistId       String
-  adId             String
-  orderIndex       Int
-  durationOverride Int?
-  transition       Transition @default(NONE)
+  id                  String     @id @default(cuid())
+  playlistId          String
+  adId                String
+  orderIndex          Int
+  durationOverride    Int?
+  transition          Transition @default(NONE)
+  // このプレイリストでだけ変えるはめ方 (lib/display.ts の Framing)。{} なら素材の設定
+  framingOverrideJson Json       @default("{}")
 
   playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
   ad       Ad       @relation(fields: [adId], references: [id])

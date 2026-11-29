@@ -1,3 +1,4 @@
+import { FramingLink } from './framing-link';
 import Link from 'next/link';
 import { formatDuration, LONG_VIDEO_MIN_SEC } from '@/lib/media-limits';
 import { STATUS_LABEL, STATUS_COLOR } from '@/lib/ads';
@@ -121,7 +122,10 @@ export function ListView({
                   </span>
                 </div>
               </td>
-              <td className="px-3 py-2 text-xs text-neutral-600">{a.mediaType}</td>
+              <td className="px-3 py-2 text-xs text-neutral-600">
+                {a.mediaType}
+                <FramingLink asset={a} className="block text-[10px]" />
+              </td>
               <td className="px-3 py-2 text-right text-xs">
                 {formatDuration(a.durationSec)}
                 {a.mediaType === 'VIDEO' && a.durationSec > LONG_VIDEO_MIN_SEC && (

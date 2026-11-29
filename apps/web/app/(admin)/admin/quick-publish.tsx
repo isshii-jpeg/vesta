@@ -6,11 +6,13 @@
 // 3. 公開先端末をチェックボックスで選択 (全選択あり)
 // 4. ボタン1発で アップロード → Ad 作成 → 自動プレイリスト追加 → 端末割当 まで完結
 
+import { DimensionHint } from '@/components/dimension-hint';
 import { useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   formatBytes,
   readVideoDurationSec,
+  readMediaDimensions,
   uploadMediaFile,
   type UploadProgress,
 } from '@/lib/client-upload';
@@ -45,6 +47,7 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
   const [duration, setDuration] = useState(10);
   // 動画の実尺 (ファイルから読む)。読めなければ null → サーバの解析で測り直す
   const [videoSec, setVideoSec] = useState<number | null>(null);
+  const [dims, setDims] = useState<{ widthPx: number; heightPx: number } | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(devices.map((d) => d.id)));
   const [areaFilter, setAreaFilter] = useState<string>('__all__');
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
@@ -107,6 +110,8 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
     setStatus({ kind: 'idle' });
     setVideoSec(null);
     if (f.type.startsWith('video/')) void readVideoDurationSec(f).then(setVideoSec);
+    setDims(null);
+    void readMediaDimensions(f).then(setDims);
   }
 
   function reset() {
@@ -162,6 +167,7 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
         mimeType: file.type,
         sizeBytes: file.size,
         deviceIds: Array.from(selectedIds),
+        ...(dims ?? {}),
       });
       setStatus({
         kind: 'done',
@@ -237,6 +243,7 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
               別ファイルを選ぶ
             </button>
           </div>
+          <DimensionHint dims={dims} />
 
           {/* Step 2: title + duration */}
           <label className="block">

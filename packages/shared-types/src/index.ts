@@ -58,6 +58,27 @@ export type MediaType = z.infer<typeof MediaTypeSchema>;
 export const TransitionSchema = z.enum(['NONE', 'FADE']);
 export type Transition = z.infer<typeof TransitionSchema>;
 
+// 素材のはめ方 (配信用に解決済みの形)
+export const FramingOutSchema = z.object({
+  fit: z.enum(['contain', 'cover', 'fill', 'none']),
+  focal: z.object({ x: z.number(), y: z.number() }),
+  crop: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).nullable(),
+  // 'black' / 'blur' / '#rrggbb'
+  background: z.string(),
+});
+export type FramingOut = z.infer<typeof FramingOutSchema>;
+
+// 端末の画面の形。未設定の端末には送らない (従来どおり画面いっぱいに出す)。
+export const DisplayOutSchema = z.object({
+  // "16:9" / "9:16" など。コンテンツ面の比率
+  aspect: z.string(),
+  rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+  // APP = Android アプリに向きを依頼 / CSS = Web Player が画面ごと回す
+  rotateBy: z.enum(['APP', 'CSS']),
+  background: z.string(),
+});
+export type DisplayOut = z.infer<typeof DisplayOutSchema>;
+
 // Player が起動時に取得する設定
 export const PlayerConfigSchema = z.object({
   playerId: z.string(),
@@ -98,6 +119,9 @@ export const PlayerConfigSchema = z.object({
             .optional(),
           // 再生側で下げる音量 (dB, 0 以下)。長尺動画はファイルを書き換えずにここで揃える。
           gainDb: z.number().nullable().optional(),
+          // 画面へのはめ方 (サーバが端末の比率に合わせて解決済み。lib/display.ts の ResolvedFraming)。
+          // 無ければ従来どおり全体を収める (contain)。
+          framing: FramingOutSchema.optional(),
         }),
       ),
       // 配信意図はあったが署名 URL を発行できず端末に送れなかった素材。
@@ -151,6 +175,7 @@ export const PlayerConfigSchema = z.object({
     })
     .nullable()
     .optional(),
+  display: DisplayOutSchema.nullable().optional(),
 });
 export type PlayerConfig = z.infer<typeof PlayerConfigSchema>;
 

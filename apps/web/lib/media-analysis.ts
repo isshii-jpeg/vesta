@@ -26,7 +26,7 @@ export const MAX_ANALYSIS_ATTEMPTS = 3;
 
 type RunResult = { code: number | null; stderr: string; timedOut: boolean };
 
-function runFfmpeg(args: string[], timeoutMs: number): Promise<RunResult> {
+export function runFfmpeg(args: string[], timeoutMs: number): Promise<RunResult> {
   const bin = ffmpegPath as string | null;
   if (!bin) return Promise.reject(new Error('ffmpeg binary not available'));
   return new Promise((resolve, reject) => {

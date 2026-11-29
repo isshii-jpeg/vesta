@@ -1,3 +1,4 @@
+import { parseDisplayConfig } from '@/lib/display';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
@@ -138,6 +139,7 @@ export default async function PlayersListPage() {
                       contentKey={preview.fingerprint ?? ''}
                       items={preview.items}
                       wbgt={preview.wbgt}
+                      aspect={preview.aspect}
                     />
                   )}
                 </div>
@@ -155,6 +157,8 @@ export default async function PlayersListPage() {
                         {p.location ? `${p.name} · ` : ''}
                         {p.area ? `${p.area} · ` : ''}
                         {p.type} · ティア {TIER_LABEL[p.tier]}
+                        {parseDisplayConfig(p.displayJson).configured &&
+                          ` · ${parseDisplayConfig(p.displayJson).aspect}`}
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-wrap justify-end gap-1">

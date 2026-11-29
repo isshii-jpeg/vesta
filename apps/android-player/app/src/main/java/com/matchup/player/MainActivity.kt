@@ -249,6 +249,26 @@ class MainActivity : Activity() {
 
     // ── JS から呼ばれる ──
     private inner class MatchUpBridge {
+        // 管理画面の「画面設定」で決めた向き (LANDSCAPE / PORTRAIT / REVERSE_LANDSCAPE / REVERSE_PORTRAIT)。
+        // 現地の回転ボタンで選んだ向きはこれで上書きされる (同じく SharedPreferences に保存)。
+        @JavascriptInterface
+        fun setOrientation(name: String) {
+            val next = when (name) {
+                "PORTRAIT" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                "REVERSE_LANDSCAPE" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                "REVERSE_PORTRAIT" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                "LANDSCAPE" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                else -> return
+            }
+            runOnUiThread {
+                if (requestedOrientation == next) return@runOnUiThread
+                Log.i(TAG, "setOrientation from JS: $name")
+                requestedOrientation = next
+                prefs.edit().putInt(PREFS_ORIENTATION, next).apply()
+                rotateBtn.text = orientationLabel(next)
+            }
+        }
+
         @JavascriptInterface
         fun applySchedule(scheduleJson: String) {
             Log.i(TAG, "applySchedule from JS: $scheduleJson")

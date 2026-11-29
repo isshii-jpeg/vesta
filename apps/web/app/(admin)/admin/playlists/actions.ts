@@ -3,6 +3,7 @@
 // 処理本体は lib/admin-ops/playlists-core.ts (管理 API の op と共有)。
 // ここでは認証 → FormData/引数の読み取り → core 呼び出し → 画面遷移 だけを行う。
 
+import { setPlaylistItemFitCore } from '@/lib/admin-ops/framing-core';
 import { redirect } from 'next/navigation';
 import type { Transition } from '@prisma/client';
 import { requireAdmin, requireGlobalAdmin } from '@/lib/auth';
@@ -77,4 +78,10 @@ export async function updatePlaylistItem(
 ) {
   const user = await requireAdmin();
   await updatePlaylistItemCore(user, playlistId, itemId, patch);
+}
+
+// 行ごとのはめ方 (fit) の上書き。null で素材の設定に戻す。
+export async function setPlaylistItemFit(playlistId: string, itemId: string, fit: string | null) {
+  const user = await requireAdmin();
+  await setPlaylistItemFitCore(user, playlistId, itemId, fit);
 }
