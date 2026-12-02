@@ -50,6 +50,7 @@ function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
         { href: '/admin/ads', label: '広告審査' },
         { href: '/admin/ad-insertion', label: '広告挿入' },
         { href: '/admin/advertisers', label: '広告主' },
+        { href: '/admin/lead-qr', label: '広告主募集 QR' },
       ],
     });
     sections.push({
