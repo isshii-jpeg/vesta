@@ -47,7 +47,8 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // _next/static, _next/image, favicon, /api/player (端末APIキー認証で別途処理) を除く
-    '/((?!_next/static|_next/image|favicon.ico|api/player|player|privacy).*)',
+    // _next/static, _next/image, favicon, /api/player (端末APIキー認証で別途処理) を除く。
+    // /q/ (QR の計測リダイレクト) と /f/ (広告主募集フォーム) はログイン不要の公開ページ
+    '/((?!_next/static|_next/image|favicon.ico|api/player|player|privacy|q/|f/).*)',
   ],
 };

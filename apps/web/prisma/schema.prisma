@@ -141,6 +141,7 @@ enum AuditAction {
   AD_INSERTION_CHANGED // 運営広告の挿入設定 (頻度ルール/挿入プール/契約除外) の変更。meta.op で区別
   AD_BREAKS_CHANGED // 長尺動画の CM 位置 (手動指定 / 自動に戻す / 再解析) の変更
   AD_FRAMING_CHANGED // 素材のはめ方 (fit・切り取り・背景) と対象の向きの変更
+  LEAD_QR_CHANGED // 広告主募集のフォーム / QR の作成・変更・削除 (meta.op で区別)
   // 2段階認証 (グローバル管理者は必須)
   MFA_ENROLLED // 2段階認証の登録 (meta.method)
   MFA_VERIFIED // 2段階認証の成功
@@ -511,6 +512,7 @@ model Player {
   commands          PlayerCommand[]
   editorAssignments EditorPlayer[]      @relation("PlayerEditors")
   uptimeEvents      PlayerUptimeEvent[]
+  leadQrs           LeadQr[]
 
   @@index([status])
   @@index([mode])
@@ -860,4 +862,129 @@ model AppSetting {
   updatedAt      DateTime @updatedAt
   updatedById    String?
   updatedByEmail String?
+}
+
+// ─────────────────────────────────────────────────────────────
+// 広告主募集 (運営が出す「この画面に広告を」の QR と申し込みフォーム)
+// ─────────────────────────────────────────────────────────────
+//
+// サイネージに出す QR は /q/<code> を指す。そこで読み取りを LeadQrScan に記録してから
+// 申し込みフォーム /f/<slug> (または外部 URL) へリダイレクトする。
+// 読み取り数・申し込み数がそのままサイネージ広告の効果 (=広告実績) になる。
+// グローバル管理者だけが扱う。ロジックは lib/lead-qr.ts。
+
+enum LeadSubmissionStatus {
+  NEW // 未対応
+  CONTACTED // 連絡済み
+  WON // 成約
+  LOST // 見送り
+}
+
+// 申し込みフォーム。項目は fieldsJson (lib/lead-qr.ts の LeadField[]) で自由に組む。
+model LeadForm {
+  id            String   @id @default(cuid())
+  // 公開 URL /f/<slug>
+  slug          String   @unique
+  // 管理画面での呼び名
+  name          String
+  // フォームの見出し・説明 (説明は改行そのまま表示)
+  title         String
+  description   String   @default("")
+  fieldsJson    Json     @default("[]")
+  submitLabel   String   @default("送信する")
+  // 送信後に出す文面
+  thanksMessage String   @default("お申し込みありがとうございます。担当者より 2 営業日以内にご連絡します。")
+  // false の間は /f/<slug> を開いても「受付を終了しました」
+  isOpen        Boolean  @default(true)
+  // 申し込みがあったら知らせる宛先
+  notifyEmails  String[] @default([])
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  qrs         LeadQr[]
+  submissions LeadSubmission[]
+}
+
+// 掲出する QR 1 つ = 計測の単位。掲出先 (全施設 / 施設ごと / チラシ等) ごとに分けて発行すると
+// 流入元別の実績が取れる。
+model LeadQr {
+  id          String   @id @default(cuid())
+  // 短縮コード。/q/<code>
+  code        String   @unique
+  name        String
+  // 掲出先のメモ (例: "全施設サイネージ 2026/12", "渋谷校 受付")
+  placement   String   @default("")
+  // 掲出先の端末 (任意)。施設ごとに QR を分けるときに紐付ける
+  playerId    String?
+  // 遷移先: formId があればフォーム、なければ targetUrl
+  formId      String?
+  targetUrl   String?
+  // false の間は読み取っても記録せず、案内ページを出す
+  isActive    Boolean  @default(true)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  form        LeadForm?        @relation(fields: [formId], references: [id], onDelete: SetNull)
+  player      Player?          @relation(fields: [playerId], references: [id], onDelete: SetNull)
+  scans       LeadQrScan[]
+  submissions LeadSubmission[]
+
+  @@index([formId])
+}
+
+// QR の読み取り 1 回。IP は生では持たず、ソルト付きハッシュだけ持つ。
+model LeadQrScan {
+  id         String   @id @default(cuid())
+  qrId       String
+  scannedAt  DateTime @default(now())
+  // ブラウザに置いた匿名 ID (ユニーク数の集計用)
+  visitorId  String
+  // MOBILE / TABLET / DESKTOP / BOT / UNKNOWN
+  deviceType String
+  // iOS / Android / Windows / macOS / ...
+  os         String
+  // Safari / Chrome / LINE / Instagram / ...
+  browser    String
+  userAgent  String   @default("")
+  ipHash     String?
+  // リンクプレビュー等の自動アクセス。集計からは除く
+  isBot      Boolean  @default(false)
+
+  qr          LeadQr           @relation(fields: [qrId], references: [id], onDelete: Cascade)
+  submissions LeadSubmission[]
+
+  @@index([qrId, scannedAt])
+  @@index([scannedAt])
+}
+
+model LeadSubmission {
+  id         String               @id @default(cuid())
+  formId     String
+  // QR 経由でないとき (URL 直打ち等) は null
+  qrId       String?
+  scanId     String?
+  // { [fieldId]: string | string[] }
+  dataJson   Json                 @default("{}")
+  // 送信時点のフィールド定義 (後でフォームを編集しても当時の項目名で読めるように)
+  fieldsJson Json                 @default("[]")
+  visitorId  String?
+  // 連投よけの数え上げ用 (生 IP は持たない)
+  ipHash     String?
+  deviceType String               @default("UNKNOWN")
+  os         String               @default("")
+  browser    String               @default("")
+  status     LeadSubmissionStatus @default(NEW)
+  memo       String               @default("")
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+
+  form LeadForm    @relation(fields: [formId], references: [id], onDelete: Cascade)
+  qr   LeadQr?     @relation(fields: [qrId], references: [id], onDelete: SetNull)
+  scan LeadQrScan? @relation(fields: [scanId], references: [id], onDelete: SetNull)
+
+  @@index([formId, createdAt])
+  @@index([qrId])
+  @@index([ipHash, createdAt])
 }
