@@ -12,8 +12,8 @@ android {
         // RK3566 サイネージは Android 11 (API 30)。最低を 26 にしておけば余裕
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     // AOSP ベースのサイネージ機は PackageInstaller が v2/v3 単独で

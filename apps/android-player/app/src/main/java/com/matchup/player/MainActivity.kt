@@ -48,6 +48,12 @@ private const val PREFS_NAME = "matchup_player"
 private const val PREFS_ORIENTATION = "orientation"
 private const val ACTION_SCHEDULE_FIRE = "com.matchup.player.ACTION_SCHEDULE_FIRE"
 private const val ALARM_REQUEST_CODE = 1001
+private const val ACTION_WAKE_CHECK = "com.matchup.player.ACTION_WAKE_CHECK"
+private const val WAKE_CHECK_REQUEST_CODE = 1002
+// 営業開始後、本体が起きているかをこの間隔で確かめ直す (起こすのに失敗したときの再試行)
+private const val WAKE_CHECK_INTERVAL_MS = 3 * 60_000L
+// 再試行を続ける長さ。日中にスタッフがテレビを消したのを起こし返し続けないよう、開始直後だけ
+private const val WAKE_CHECK_WINDOW_MS = 60 * 60_000L
 private const val TAG = "MatchUpPlayer"
 
 private val ORIENTATIONS = listOf(
@@ -85,11 +91,33 @@ class MainActivity : Activity() {
     // 現在時刻の状態 (awake / sleep) を即時に画面輝度に反映する。
     private val scheduleReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != ACTION_SCHEDULE_FIRE) return
-            Log.i(TAG, "AlarmManager fired schedule transition")
-            applyCurrentScheduleState()
-            scheduleNextAlarm()
+            when (intent.action) {
+                ACTION_SCHEDULE_FIRE -> {
+                    Log.i(TAG, "AlarmManager fired schedule transition")
+                    applyCurrentScheduleState()
+                    scheduleNextAlarm()
+                    // 営業開始: 本体がスリープしていたら起こし、しばらく起きているか見張る
+                    startWakeWatch("schedule-start")
+                }
+                ACTION_WAKE_CHECK -> {
+                    if (!isAwakeAt(currentSchedule, ZonedDateTime.now())) return
+                    ensureDeviceAwake("wake-check")
+                    if (SystemClock.elapsedRealtime() < wakeCheckUntil) scheduleWakeCheck()
+                }
+            }
         }
+    }
+
+    // 営業開始後の見張りを続ける期限 (elapsedRealtime)
+    private var wakeCheckUntil = 0L
+    private var firstScheduleApplied = false
+
+    // 営業時間内なら本体を起こし、WAKE_CHECK_WINDOW_MS の間は起きているか見張る
+    private fun startWakeWatch(reason: String) {
+        if (!isAwakeAt(currentSchedule, ZonedDateTime.now())) return
+        wakeCheckUntil = SystemClock.elapsedRealtime() + WAKE_CHECK_WINDOW_MS
+        ensureDeviceAwake(reason)
+        scheduleWakeCheck()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -104,7 +132,7 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         applyImmersiveMode()
 
-        val filter = IntentFilter(ACTION_SCHEDULE_FIRE)
+        val filter = IntentFilter(ACTION_SCHEDULE_FIRE).apply { addAction(ACTION_WAKE_CHECK) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(scheduleReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -125,7 +153,12 @@ class MainActivity : Activity() {
                 loadWithOverviewMode = true
                 useWideViewPort = true
                 cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = "$userAgentString MatchUpAndroidShell/0.1"
+                val appVersion = try {
+                    packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
+                } catch (_: Exception) {
+                    "0"
+                }
+                userAgentString = "$userAgentString MatchUpAndroidShell/$appVersion"
             }
             webViewClient = object : WebViewClient() {
                 override fun onReceivedError(
@@ -277,6 +310,12 @@ class MainActivity : Activity() {
                 currentSchedule = parsed
                 applyCurrentScheduleState()
                 scheduleNextAlarm()
+                // 起動直後の 1 回だけ、営業開始時と同じ見張りを始める (以降の設定取り直しでは起こさない:
+                // 日中にスタッフがテレビを消したのを毎回起こし返さないため)
+                if (!firstScheduleApplied) {
+                    firstScheduleApplied = true
+                    startWakeWatch("app-start")
+                }
             }
         }
 
@@ -349,9 +388,12 @@ class MainActivity : Activity() {
         setScreenSleeping(!awake)
     }
 
-    // 画面を真っ黒 + KEEP_SCREEN_ON 解除で system のスリープ機構に任せる。
-    // バックライト完全 off は KEYCODE_POWER を投げないと不確実だが、
-    // 商用 root なし運用での最大値はここ (TV 機種によっては実際に off になる)。
+    // 営業時間外は画面を真っ黒 (Web Player 側が黒い幕を出す) + 輝度 0 にするだけで、
+    // 本体はスリープさせない (KEEP_SCREEN_ON を外さない)。
+    // 以前は KEEP_SCREEN_ON を外して system のスリープに任せていたが、Fire TV Stick 等の
+    // HDMI スティックは一度スリープすると、営業開始時に KEEP_SCREEN_ON を付け直しても起きず、
+    // テレビが「信号がありません」のまま + 通信も止まって停止扱いになっていた。
+    // 起きたままにしておけば heartbeat も続くので、停止通知が「本当の通信断」だけになる。
     // 営業時間外で画面を消している最中か (getDeviceState で報告する)
     @Volatile
     private var screenSleeping = false
@@ -362,11 +404,53 @@ class MainActivity : Activity() {
         val attrs = window.attributes
         attrs.screenBrightness = if (sleeping) 0f else -1f
         window.attributes = attrs
-        if (sleeping) {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    // 本体がスリープしていたら起こす。テレビ連動 (HDMI-CEC) が有効なら、
+    // スティックが起きたときにテレビの電源と入力切替も追従する (One Touch Play)。
+    // テレビの電源ボタンで消された等で本体が寝てしまっても、営業開始時にここで戻す。
+    private fun ensureDeviceAwake(reason: String) {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (pm.isInteractive) return
+        Log.i(TAG, "device is asleep during business hours, waking ($reason)")
+        try {
+            @Suppress("DEPRECATION")
+            val wl = pm.newWakeLock(
+                PowerManager.FULL_WAKE_LOCK or
+                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                    PowerManager.ON_AFTER_RELEASE,
+                "MatchUpPlayer:scheduleWake",
+            )
+            wl.acquire(10_000L)
+        } catch (e: Exception) {
+            Log.w(TAG, "wake lock failed", e)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setTurnScreenOn(true)
+            setShowWhenLocked(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+            )
+        }
+    }
+
+    private fun scheduleWakeCheck() {
+        val alarmMgr = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = PendingIntent.getBroadcast(
+            this,
+            WAKE_CHECK_REQUEST_CODE,
+            Intent(ACTION_WAKE_CHECK).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        alarmMgr.setAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            System.currentTimeMillis() + WAKE_CHECK_INTERVAL_MS,
+            pi,
+        )
     }
 
     private fun scheduleNextAlarm() {
