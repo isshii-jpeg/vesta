@@ -825,6 +825,8 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
           clientConfigOkAt: configOkAtRef.current?.toISOString() ?? null,
           clientBootedAt: BOOTED_AT.toISOString(),
           clientState,
+          // このバンドルの版。サーバの版と違えば RELOAD が返ってくる (lib/player-auto-reload.ts)
+          buildId: process.env.NEXT_PUBLIC_PLAYER_BUILD_ID || null,
         }),
       });
       if (res.ok) {

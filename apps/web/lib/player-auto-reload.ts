@@ -4,8 +4,10 @@
 // その時オフラインだった端末には 15 分で期限切れになって届かない (heartbeat の EXPIRED 処理)。
 // そこで heartbeat の中身から「古い Player か」を判定し、有効なときは RELOAD を積む。
 //
-// 判定: 新しい Player は heartbeat に必ず clientState と clientBootedAt を載せる。
-//       どちらも無ければ、それより前のバージョン。
+// 判定: Player は heartbeat に自分の版 (buildId、lib/build-id.ts) を載せる。
+//       今のデプロイの版と違えば古い。デプロイ後、表示中の端末はこれで新しい版に追いつく。
+//       版を送ってこない (buildId 導入前の) Player も古い扱い。
+//       ローカル開発など版が取れない環境では、以前の判定 (clientState も clientBootedAt も無い) だけ。
 // 安全装置:
 //   - 既定は無効。グローバル管理者が管理画面 (端末一覧) か op players_set_auto_reload で有効にする
 //   - 同じ端末に 30 分以内に RELOAD (誰が積んだものでも) があれば積まない
@@ -15,14 +17,25 @@
 import { prisma } from './prisma';
 import { getSetting, readSetting, writeSetting } from './app-settings';
 import type { AuthedUser } from './auth';
+import { PLAYER_BUILD_ID } from './build-id';
 
 export const AUTO_RELOAD_ACTOR = 'system:auto-reload';
 const RECENT_RELOAD_MS = 30 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const MAX_AUTO_RELOADS_PER_DAY = 3;
 
-export function isOutdatedHeartbeat(body: { clientState?: unknown; clientBootedAt?: unknown }): boolean {
-  return body.clientState === undefined && body.clientBootedAt === undefined;
+export function isOutdatedHeartbeat(body: {
+  clientState?: unknown;
+  clientBootedAt?: unknown;
+  buildId?: string | null;
+}): boolean {
+  if (body.clientState === undefined && body.clientBootedAt === undefined) return true;
+  return isOutdatedBuild(body.buildId);
+}
+
+export function isOutdatedBuild(clientBuildId: string | null | undefined): boolean {
+  if (!PLAYER_BUILD_ID) return false;
+  return clientBuildId !== PLAYER_BUILD_ID;
 }
 
 // heartbeat から呼ぶ。積んだら true
@@ -58,7 +71,7 @@ export type AutoReloadStatus = {
   onlyWhileSleeping: boolean;
   updatedAt: string | null;
   updatedByEmail: string | null;
-  // 直近 10 分に通信があり、新しい Player の詳細状態が届いていない端末
+  // 直近 10 分に通信があり、今のデプロイより古い版の Player で動いている端末
   outdatedOnline: { id: string; name: string; lastSeenAt: string | null }[];
   // 一度も新しい Player になっていない端末 (オフライン含む)
   neverUpdatedCount: number;
@@ -69,14 +82,16 @@ export async function getAutoReloadStatus(): Promise<AutoReloadStatus> {
   const rec = await readSetting('players.autoReloadOutdated');
   const now = Date.now();
   const players = await prisma.player.findMany({
-    select: { id: true, name: true, lastSeenAt: true, clientStateAt: true },
+    select: { id: true, name: true, lastSeenAt: true, clientStateAt: true, clientBuildId: true },
   });
   const outdatedOnline = players
     .filter(
       (p) =>
         p.lastSeenAt &&
         now - p.lastSeenAt.getTime() < 10 * 60 * 1000 &&
-        (!p.clientStateAt || p.lastSeenAt.getTime() - p.clientStateAt.getTime() > 5 * 60 * 1000),
+        (!p.clientStateAt ||
+          p.lastSeenAt.getTime() - p.clientStateAt.getTime() > 5 * 60 * 1000 ||
+          isOutdatedBuild(p.clientBuildId)),
     )
     .map((p) => ({ id: p.id, name: p.name, lastSeenAt: p.lastSeenAt?.toISOString() ?? null }));
   const autoReloadsLast24h = await prisma.playerCommand.count({
