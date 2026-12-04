@@ -24,6 +24,12 @@ import type { PlayerDownAlertSetting } from './app-settings';
 import { EMAIL_NOT_CONFIGURED_REASON, isEmailConfigured, sendEmail } from './email';
 import { formatJst } from './ad-insertion';
 import type { AuthedUser } from './auth';
+import {
+  DIAGNOSIS_CONFIDENCE_LABEL,
+  DIAGNOSIS_SIDE_LABEL,
+  diagnoseMany,
+  type Diagnosis,
+} from './player-down-diagnosis';
 
 import { DOWN_KIND_LABEL, type DownKind } from './player-down-alert-shared';
 export { DOWN_KIND_LABEL, type DownKind };
@@ -46,7 +52,7 @@ export function detectDown(p: Player, now: Date): Detection {
   return { shouldBeOn, kind: null, detail: '' };
 }
 
-type AlertRow = { player: Player; kind: DownKind; detail: string; since: Date };
+type AlertRow = { player: Player; kind: DownKind; detail: string; since: Date; diagnosis?: Diagnosis };
 
 export type RunResult = {
   enabled: boolean;
@@ -109,6 +115,18 @@ export async function runPlayerDownAlerts(now: Date = new Date()): Promise<RunRe
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://vesta-web-phi.vercel.app';
   let error: string | undefined;
 
+  // 原因の見立て (当社側か先方側か)。失敗しても通知自体は送る
+  const diag = await diagnoseMany(toAlert, now, players).catch(() => new Map<string, Diagnosis>());
+  for (const r of toAlert) r.diagnosis = diag.get(r.player.id);
+  if (recoveryToSend.length > 0) {
+    // 復旧後の状態 (起動し直したか) を見るので、最新の行を読み直す
+    const fresh = await prisma.player.findMany({ where: { id: { in: recoveryToSend.map((r) => r.player.id) } } });
+    const byId = new Map(fresh.map((p) => [p.id, p]));
+    const rows = recoveryToSend.map((r) => ({ ...r, player: byId.get(r.player.id) ?? r.player }));
+    const rdiag = await diagnoseMany(rows, now, players, { recovery: true }).catch(() => new Map<string, Diagnosis>());
+    for (const r of recoveryToSend) r.diagnosis = rdiag.get(r.player.id);
+  }
+
   if (toAlert.length > 0) {
     const mail = renderDownMail(toAlert, now, siteUrl);
     const r = await sendEmail({ to: setting.emails, ...mail });
@@ -138,6 +156,35 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
+function diagnosisText(d: Diagnosis | undefined): string[] {
+  if (!d) return [];
+  return [
+    `  原因の見立て: ${DIAGNOSIS_SIDE_LABEL[d.side]} (${DIAGNOSIS_CONFIDENCE_LABEL[d.confidence]})`,
+    `    ${d.headline}`,
+    '  根拠:',
+    ...d.reasons.map((x) => `    ・${x}`),
+    '  対応:',
+    ...d.actions.map((x) => `    ・${x}`),
+  ];
+}
+
+const SIDE_COLOR = { OURS: '#b42318', SITE: '#175cd3', UNKNOWN: '#667085' } as const;
+
+function diagnosisHtmlBlock(d: Diagnosis | undefined): string {
+  if (!d) return '';
+  return `<div style="margin-top:6px;padding:8px 10px;background:#f9fafb;border-left:3px solid ${SIDE_COLOR[d.side]}">
+<div><b style="color:${SIDE_COLOR[d.side]}">原因の見立て: ${esc(DIAGNOSIS_SIDE_LABEL[d.side])}</b> <span style="color:#777">(${esc(DIAGNOSIS_CONFIDENCE_LABEL[d.confidence])})</span></div>
+<div style="margin-top:2px">${esc(d.headline)}</div>
+<div style="margin-top:6px;color:#555">根拠</div><ul style="margin:2px 0 0 18px;padding:0;color:#444">${d.reasons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+<div style="margin-top:6px;color:#555">対応</div><ul style="margin:2px 0 0 18px;padding:0;color:#444">${d.actions.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+</div>`;
+}
+
+function diagnosisHtmlRow(d: Diagnosis | undefined, colspan: number): string {
+  if (!d) return '';
+  return `\n<tr><td colspan="${colspan}" style="padding:0 10px 10px">${diagnosisHtmlBlock(d)}</td></tr>`;
+}
+
 function placeLabel(p: Player): string {
   return [p.location, p.area].filter(Boolean).join(' / ');
 }
@@ -159,11 +206,12 @@ export function renderDownMail(rows: AlertRow[], now: Date, siteUrl: string) {
         `■ ${r.player.name}${placeLabel(r.player) ? ` (${placeLabel(r.player)})` : ''}`,
         `  状態: ${DOWN_KIND_LABEL[r.kind]} — ${r.detail}`,
         `  検知: ${formatJst(r.since)} から約 ${minutesSince(r.since, now)} 分`,
+        ...diagnosisText(r.diagnosis),
         `  ${siteUrl}/admin/players/${r.player.id}`,
       ].join('\n'),
     ),
     '',
-    'オフラインは電源 OFF とネットワーク断の区別がつきません。現地で電源・回線をご確認ください。',
+    '原因の見立ては、止まる直前の端末の状態・他の端末の様子・過去 7 日の履歴からの推定です。',
     '同じ停止についての通知はこの 1 回だけです (復旧したら別途お知らせします)。',
   ].join('\n');
   const html = `<div style="font-family:sans-serif;font-size:14px;line-height:1.6;color:#222">
@@ -176,11 +224,11 @@ ${rows
 <td style="padding:6px 10px"><a href="${esc(siteUrl)}/admin/players/${esc(r.player.id)}">${esc(r.player.name)}</a>${placeLabel(r.player) ? `<br><span style="color:#777">${esc(placeLabel(r.player))}</span>` : ''}</td>
 <td style="padding:6px 10px"><b style="color:#b42318">${esc(DOWN_KIND_LABEL[r.kind])}</b><br><span style="color:#777">${esc(r.detail)}</span></td>
 <td style="padding:6px 10px">${esc(formatJst(r.since))}<br><span style="color:#777">約 ${minutesSince(r.since, now)} 分</span></td>
-</tr>`,
+</tr>${diagnosisHtmlRow(r.diagnosis, 3)}`,
   )
   .join('\n')}
 </table>
-<p style="color:#777;font-size:12px">オフラインは電源 OFF とネットワーク断の区別がつきません。現地で電源・回線をご確認ください。<br>同じ停止についての通知はこの 1 回だけです (復旧したら別途お知らせします)。</p>
+<p style="color:#777;font-size:12px">原因の見立ては、止まる直前の端末の状態・他の端末の様子・過去 7 日の履歴からの推定です。<br>同じ停止についての通知はこの 1 回だけです (復旧したら別途お知らせします)。</p>
 </div>`;
   return { subject, text, html };
 }
@@ -188,8 +236,11 @@ ${rows
 export function renderRecoveryMail(rows: AlertRow[], now: Date, siteUrl: string) {
   const subject =
     rows.length === 1 ? `【復旧】${rows[0]!.player.name} が復旧しました` : `【復旧】${rows.length} 台の端末が復旧しました`;
-  const lines = rows.map(
-    (r) => `■ ${r.player.name} — ${formatJst(r.since)} から約 ${minutesSince(r.since, now)} 分停止 (${DOWN_KIND_LABEL[r.kind]})`,
+  const lines = rows.map((r) =>
+    [
+      `■ ${r.player.name} — ${formatJst(r.since)} から約 ${minutesSince(r.since, now)} 分停止 (${DOWN_KIND_LABEL[r.kind]})`,
+      ...diagnosisText(r.diagnosis),
+    ].join('\n'),
   );
   const text = [`停止通知を送った端末が復旧しました (${formatJst(now)} 時点)。`, '', ...lines, '', `${siteUrl}/admin/players`].join('\n');
   const html = `<div style="font-family:sans-serif;font-size:14px;line-height:1.6;color:#222">
@@ -197,7 +248,7 @@ export function renderRecoveryMail(rows: AlertRow[], now: Date, siteUrl: string)
 <ul>${rows
     .map(
       (r) =>
-        `<li><a href="${esc(siteUrl)}/admin/players/${esc(r.player.id)}">${esc(r.player.name)}</a> — ${esc(formatJst(r.since))} から約 ${minutesSince(r.since, now)} 分停止 (${esc(DOWN_KIND_LABEL[r.kind])})</li>`,
+        `<li style="margin-bottom:10px"><a href="${esc(siteUrl)}/admin/players/${esc(r.player.id)}">${esc(r.player.name)}</a> — ${esc(formatJst(r.since))} から約 ${minutesSince(r.since, now)} 分停止 (${esc(DOWN_KIND_LABEL[r.kind])})${diagnosisHtmlBlock(r.diagnosis)}</li>`,
     )
     .join('')}</ul>
 </div>`;
