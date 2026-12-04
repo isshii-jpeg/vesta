@@ -84,6 +84,16 @@ export function PlayerRuntime() {
 
 // muted で始めた <video> を有音再生に切り替える。autoplay policy で拒否されたら
 // muted のまま再開する (画面停止より優先)。何度呼んでもよい。
+// Android アプリが 0.3.0 以降か (営業時間外も本体を寝かせず、営業開始時に本体を起こせる版)。
+// アプリは UA に "MatchUpAndroidShell/<versionName>" を付ける (0.3.0 より前は常に "/0.1")。
+function androidShellWakesAtOpen(): boolean {
+  const m = /MatchUpAndroidShell\/(\d+)\.(\d+)/.exec(navigator.userAgent);
+  if (!m) return false;
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  return major > 0 || minor >= 3;
+}
+
 function unmuteVideo(v: HTMLVideoElement) {
   if (!v.muted) return;
   v.muted = false;
@@ -844,7 +854,14 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
         }).MatchUpBridge;
         if (bridge?.applySchedule && data.schedule !== undefined) {
           try {
-            bridge.applySchedule(JSON.stringify(data.schedule));
+            // 0.3.0 より前の Android アプリは、営業時間外に本体のスリープを許可したうえ、
+            // 分を読み落として早く休止に入り (21:30 まで → 21:00)、朝はスリープから起こせない。
+            // そのため Fire TV Stick 等が寝たまま「信号がありません」になる。
+            // 古いアプリには空のスケジュール (= 終日稼働) を渡して本体を寝かせない。
+            // 営業時間外の黒い画面はこの Web Player 側 (sleeping) が出すので見た目は同じ。
+            bridge.applySchedule(
+              androidShellWakesAtOpen() ? JSON.stringify(data.schedule) : '{}',
+            );
           } catch {
             // bridge 呼出失敗時もアプリ側 sleep フラグは別経路で効く
           }
