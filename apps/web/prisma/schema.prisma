@@ -487,6 +487,8 @@ model Player {
   clientStateAt           DateTime?
   // 端末アプリ (Web Player) が最後に起動した時刻。変わったら再起動として PlayerUptimeEvent に残す。
   clientBootedAt          DateTime?
+  // 端末が動かしている Web Player の版 (lib/build-id.ts)。今のデプロイと違えば古い画面のまま
+  clientBuildId           String?
   // 営業時間内の停止通知 (lib/player-down-alert.ts) の状態。cron が書く。
   //   downSince       … 「営業時間内なのにオフライン / 休止」を最初に検知した時刻。正常に戻ったら null
   //   downKind        … 'OFFLINE' | 'NOT_SHOWING'

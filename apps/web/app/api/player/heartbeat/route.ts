@@ -29,6 +29,8 @@ const BodySchema = z
     clientBootedAt: z.string().datetime().nullable().optional(),
     // 画面 ON/OFF・再生位置・キャッシュなどの詳細 (lib/player-client-state.ts)
     clientState: z.unknown().optional(),
+    // 動かしている Web Player の版 (lib/build-id.ts)。古い Player は送ってこない
+    buildId: z.string().max(100).nullable().optional(),
   })
   .partial();
 
@@ -59,6 +61,7 @@ export async function POST(request: Request) {
     clientStateJson?: Prisma.InputJsonValue;
     clientStateAt?: Date;
     clientBootedAt?: Date;
+    clientBuildId?: string | null;
   } = { lastSeenAt: new Date() };
 
   if (body.currentAdId !== undefined) {
@@ -71,6 +74,7 @@ export async function POST(request: Request) {
   if (body.lastError !== undefined) {
     data.lastError = body.lastError;
   }
+  if (body.buildId !== undefined) data.clientBuildId = body.buildId;
   if (body.clientPlaylistId !== undefined) data.clientPlaylistId = body.clientPlaylistId;
   if (body.clientFingerprint !== undefined) data.clientFingerprint = body.clientFingerprint;
   if (body.clientItemCount !== undefined) data.clientItemCount = body.clientItemCount;
@@ -113,6 +117,8 @@ export async function POST(request: Request) {
   const awake = isWithinSchedule(schedule);
 
   // 古い Player なら (設定が有効なとき) RELOAD を積む。積んだものはこの下ですぐ配信される。
+  // 「古い」= 今のデプロイと版が違う (版を送ってこない旧世代も含む)。
+  // デプロイしても表示中の端末は読み込み直すまで前の版のままなので、ここで追いつかせる。
   // 失敗しても heartbeat 本体は返す
   if (isOutdatedHeartbeat(body)) {
     await maybeEnqueueAutoReload(player.id, !awake).catch((e) =>

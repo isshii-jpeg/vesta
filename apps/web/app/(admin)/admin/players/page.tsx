@@ -80,7 +80,8 @@ export default async function PlayersListPage() {
           <div className="min-w-0 flex-1">
             <p className="font-medium">古い Player の自動読み込み直し</p>
             <p className="mt-0.5 text-xs text-neutral-500">
-              古いバージョンのまま動いている端末から通信が来たら RELOAD を送る (同じ端末へは 30 分に 1 回、1 日{' '}
+              デプロイ前の古い画面のまま動いている端末から通信が来たら RELOAD を送り、新しい版に読み込み直させる
+              (同じ端末へは 30 分に 1 回、1 日{' '}
               {MAX_AUTO_RELOADS_PER_DAY} 回まで)。いま古いまま通信中: {autoReload.outdatedOnline.length} 台 /
               まだ一度も更新されていない: {autoReload.neverUpdatedCount} 台 / 直近 24 時間の自動送信:{' '}
               {autoReload.autoReloadsLast24h} 回
