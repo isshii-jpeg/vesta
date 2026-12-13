@@ -50,6 +50,7 @@ import {
 } from '../actions';
 import { displayLoginName } from '@/lib/store-login';
 import { ApiKeyReveal } from './api-key-reveal';
+import { PairingForm } from './pairing-form';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
 import { WbgtConfigForm } from './wbgt-selector';
 import { DisplaySettingsForm, type ReportedScreen } from './display-settings-form';
@@ -1118,7 +1119,13 @@ export default async function PlayerDetailPage({
       {/* APIキー再発行はグローバル管理者のみ */}
       {globalAdmin && (
         <section className="rounded-lg border border-neutral-200 bg-white p-6">
-          <h2 className="text-lg font-semibold">APIキー</h2>
+          <h2 className="text-lg font-semibold">端末のセットアップ (ペアリング)</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            端末のセットアップ画面に出ている 6 桁のコードを入れると、その端末がこの設定で動き出します。
+            鍵は自動で再発行され、それまでこの端末として動いていた画面は切断されます。
+          </p>
+          <PairingForm playerId={player.id} />
+          <h2 className="mt-6 text-lg font-semibold">APIキー</h2>
           <p className="mt-1 text-sm text-neutral-600">
             鍵は発行時に1度だけ表示。紛失した場合は再発行してください (旧鍵は失効します)。
           </p>

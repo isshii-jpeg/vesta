@@ -515,6 +515,7 @@ model Player {
   editorAssignments EditorPlayer[]      @relation("PlayerEditors")
   uptimeEvents      PlayerUptimeEvent[]
   leadQrs           LeadQr[]
+  pairings          PlayerPairing[]
 
   @@index([status])
   @@index([mode])
@@ -989,4 +990,23 @@ model LeadSubmission {
   @@index([formId, createdAt])
   @@index([qrId])
   @@index([ipHash, createdAt])
+}
+
+// 端末のペアリング (長い APIキーを手入力しなくて済むようにする)。
+// 端末のセットアップ画面が POST /api/player/pair で作り、6 桁の code を画面に出す。
+// 管理者が端末ページでその code を入れると playerId が入り、端末が poll で拾った瞬間に
+// その端末の APIキーを再発行して平文を返す (平文は DB に置かない)。短命で、拾われたら消す。
+model PlayerPairing {
+  id             String   @id @default(cuid())
+  // 画面に出す 6 桁。有効な間は一意
+  code           String   @unique
+  // 端末だけが知る poll 用の秘密の SHA-256
+  pollSecretHash String   @unique
+  // 管理者が紐付けた端末。null = まだ待ち
+  playerId       String?
+  player         Player?  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@index([expiresAt])
 }
