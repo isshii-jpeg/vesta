@@ -12,7 +12,7 @@ import { ensureCanManagePlayer, ensureCanEditWbgt } from '@/lib/admin-scope';
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { setAutoReloadCore } from '@/lib/player-auto-reload';
-import { claimPairing } from '@/lib/player-pairing';
+import { claimPairing, issueSetupCode } from '@/lib/player-pairing';
 import {
   parseEmailList,
   sendPlayerDownAlertTest,
@@ -96,6 +96,25 @@ export async function pairPlayer(
     meta: { type: 'PAIRING' },
   });
   return { ok: true, message: '紐付けました。数秒で端末の画面が再生に切り替わります' };
+}
+
+// 現地が好きなときに入力できる 8 桁のセットアップコードを発行する (応急用。鍵の再発行を伴うのでグローバル管理者のみ)。
+export type SetupCodeState = { code: string; expiresAt: string } | { error: string } | null;
+export async function issuePlayerSetupCode(playerId: string): Promise<SetupCodeState> {
+  const user = await requireGlobalAdmin();
+  try {
+    const { code, expiresAt } = await issueSetupCode(playerId);
+    await audit({
+      user,
+      action: 'PLAYER_COMMAND_ISSUED',
+      targetKind: 'player',
+      targetId: playerId,
+      meta: { type: 'SETUP_CODE_ISSUED' },
+    });
+    return { code, expiresAt: expiresAt.toISOString() };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 // 端末削除はグローバル管理者のみ (取り返しがつかない操作)

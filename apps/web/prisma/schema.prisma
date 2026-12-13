@@ -516,6 +516,7 @@ model Player {
   uptimeEvents      PlayerUptimeEvent[]
   leadQrs           LeadQr[]
   pairings          PlayerPairing[]
+  setupCodes        PlayerSetupCode[]
 
   @@index([status])
   @@index([mode])
@@ -1009,4 +1010,27 @@ model PlayerPairing {
   createdAt      DateTime @default(now())
 
   @@index([expiresAt])
+}
+
+// 事前発行のセットアップコード (応急用)。管理者が端末ページで発行して現地に送り、
+// 現地がいつでもセットアップ画面に入力できる (ペアリングと違ってタイミングを合わせなくてよい)。
+// 入力された瞬間にその端末の APIキーを再発行して返す。1 回限り・24 時間で失効。
+model PlayerSetupCode {
+  id        String   @id @default(cuid())
+  // 8 桁コードの SHA-256 (平文は発行時に 1 度だけ表示)
+  codeHash  String   @unique
+  playerId  String
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([playerId])
+}
+
+// セットアップコードの入力失敗 (認証なしで叩けるので、総当たりを全体で絞るための記録)
+model PlayerSetupFailure {
+  id String   @id @default(cuid())
+  at DateTime @default(now())
+
+  @@index([at])
 }

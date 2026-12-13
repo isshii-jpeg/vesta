@@ -50,7 +50,7 @@ import {
 } from '../actions';
 import { displayLoginName } from '@/lib/store-login';
 import { ApiKeyReveal } from './api-key-reveal';
-import { PairingForm } from './pairing-form';
+import { PairingForm, SetupCodeIssuer } from './pairing-form';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
 import { WbgtConfigForm } from './wbgt-selector';
 import { DisplaySettingsForm, type ReportedScreen } from './display-settings-form';
@@ -1125,6 +1125,11 @@ export default async function PlayerDetailPage({
             鍵は自動で再発行され、それまでこの端末として動いていた画面は切断されます。
           </p>
           <PairingForm playerId={player.id} />
+          <p className="mt-5 text-sm text-neutral-600">
+            現地と時間を合わせられないときは、8 桁のセットアップコードを発行して送ってください。
+            現地が端末のセットアップ画面に入力した時点で鍵が再発行され、再生が始まります (24 時間有効・1 回限り)。
+          </p>
+          <SetupCodeIssuer playerId={player.id} />
           <h2 className="mt-6 text-lg font-semibold">APIキー</h2>
           <p className="mt-1 text-sm text-neutral-600">
             鍵は発行時に1度だけ表示。紛失した場合は再発行してください (旧鍵は失効します)。

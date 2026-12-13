@@ -455,6 +455,45 @@ function KeyPrompt({ onSubmit }: { onSubmit: (k: string) => void }) {
   const [paired, setPaired] = useState<string | null>(null);
   const onSubmitRef = useRef(onSubmit);
   onSubmitRef.current = onSubmit;
+  // 管理者が事前発行した 8 桁コード (応急用。現地が好きなときに入れる)
+  const [setupCode, setSetupCode] = useState('');
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const setupDigits = setupCode.replace(/[^0-9]/g, '');
+
+  const redeem = async () => {
+    if (setupDigits.length !== 8 || setupBusy) return;
+    setSetupBusy(true);
+    setSetupError(null);
+    try {
+      const res = await fetch('/api/player/setup-code', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: setupDigits }),
+      });
+      const d = (await res.json().catch(() => ({}))) as {
+        apiKey?: string;
+        playerName?: string;
+        error?: string;
+      };
+      if (!res.ok || !d.apiKey) {
+        setSetupError(d.error ?? `エラー (${res.status})`);
+        return;
+      }
+      const key = d.apiKey;
+      setPaired(d.playerName ?? '端末');
+      setTimeout(() => onSubmitRef.current(key), 1_500);
+    } catch (e) {
+      setSetupError(
+        `サーバに接続できません。ネットワークを確認してください (${
+          e instanceof Error ? e.message : String(e)
+        })`,
+      );
+    } finally {
+      setSetupBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (manual) return;
@@ -543,6 +582,37 @@ function KeyPrompt({ onSubmit }: { onSubmit: (k: string) => void }) {
               {codeText}
             </p>
             {pairError && <p className="text-center text-xs text-brand-300">{pairError}</p>}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void redeem();
+              }}
+              className="space-y-2 border-t border-neutral-800 pt-4"
+            >
+              <p className="text-center text-sm text-neutral-400">
+                管理者から 8 桁のコードが届いている場合は、ここに入力して「開始」
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="0000 0000"
+                  maxLength={12}
+                  value={setupCode}
+                  onChange={(e) => setSetupCode(e.target.value)}
+                  className="block flex-1 rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-center font-mono text-2xl tracking-widest text-white focus:border-brand-600 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={setupDigits.length !== 8 || setupBusy}
+                  className="rounded bg-brand-600 px-5 text-white font-medium hover:bg-brand-700 disabled:opacity-40"
+                >
+                  {setupBusy ? '確認中…' : '開始'}
+                </button>
+              </div>
+              {setupError && <p className="text-center text-xs text-brand-300">{setupError}</p>}
+            </form>
             <button
               type="button"
               onClick={() => setManual(true)}
