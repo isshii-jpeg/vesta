@@ -97,3 +97,76 @@ export async function claimPairing(
   }
   return { ok: true };
 }
+
+// ── 事前発行のセットアップコード (応急用) ─────────────────────────────
+//
+// 管理者が端末ページで発行 → LINE 等で現地へ → 現地が好きなときにセットアップ画面へ入力。
+// 認証なしで入力を試せるので 8 桁 (1 億通り) にし、失敗が続いたら全体で受付を止める。
+
+export const SETUP_CODE_TTL_MS = 24 * 60 * 60_000;
+const SETUP_FAILURE_WINDOW_MS = 10 * 60_000;
+const SETUP_FAILURE_LIMIT = 30;
+
+export function normalizeSetupCode(input: string): string {
+  return input.replace(/[^0-9]/g, '');
+}
+
+// 発行するとこの端末の未使用コードは無効になる (最新の 1 つだけ有効)。
+// 鍵の再発行は入力された時点なので、それまで端末は今の鍵のまま動き続ける。
+export async function issueSetupCode(
+  playerId: string,
+): Promise<{ code: string; expiresAt: Date }> {
+  const expiresAt = new Date(Date.now() + SETUP_CODE_TTL_MS);
+  await prisma.playerSetupCode.deleteMany({
+    where: { OR: [{ playerId }, { expiresAt: { lt: new Date() } }] },
+  });
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const code = String(randomInt(0, 100_000_000)).padStart(8, '0');
+    try {
+      await prisma.playerSetupCode.create({
+        data: { codeHash: hashSecret(code), playerId, expiresAt },
+      });
+      return { code, expiresAt };
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') continue;
+      throw e;
+    }
+  }
+  throw new Error('コードを発行できませんでした。もう一度お試しください');
+}
+
+export type RedeemResult =
+  | { status: 'ok'; apiKey: string; playerName: string }
+  | { status: 'invalid' }
+  | { status: 'throttled' };
+
+export async function redeemSetupCode(rawCode: string): Promise<RedeemResult> {
+  const since = new Date(Date.now() - SETUP_FAILURE_WINDOW_MS);
+  const failures = await prisma.playerSetupFailure.count({ where: { at: { gt: since } } });
+  if (failures >= SETUP_FAILURE_LIMIT) return { status: 'throttled' };
+
+  const code = normalizeSetupCode(rawCode);
+  const row =
+    code.length === 8
+      ? await prisma.playerSetupCode.findUnique({ where: { codeHash: hashSecret(code) } })
+      : null;
+  if (!row || row.expiresAt < new Date()) {
+    await prisma.playerSetupFailure.create({ data: {} });
+    await prisma.playerSetupFailure.deleteMany({ where: { at: { lt: since } } });
+    return { status: 'invalid' };
+  }
+
+  const { plaintext, hash } = generateApiKey();
+  // 1 回限り: 削除できた (= 最初の入力) ときだけ鍵を再発行する
+  const player = await prisma.$transaction(async (tx) => {
+    const del = await tx.playerSetupCode.deleteMany({ where: { id: row.id } });
+    if (del.count !== 1) return null;
+    return tx.player.update({
+      where: { id: row.playerId },
+      data: { apiKeyHash: hash },
+      select: { name: true },
+    });
+  });
+  if (!player) return { status: 'invalid' };
+  return { status: 'ok', apiKey: plaintext, playerName: player.name };
+}
