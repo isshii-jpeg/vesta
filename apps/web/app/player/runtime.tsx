@@ -48,13 +48,48 @@ type RuntimeStatus = {
   lastError: string | null;
 };
 
+// Android アプリ (0.4.0+) は APIキーを WebView の外 (SharedPreferences) にも持つ。
+// WebView のサイトデータは空き容量不足などで丸ごと消されることがあり、
+// localStorage だけだとそのたびにセットアップ画面に戻ってしまうため。
+type KeyBridge = {
+  getSavedApiKey?: () => string;
+  saveApiKey?: (key: string) => void;
+  clearApiKey?: () => void;
+};
+function keyBridge(): KeyBridge | undefined {
+  return (window as unknown as { MatchUpBridge?: KeyBridge }).MatchUpBridge;
+}
+
+function persistApiKey(key: string) {
+  localStorage.setItem(KEY_STORAGE, key);
+  try {
+    keyBridge()?.saveApiKey?.(key);
+  } catch {
+    // 古いアプリ / ブラウザ: localStorage だけ
+  }
+}
+
 export function PlayerRuntime() {
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [booted, setBooted] = useState(false);
 
   useEffect(() => {
-    const stored = localStorage.getItem(KEY_STORAGE);
-    if (stored) setApiKey(stored);
+    let key = localStorage.getItem(KEY_STORAGE);
+    let fromApp: string | null = null;
+    try {
+      fromApp = keyBridge()?.getSavedApiKey?.() || null;
+    } catch {
+      fromApp = null;
+    }
+    if (!key && fromApp?.startsWith('vsk_')) {
+      // サイトデータが消えていた: アプリ側の控えから戻す
+      key = fromApp;
+      localStorage.setItem(KEY_STORAGE, key);
+    } else if (key && key !== fromApp) {
+      // アプリ更新直後など、アプリ側にまだ控えが無い/古い: 写しておく
+      persistApiKey(key);
+    }
+    if (key) setApiKey(key);
     setBooted(true);
   }, []);
 
@@ -64,7 +99,7 @@ export function PlayerRuntime() {
     return (
       <KeyPrompt
         onSubmit={(k) => {
-          localStorage.setItem(KEY_STORAGE, k);
+          persistApiKey(k);
           setApiKey(k);
         }}
       />
@@ -76,6 +111,11 @@ export function PlayerRuntime() {
       apiKey={apiKey}
       onReset={() => {
         localStorage.removeItem(KEY_STORAGE);
+        try {
+          keyBridge()?.clearApiKey?.();
+        } catch {
+          // 無視
+        }
         setApiKey(null);
       }}
     />
@@ -403,17 +443,84 @@ function WbgtOverlay({ payload, step }: { payload: WbgtPayload; step: number }) 
   );
 }
 
+const PAIR_POLL_MS = 3_000;
+
+// セットアップ画面。6 桁のコードを大きく出し、管理画面の端末ページでそれを入れてもらう
+// (lib/player-pairing.ts)。長い APIキーの手入力は「キーを直接入力」から従来どおり可能。
 function KeyPrompt({ onSubmit }: { onSubmit: (k: string) => void }) {
   const [value, setValue] = useState('');
+  const [manual, setManual] = useState(false);
+  const [pairing, setPairing] = useState<{ code: string; pollSecret: string } | null>(null);
+  const [pairError, setPairError] = useState<string | null>(null);
+  const [paired, setPaired] = useState<string | null>(null);
+  const onSubmitRef = useRef(onSubmit);
+  onSubmitRef.current = onSubmit;
+
+  useEffect(() => {
+    if (manual) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let current: { pollSecret: string; expiresAt: number } | null = null;
+
+    const schedule = (ms: number) => {
+      if (!stopped) timer = setTimeout(tick, ms);
+    };
+    async function start() {
+      const res = await fetch('/api/player/pair', { method: 'POST', cache: 'no-store' });
+      if (!res.ok) throw new Error(`pair ${res.status}`);
+      const d = (await res.json()) as { code: string; pollSecret: string; expiresAt: string };
+      current = { pollSecret: d.pollSecret, expiresAt: Date.parse(d.expiresAt) };
+      setPairing({ code: d.code, pollSecret: d.pollSecret });
+      setPairError(null);
+    }
+    async function tick() {
+      try {
+        // 期限の少し前に新しいコードへ差し替える
+        if (!current || Date.now() > current.expiresAt - 30_000) {
+          await start();
+        } else {
+          const res = await fetch('/api/player/pair/poll', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pollSecret: current.pollSecret }),
+          });
+          if (!res.ok) throw new Error(`poll ${res.status}`);
+          const d = (await res.json()) as
+            | { status: 'pending' }
+            | { status: 'expired' }
+            | { status: 'paired'; apiKey: string; playerName: string };
+          if (d.status === 'paired') {
+            stopped = true;
+            setPaired(d.playerName);
+            setTimeout(() => onSubmitRef.current(d.apiKey), 1_500);
+            return;
+          }
+          if (d.status === 'expired') current = null;
+        }
+        setPairError(null);
+        schedule(PAIR_POLL_MS);
+      } catch (e) {
+        setPairError(
+          `サーバに接続できません。ネットワークを確認してください (${
+            e instanceof Error ? e.message : String(e)
+          })`,
+        );
+        schedule(10_000);
+      }
+    }
+    void tick();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [manual]);
+
+  const codeText = pairing ? `${pairing.code.slice(0, 3)} ${pairing.code.slice(3)}` : '--- ---';
+
   return (
     <main className="fixed inset-0 flex items-center justify-center bg-neutral-950 p-6">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (value.startsWith('vsk_')) onSubmit(value.trim());
-        }}
-        className="w-full max-w-md space-y-4 rounded-lg border border-neutral-700 bg-neutral-900 p-6"
-      >
+      <div className="w-full max-w-lg space-y-5 rounded-lg border border-neutral-700 bg-neutral-900 p-8">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/logo-full.png"
@@ -422,25 +529,63 @@ function KeyPrompt({ onSubmit }: { onSubmit: (k: string) => void }) {
           style={{ filter: 'drop-shadow(0 0 8px rgba(255,255,255,0.1))' }}
         />
         <h1 className="text-center text-base font-semibold text-white">Player セットアップ</h1>
-        <p className="text-sm text-neutral-400">
-          管理画面で発行した端末の APIキー (<code>vsk_...</code>) を貼り付けてください。
-          ブラウザに保存され、次回以降は自動起動します。
-        </p>
-        <input
-          type="text"
-          placeholder="vsk_..."
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          className="block w-full rounded border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono text-sm text-white focus:border-brand-600 focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={!value.startsWith('vsk_')}
-          className="w-full rounded bg-brand-600 py-2 text-white font-medium hover:bg-brand-700 disabled:opacity-40"
-        >
-          開始
-        </button>
-      </form>
+
+        {paired ? (
+          <p className="text-center text-lg text-white">
+            「{paired}」として登録しました。まもなく再生を始めます…
+          </p>
+        ) : !manual ? (
+          <>
+            <p className="text-center text-sm text-neutral-400">
+              管理画面の端末ページ →「端末のセットアップ」に、このコードを入力してください
+            </p>
+            <p className="text-center font-mono text-6xl font-bold tracking-widest text-white">
+              {codeText}
+            </p>
+            {pairError && <p className="text-center text-xs text-brand-300">{pairError}</p>}
+            <button
+              type="button"
+              onClick={() => setManual(true)}
+              className="mx-auto block text-xs text-neutral-500 underline"
+            >
+              APIキーを直接入力する
+            </button>
+          </>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (value.trim().startsWith('vsk_')) onSubmit(value.trim());
+            }}
+            className="space-y-4"
+          >
+            <p className="text-sm text-neutral-400">
+              管理画面で発行した端末の APIキー (<code>vsk_...</code>) を貼り付けてください。
+            </p>
+            <input
+              type="text"
+              placeholder="vsk_..."
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              className="block w-full rounded border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono text-sm text-white focus:border-brand-600 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!value.trim().startsWith('vsk_')}
+              className="w-full rounded bg-brand-600 py-2 text-white font-medium hover:bg-brand-700 disabled:opacity-40"
+            >
+              開始
+            </button>
+            <button
+              type="button"
+              onClick={() => setManual(false)}
+              className="mx-auto block text-xs text-neutral-500 underline"
+            >
+              コードで設定する
+            </button>
+          </form>
+        )}
+      </div>
     </main>
   );
 }

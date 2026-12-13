@@ -183,6 +183,32 @@ export async function getStorageQuota(): Promise<StorageQuota | null> {
   }
 }
 
+// Android アプリ (MatchUpBridge.getDeviceState) が報告する実ディスクの空き。
+// ブラウザ / 古いアプリでは null (= quota の確認だけになる)。
+function deviceDiskSpace(): { free: number; total: number } | null {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as unknown as { MatchUpBridge?: { getDeviceState?: () => string } })
+    .MatchUpBridge;
+  if (!bridge?.getDeviceState) return null;
+  try {
+    const s = JSON.parse(bridge.getDeviceState()) as {
+      freeStorageBytes?: number;
+      totalStorageBytes?: number;
+    };
+    if (typeof s.freeStorageBytes !== 'number' || typeof s.totalStorageBytes !== 'number') {
+      return null;
+    }
+    return { free: s.freeStorageBytes, total: s.totalStorageBytes };
+  } catch {
+    return null;
+  }
+}
+
+// キャッシュ後も端末に残しておく空き: 全容量の 15% か 1.5GB の大きい方
+function diskReserveBytes(totalBytes: number): number {
+  return Math.max(totalBytes * 0.15, 1.5e9);
+}
+
 // Cache Storage を「永続」扱いに昇格させる要求。
 // ブラウザ側で自動承諾されるかはエンゲージメント等の判断による。
 // 戻り値は実際の永続化状態。
@@ -302,6 +328,18 @@ async function pumpBackgroundQueue(): Promise<void> {
           `空き容量不足でキャッシュしません (必要 ${Math.round(total / 1e6)}MB / 空き ${Math.round(
             (q.quota - q.usage) / 1e6,
           )}MB)`,
+        );
+      }
+      // ブラウザの quota は端末の実ディスクの空きより大きく出る (ディスクの 6 割など)。
+      // quota いっぱいまで溜めると本体の空きが尽き、OS / WebView がサイトのデータを
+      // localStorage (APIキー) ごと消してしまう。実ディスクの空きに余裕を残す。
+      const disk = deviceDiskSpace();
+      if (total && disk && disk.free - total < diskReserveBytes(disk.total)) {
+        abort.abort();
+        throw new Error(
+          `端末の空き容量に余裕がないためキャッシュしません (必要 ${Math.round(
+            total / 1e6,
+          )}MB / 端末の空き ${Math.round(disk.free / 1e6)}MB)`,
         );
       }
       // 進捗を数えながらそのままディスクへ流す

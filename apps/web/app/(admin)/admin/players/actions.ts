@@ -12,6 +12,7 @@ import { ensureCanManagePlayer, ensureCanEditWbgt } from '@/lib/admin-scope';
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { setAutoReloadCore } from '@/lib/player-auto-reload';
+import { claimPairing } from '@/lib/player-pairing';
 import {
   parseEmailList,
   sendPlayerDownAlertTest,
@@ -74,6 +75,27 @@ export async function rotateApiKey(playerId: string) {
   const user = await requireGlobalAdmin();
   const plaintext = await rotateApiKeyCore(user, playerId);
   redirect(`/admin/players/${playerId}?apiKey=${encodeURIComponent(plaintext)}`);
+}
+
+// 端末のセットアップ画面に出ている 6 桁コードで、この端末に紐付ける (鍵の再発行を伴うのでグローバル管理者のみ)。
+// 紐付け後、端末の次の poll (数秒以内) で鍵が再発行されて端末へ渡る。旧鍵はその時点で失効する。
+export type PairState = { ok: boolean; message: string } | null;
+export async function pairPlayer(
+  playerId: string,
+  _prev: PairState,
+  formData: FormData,
+): Promise<PairState> {
+  const user = await requireGlobalAdmin();
+  const res = await claimPairing(playerId, String(formData.get('code') ?? ''));
+  if (!res.ok) return { ok: false, message: res.error };
+  await audit({
+    user,
+    action: 'PLAYER_COMMAND_ISSUED',
+    targetKind: 'player',
+    targetId: playerId,
+    meta: { type: 'PAIRING' },
+  });
+  return { ok: true, message: '紐付けました。数秒で端末の画面が再生に切り替わります' };
 }
 
 // 端末削除はグローバル管理者のみ (取り返しがつかない操作)

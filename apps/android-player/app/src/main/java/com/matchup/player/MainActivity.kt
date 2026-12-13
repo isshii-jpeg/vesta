@@ -46,6 +46,9 @@ private const val PLAYER_URL = "https://matchup-yuki-ishibashis-projects.vercel.
 private const val ERROR_RELOAD_DELAY_MS = 5_000L
 private const val PREFS_NAME = "matchup_player"
 private const val PREFS_ORIENTATION = "orientation"
+// Web Player の APIキーの控え。WebView のサイトデータ (localStorage) は空き容量不足などで
+// 丸ごと消されることがあるので、アプリ側にも持っておき、消えていたら Web 側がここから戻す。
+private const val PREFS_API_KEY = "api_key"
 private const val ACTION_SCHEDULE_FIRE = "com.matchup.player.ACTION_SCHEDULE_FIRE"
 private const val ALARM_REQUEST_CODE = 1001
 private const val ACTION_WAKE_CHECK = "com.matchup.player.ACTION_WAKE_CHECK"
@@ -282,6 +285,21 @@ class MainActivity : Activity() {
 
     // ── JS から呼ばれる ──
     private inner class MatchUpBridge {
+        @JavascriptInterface
+        fun getSavedApiKey(): String = prefs.getString(PREFS_API_KEY, null) ?: ""
+
+        @JavascriptInterface
+        fun saveApiKey(key: String) {
+            if (!key.startsWith("vsk_")) return
+            // commit: 直後にアプリが落ちても確実に残す
+            prefs.edit().putString(PREFS_API_KEY, key).commit()
+        }
+
+        @JavascriptInterface
+        fun clearApiKey() {
+            prefs.edit().remove(PREFS_API_KEY).commit()
+        }
+
         // 管理画面の「画面設定」で決めた向き (LANDSCAPE / PORTRAIT / REVERSE_LANDSCAPE / REVERSE_PORTRAIT)。
         // 現地の回転ボタンで選んだ向きはこれで上書きされる (同じく SharedPreferences に保存)。
         @JavascriptInterface
