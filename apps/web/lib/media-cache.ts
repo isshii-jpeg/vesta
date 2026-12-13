@@ -72,8 +72,10 @@ export async function getCachedMediaUrl(
     if (!resp.ok) return null;
     const blob = await resp.blob();
     if (blob.size === 0) return null;
-    // Cache Storage に永続化 (容量超過時は put が reject される)
-    if (cache) {
+    // Cache Storage に永続化 (容量に余裕が無ければ保存せず、今回のセッションだけ blob で再生)
+    const refusal = cache ? await cacheRefusalReason(blob.size) : null;
+    if (refusal) console.warn('[media-cache]', adId, refusal);
+    if (cache && !refusal) {
       try {
         await cache.put(
           cacheKeyFor(adId),
@@ -209,6 +211,49 @@ function diskReserveBytes(totalBytes: number): number {
   return Math.max(totalBytes * 0.15, 1.5e9);
 }
 
+// 実ディスクの空きが分からない端末 (古いアプリ / ブラウザ) で、キャッシュに使ってよい上限。
+// quota はディスクの 6 割程度まで出るので、その 3 割 (= ディスクの 2 割弱) に抑える。
+const UNKNOWN_DISK_QUOTA_SHARE = 0.3;
+// 同じく、1 本でこれを超えるものは保存しない (長尺動画はストリーミング再生のまま)
+const UNKNOWN_DISK_MAX_ITEM_BYTES = 1e9;
+// quota すら分からないときは、小さいものだけ保存する
+const UNKNOWN_QUOTA_MAX_ITEM_BYTES = 100e6;
+
+// bytes を新たにキャッシュしてよいか。だめなら理由 (ログ / 画面表示用)、よければ null。
+//
+// 端末の空きを使い切ると、OS / WebView がこのサイトのデータを localStorage (APIキー) ごと
+// 消してしまう (d-tennis 相模原で長尺動画を入れた直後に起きた)。ブラウザの quota は
+// 実ディスクの空きより大きく出るので、quota だけを見て溜めてはいけない。
+async function cacheRefusalReason(bytes: number): Promise<string | null> {
+  const mb = (n: number) => `${Math.round(n / 1e6)}MB`;
+  const q = await getStorageQuota();
+  if (q && q.quota > 0 && q.quota - q.usage < bytes * 1.1) {
+    return `空き容量不足でキャッシュしません (必要 ${mb(bytes)} / 空き ${mb(q.quota - q.usage)})`;
+  }
+  const disk = deviceDiskSpace();
+  if (disk) {
+    // 実ディスクが分かる (Android アプリ): 本体に余裕を残す
+    if (disk.free - bytes < diskReserveBytes(disk.total)) {
+      return `端末の空き容量に余裕がないためキャッシュしません (必要 ${mb(bytes)} / 端末の空き ${mb(disk.free)})`;
+    }
+    return null;
+  }
+  // 実ディスクが分からない: quota の一部だけを使う
+  if (!q || q.quota <= 0) {
+    return bytes > UNKNOWN_QUOTA_MAX_ITEM_BYTES
+      ? `容量が確認できないため大きいメディアはキャッシュしません (${mb(bytes)})`
+      : null;
+  }
+  if (bytes > UNKNOWN_DISK_MAX_ITEM_BYTES) {
+    return `端末の空き容量が確認できないため、1GB を超えるメディアはキャッシュしません (${mb(bytes)})`;
+  }
+  const budget = q.quota * UNKNOWN_DISK_QUOTA_SHARE;
+  if (q.usage + bytes > budget) {
+    return `キャッシュの上限に達しています (使用 ${mb(q.usage)} + ${mb(bytes)} > 上限 ${mb(budget)})`;
+  }
+  return null;
+}
+
 // Cache Storage を「永続」扱いに昇格させる要求。
 // ブラウザ側で自動承諾されるかはエンゲージメント等の判断による。
 // 戻り値は実際の永続化状態。
@@ -320,27 +365,12 @@ async function pumpBackgroundQueue(): Promise<void> {
       if (!resp.ok || !resp.body) throw new Error(`download ${resp.status}`);
       const total = Number(resp.headers.get('content-length') ?? '') || null;
       bg.state.activeTotalBytes = total;
-      // 空き容量の確認 (足りなければ保存しない。再生はストリーミングのまま続く)
-      const q = await getStorageQuota();
-      if (total && q && q.quota > 0 && q.quota - q.usage < total * 1.1) {
+      // 空き容量の確認 (足りなければ保存しない。再生はストリーミングのまま続く)。
+      // サイズが分からないものは、書きながら膨らみ続ける恐れがあるので保存しない。
+      const refusal = total ? await cacheRefusalReason(total) : 'サイズ不明のためキャッシュしません';
+      if (refusal) {
         abort.abort();
-        throw new Error(
-          `空き容量不足でキャッシュしません (必要 ${Math.round(total / 1e6)}MB / 空き ${Math.round(
-            (q.quota - q.usage) / 1e6,
-          )}MB)`,
-        );
-      }
-      // ブラウザの quota は端末の実ディスクの空きより大きく出る (ディスクの 6 割など)。
-      // quota いっぱいまで溜めると本体の空きが尽き、OS / WebView がサイトのデータを
-      // localStorage (APIキー) ごと消してしまう。実ディスクの空きに余裕を残す。
-      const disk = deviceDiskSpace();
-      if (total && disk && disk.free - total < diskReserveBytes(disk.total)) {
-        abort.abort();
-        throw new Error(
-          `端末の空き容量に余裕がないためキャッシュしません (必要 ${Math.round(
-            total / 1e6,
-          )}MB / 端末の空き ${Math.round(disk.free / 1e6)}MB)`,
-        );
+        throw new Error(refusal);
       }
       // 進捗を数えながらそのままディスクへ流す
       const counted = resp.body.pipeThrough(
