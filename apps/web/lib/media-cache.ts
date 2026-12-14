@@ -213,9 +213,9 @@ function diskReserveBytes(totalBytes: number): number {
 
 // 実ディスクの空きが分からない端末 (古いアプリ / ブラウザ) で、キャッシュに使ってよい上限。
 // quota はディスクの 6 割程度まで出るので、その 3 割 (= ディスクの 2 割弱) に抑える。
+// 1 本ごとの大きさは制限しない: 以前 1GB 超を一律に保存しなかったら、長尺動画が毎回
+// ストリーミングになり、Fire TV Stick では読み込みが追いつかず黒画面のままになった (相模原)。
 const UNKNOWN_DISK_QUOTA_SHARE = 0.3;
-// 同じく、1 本でこれを超えるものは保存しない (長尺動画はストリーミング再生のまま)
-const UNKNOWN_DISK_MAX_ITEM_BYTES = 1e9;
 // quota すら分からないときは、小さいものだけ保存する
 const UNKNOWN_QUOTA_MAX_ITEM_BYTES = 100e6;
 
@@ -243,9 +243,6 @@ async function cacheRefusalReason(bytes: number): Promise<string | null> {
     return bytes > UNKNOWN_QUOTA_MAX_ITEM_BYTES
       ? `容量が確認できないため大きいメディアはキャッシュしません (${mb(bytes)})`
       : null;
-  }
-  if (bytes > UNKNOWN_DISK_MAX_ITEM_BYTES) {
-    return `端末の空き容量が確認できないため、1GB を超えるメディアはキャッシュしません (${mb(bytes)})`;
   }
   const budget = q.quota * UNKNOWN_DISK_QUOTA_SHARE;
   if (q.usage + bytes > budget) {
