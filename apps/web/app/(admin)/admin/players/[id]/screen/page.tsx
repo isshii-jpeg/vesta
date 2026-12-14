@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/auth';
 import { ScreenViewerClient } from './viewer-client';
+import { getScreenPlayback } from '@/lib/screen-playback';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,13 +29,14 @@ export default async function PlayerScreenPage({
         <h1 className="mt-2 text-2xl font-bold">画面表示</h1>
         <p className="mt-1 text-sm text-neutral-600">
           Player の WebView を 20 秒間隔でキャプチャし、ここに反映します。
-          動画再生中はハードウェアアクセラレーション領域が黒く写ることがあります。
+          動画はスクリーンショットに写らない (黒くなる) ため、動画の再生中は代わりに再生中の動画と再生位置を表示します。
         </p>
       </div>
 
       <ScreenViewerClient
         playerId={player.id}
         initialLastCapturedAt={player.lastScreenshotAt?.toISOString() ?? null}
+        initialPlayback={await getScreenPlayback(player.id)}
       />
     </div>
   );
