@@ -34,6 +34,7 @@ import { AutoRefresh } from '@/components/auto-refresh';
 import {
   updatePlayerMode,
   rotateApiKey,
+  adoptPlayerKey,
   deletePlayer,
   updatePlayerAssignment,
   updatePlayerSchedule,
@@ -51,6 +52,7 @@ import {
 import { displayLoginName } from '@/lib/store-login';
 import { ApiKeyReveal } from './api-key-reveal';
 import { PairingForm, SetupCodeIssuer } from './pairing-form';
+import { listRecentUnknownKeys } from '@/lib/unknown-player-key';
 import { PlaylistSlotsEditor } from './playlist-slots-editor';
 import { WbgtConfigForm } from './wbgt-selector';
 import { DisplaySettingsForm, type ReportedScreen } from './display-settings-form';
@@ -1130,6 +1132,7 @@ export default async function PlayerDetailPage({
             現地が端末のセットアップ画面に入力した時点で鍵が再発行され、再生が始まります (24 時間有効・1 回限り)。
           </p>
           <SetupCodeIssuer playerId={player.id} />
+          <UnknownKeys playerId={player.id} />
           <h2 className="mt-6 text-lg font-semibold">APIキー</h2>
           <p className="mt-1 text-sm text-neutral-600">
             鍵は発行時に1度だけ表示。紛失した場合は再発行してください (旧鍵は失効します)。
@@ -1218,5 +1221,50 @@ function CommandSubmitButton({ label, desc }: { label: string; desc: string }) {
         <span className="mt-0.5 text-[10px] text-neutral-500">{desc}</span>
       </div>
     </SubmitButton>
+  );
+}
+
+// 登録されていないキーで接続してきている端末 (直近 24 時間)。「APIキーが無効です」で止まった
+// 端末を、現地の操作なしでこの端末として登録し直すためのもの。
+async function UnknownKeys({ playerId }: { playerId: string }) {
+  const rows = await listRecentUnknownKeys();
+  if (rows.length === 0) return null;
+  const fmt = (d: Date) => d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
+  return (
+    <div className="mt-6 rounded-md border border-amber-300 bg-amber-50 p-4">
+      <h3 className="font-semibold text-amber-900">登録されていないキーで接続している端末</h3>
+      <p className="mt-1 text-sm text-amber-800">
+        「APIキーが無効です」のまま止まっている端末です。この端末のものなら「この端末として登録」を押すと、
+        端末が今持っているキーがそのまま有効になり、1 分ほどで再生に戻ります (この端末のそれまでのキーは失効します)。
+        接続元の地域と機種で見分けてください。
+      </p>
+      <ul className="mt-3 space-y-2">
+        {rows.map((r) => (
+          <li
+            key={r.keyHash}
+            className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-200 bg-white p-3 text-sm"
+          >
+            <div className="min-w-0">
+              <div>
+                <span className="font-medium">{r.city ?? '地域不明'}</span>
+                <span className="ml-2 text-neutral-500">{r.ip ?? ''}</span>
+              </div>
+              <div className="text-xs text-neutral-600">
+                最終 {fmt(r.lastSeenAt)} / 初回 {fmt(r.firstSeenAt)} / {r.hits} 回
+              </div>
+              <div className="truncate text-xs text-neutral-500" title={r.userAgent ?? ''}>
+                {r.userAgent ?? ''}
+              </div>
+              <div className="font-mono text-xs text-neutral-400">キー指紋 {r.keyHash.slice(0, 8)}</div>
+            </div>
+            <form action={adoptPlayerKey.bind(null, playerId, r.keyHash)}>
+              <SubmitButton variant="secondary" pendingText="登録中…">
+                この端末として登録
+              </SubmitButton>
+            </form>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
