@@ -1034,3 +1034,19 @@ model PlayerSetupFailure {
 
   @@index([at])
 }
+
+// 登録されていない APIキーで /api/player/* に来たリクエストの記録 (キーのハッシュごと)。
+// 端末の localStorage が古いキーに戻ってしまった等で「APIキーが無効です」になった端末を、
+// 現地の操作なしに救うため: 管理者が端末ページでこのハッシュをその端末のキーとして登録できる。
+model UnknownPlayerKey {
+  keyHash     String   @id
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  hits        Int      @default(1)
+  ip          String?
+  // Vercel の x-vercel-ip-city (例: "Sagamihara")。端末の見分けに使う
+  city        String?
+  userAgent   String?
+
+  @@index([lastSeenAt])
+}

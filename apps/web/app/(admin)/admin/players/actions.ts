@@ -13,6 +13,7 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { setAutoReloadCore } from '@/lib/player-auto-reload';
 import { claimPairing, issueSetupCode } from '@/lib/player-pairing';
+import { adoptUnknownKey } from '@/lib/unknown-player-key';
 import {
   parseEmailList,
   sendPlayerDownAlertTest,
@@ -115,6 +116,21 @@ export async function issuePlayerSetupCode(playerId: string): Promise<SetupCodeS
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+// 登録されていないキーで接続してきている端末を、この端末として登録する (グローバル管理者のみ)。
+// 端末が今持っているキーがそのまま有効になり、この端末のそれまでのキーは失効する。
+export async function adoptPlayerKey(playerId: string, keyHash: string) {
+  const user = await requireGlobalAdmin();
+  await adoptUnknownKey(playerId, keyHash);
+  await audit({
+    user,
+    action: 'PLAYER_COMMAND_ISSUED',
+    targetKind: 'player',
+    targetId: playerId,
+    meta: { type: 'ADOPT_UNKNOWN_KEY', keyHashPrefix: keyHash.slice(0, 8) },
+  });
+  revalidatePath(`/admin/players/${playerId}`);
 }
 
 // 端末削除はグローバル管理者のみ (取り返しがつかない操作)
