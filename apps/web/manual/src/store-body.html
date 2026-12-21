@@ -1,0 +1,413 @@
+<!--
+  店舗用マニュアル (お客様向け) の本文。build.mjs が manual.html の <!-/-BODY-/-> の間をこれに差し替える。
+  読み手は本部と店舗の方、テレビの前で作業する方 (= お客様)。社内の役割・権限・技術用語は書かない。
+  運営のことは「MatchUp サポート」と書く。
+-->
+
+<!-- ================= はじめに ================= -->
+<section class="chapter r-intro" id="intro">
+  <div class="ch-head"><div class="num"></div><div class="kicker">INTRODUCTION</div><h1>はじめに</h1></div>
+  <p class="lead">MatchUp は、店舗のテレビに告知の画像や動画を流すサービスです。パソコンやスマートフォンの管理画面から、流す内容をいつでも変えられます。この冊子では、店舗での毎日の操作と、テレビまわりの扱い方、困ったときの対処をまとめています。</p>
+
+  <h2 id="who">ご利用いただく方</h2>
+  <table>
+    <thead><tr><th>ご利用になる方</th><th>主にすること</th><th>ログイン</th></tr></thead>
+    <tbody>
+      <tr><td>本部の管理者</td><td>各店舗のテレビの設定、全店で流す内容の管理、店舗用アカウントの発行</td><td>メールアドレスとパスワード</td></tr>
+      <tr><td>店舗管理者</td><td>自店舗のテレビに告知を出す、流れる順番を変える</td><td>ログインID とパスワード</td></tr>
+      <tr><td>現地で作業する方</td><td>テレビとリモコンの操作、初めての設定</td><td>ログインは不要です</td></tr>
+    </tbody>
+  </table>
+  <p>どなたも、まず次の「簡単ガイド」をご覧ください。日常の操作はそれだけで足ります。</p>
+
+  <h2 id="words">この冊子で使う言葉</h2>
+  <table>
+    <thead><tr><th>言葉</th><th>意味</th></tr></thead>
+    <tbody>
+      <tr><td>端末</td><td>テレビにつないで MatchUp を流している機器 (Fire TV スティックなど)。管理画面ではテレビ 1 台ごとに「端末」として表示されます</td></tr>
+      <tr><td>アセット</td><td>テレビに流す画像と動画のことです</td></tr>
+      <tr><td>プレイリスト</td><td>流す画像・動画の順番をまとめたリストです</td></tr>
+      <tr><td>今すぐ公開</td><td>画像や動画を選んだテレビにすぐ流す機能です</td></tr>
+      <tr><td>ONLINE / OFFLINE</td><td>端末がインターネットにつながっているか (ONLINE) どうか (OFFLINE) です</td></tr>
+      <tr><td>営業スケジュール</td><td>テレビに映す時間帯です。時間外は画面を自動で消します</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="login">ログインとメニュー</h2>
+  <p>ログイン画面の「メールアドレス または ログインID」に、本部の管理者はメールアドレスを、店舗管理者はログインID (@ の付かない ID) を入れます。「パスワード」を入れて <span class="ui">ログイン</span> を押してください。</p>
+  <figure class="small"><img src="img/c01.jpg" alt=""><figcaption>ログイン画面</figcaption></figure>
+  <p>ログインすると、左にメニューが出ます。スマートフォンでは左上のボタンでメニューが開きます。</p>
+  <table>
+    <thead><tr><th>ご利用になる方</th><th>左メニュー</th></tr></thead>
+    <tbody>
+      <tr><td>本部の管理者</td><td>ダッシュボード / 端末 / プレイリスト / アセット / 熱中症指数 / 店舗管理者</td></tr>
+      <tr><td>店舗管理者</td><td>ダッシュボード / 店舗の端末 / アセット</td></tr>
+    </tbody>
+  </table>
+  <p>この冊子と同じ内容は、左メニュー下の <span class="ui">マニュアル</span> からいつでも開けます。</p>
+  <div class="warn"><p>パスワードはこの冊子に書き込まないでください。忘れたときは、店舗管理者は本部の管理者に、本部の管理者は MatchUp サポートに再設定をご依頼ください。</p></div>
+  <p>画面上のボタンや項目名は <span class="ui">このように</span> 表記しています。画面の例はサンプルです。</p>
+</section>
+
+<!-- ================= 簡単ガイド ================= -->
+<section class="chapter r-intro" id="quick">
+  <div class="ch-head"><div class="num"></div><div class="kicker">QUICK GUIDE</div><h1>簡単ガイド</h1></div>
+  <p class="lead">まずはこのページの手順だけ覚えれば、毎日の運用はできます。詳しい説明は後ろの章をご覧ください。</p>
+
+  <div class="qcard r-editor">
+    <div class="qh"><span class="chip">店舗管理者</span><h2 id="q-editor">告知の画像をテレビに出す</h2></div>
+    <ol class="steps">
+      <li>ログインID とパスワードでログインします。</li>
+      <li>ダッシュボードの「今すぐ公開」で、点線の枠をクリックして画像か動画を選びます。</li>
+      <li>「タイトル」を入れ、画像なら「表示時間」(5〜30 秒) を選びます。</li>
+      <li>「公開先端末」で出したいテレビにチェックを入れ、<span class="ui">🚀 今すぐ公開</span> を押します。1 分ほどでテレビに映ります。</li>
+      <li>やめるときは、ダッシュボード下の「直近の公開」で <span class="ui">× 削除</span> を押します。</li>
+    </ol>
+    <figure><img src="img/l02.jpg" alt=""><figcaption>今すぐ公開: 画像を選んで、出すテレビを選ぶ</figcaption></figure>
+  </div>
+
+  <div class="qcard r-local">
+    <div class="qh"><span class="chip">本部の管理者</span><h2 id="q-local">各店舗のテレビを整える</h2></div>
+    <ol class="steps">
+      <li><span class="ui">今すぐ公開</span> で各店舗に画像や動画を出します (手順は店舗管理者と同じです)。</li>
+      <li><span class="ui">端末</span> → 各テレビの <span class="ui">詳細</span> で、営業スケジュールと画面の向きを確認します。</li>
+      <li>全店で同じ内容を流すときは <span class="ui">プレイリスト</span> で作り、各テレビの「割当 (デフォルト)」で選びます。</li>
+      <li>店舗の方に操作してもらうときは <span class="ui">店舗管理者</span> でアカウントを作り、ログインID とパスワードをお伝えください。</li>
+    </ol>
+  </div>
+
+  <div class="qcard r-site">
+    <div class="qh"><span class="chip">現地で作業する方</span><h2 id="q-site">テレビを初めて設定する</h2></div>
+    <ol class="steps">
+      <li>テレビの電源を入れます。MatchUp が起動し、「Player セットアップ」の画面が出ます。</li>
+      <li>画面に大きく出ている 6 桁の数字を MatchUp サポートに伝えます。または、サポートから届いた 8 桁のコードを入力欄に入れて <span class="ui">開始</span> を押します。</li>
+      <li>「…として登録しました」と出て、数秒後に再生が始まれば完了です。</li>
+    </ol>
+    <figure class="small"><img src="img/p01.jpg" alt=""><figcaption>Player セットアップ画面</figcaption></figure>
+  </div>
+
+  <div class="qcard r-trouble">
+    <div class="qh"><span class="chip">困ったとき</span><h2 id="q-trouble">テレビが映らない・止まったとき</h2></div>
+    <ol class="steps">
+      <li>テレビの電源と入力切替を確認します。テレビの裏の機器 (Fire TV スティックなど) の電源ランプも見てください。</li>
+      <li>店舗のインターネット (Wi-Fi ルーター) が使えるか確認します。止まっていたらルーターの電源を入れ直します。</li>
+      <li>テレビの裏の機器の電源を抜いて 10 秒待ち、挿し直します。1〜2 分で再生に戻ることが多いです。</li>
+      <li>営業時間外なら、画面が黒いのは正常です (自動で消しています)。営業時間内なのに直らないときは、画面に出ている文字をメモして、本部の管理者か MatchUp サポートにご連絡ください (最後の「連絡先」)。</li>
+    </ol>
+    <div class="warn"><p>テレビ側の設定から MatchUp の「データを削除」はしないでください。初めの設定からやり直しになります。</p></div>
+  </div>
+</section>
+
+<!-- ================= 本部の管理者 ================= -->
+<section class="chapter r-local" id="local">
+  <div class="ch-head"><div class="num"></div><div class="kicker">HEADQUARTERS</div><h1>本部の管理者</h1></div>
+  <p class="lead"><span class="who">対象: 本部の管理者</span>本部の管理者は、担当する店舗のテレビの設定と、流す内容の管理を行います。店舗の方が使うアカウント (店舗管理者) の発行もここから行います。</p>
+
+  <h2 id="l-quick">今すぐ公開</h2>
+  <p>ダッシュボードの「今すぐ公開」で、画像や動画を選んだテレビにすぐ流せます。テレビごとに別々に管理されるので、「A 店だけ」「A 店と B 店」のように自由に選べます。</p>
+  <figure><img src="img/l01.jpg" alt=""><figcaption>本部の管理者のダッシュボード</figcaption></figure>
+  <ol class="steps">
+    <li>点線の枠をクリックするか、ファイルをドラッグして入れます (画像は jpg / png / webp、動画は mp4 / webm)。</li>
+    <li>「タイトル」を入れます。画像は「表示時間」を 5 / 10 / 15 / 20 / 30 秒から選びます。動画は最後まで再生されます。</li>
+    <li>「公開先端末」で出したいテレビにチェックを入れます。「エリア」で絞り込んだり、<span class="ui">表示中を全選択/解除</span> でまとめて選んだりできます。</li>
+    <li><span class="ui">🚀 今すぐ公開 (n 台)</span> を押します。完了の表示が出たら、1 分ほどで各テレビに映ります。</li>
+  </ol>
+  <figure><img src="img/l02.jpg" alt=""><figcaption>画像を選んで、出すテレビを選ぶ</figcaption></figure>
+  <p>公開した画像や動画は、下の「直近の公開」に並びます。<span class="ui">× 削除</span> を押すと、すべてのテレビから外れます。右の「あなたの状況」では、つながっているテレビの台数と、公開中の画像・動画の数を確認できます。</p>
+  <figure><img src="img/l03.jpg" alt=""><figcaption>公開の完了と「直近の公開」</figcaption></figure>
+
+  <h2 id="l-players">端末 (テレビ) の一覧</h2>
+  <p>左メニューの <span class="ui">端末</span> で、担当のテレビが一覧で並びます。上の映像は設定から作った見本で、実際のテレビの画面ではありません。</p>
+  <figure><img src="img/k01.jpg" alt=""><figcaption>端末の一覧</figcaption></figure>
+  <ul class="dl">
+    <li><b>ONLINE / OFFLINE</b> — テレビの機器がインターネットにつながっているかどうかです。OFFLINE のときは、機器の電源か店舗の回線をご確認ください。</li>
+    <li><b>配信内容</b> — いま流れているリストと、本数・1 周の長さです。</li>
+    <li><b>最終接続</b> — 最後につながった時刻です。</li>
+  </ul>
+  <p>カードの <span class="ui">詳細</span> を押すと、そのテレビのページが開きます。</p>
+
+  <h2 id="l-detail">テレビごとの設定</h2>
+  <p>テレビのページでは、上から次のことができます。変更はおおむね 1 分以内にテレビに届きます。</p>
+  <figure><img src="img/k02.jpg" alt=""><figcaption>テレビのページ</figcaption></figure>
+  <table>
+    <thead><tr><th>項目</th><th>できること</th></tr></thead>
+    <tbody>
+      <tr><td>リアルタイム状態</td><td>つながっているか、営業中か、いま流れているもの</td></tr>
+      <tr><td>この端末の配信内容</td><td>このテレビだけに流す画像・動画の追加、並べ替え、表示時間の変更、削除</td></tr>
+      <tr><td>設置情報</td><td>テレビの名前、設置場所、エリア (ダッシュボードでの絞り込みに使います)</td></tr>
+      <tr><td>画面設定</td><td>画面の形 (横長・縦長) と、テレビの向き</td></tr>
+      <tr><td>時間帯別プレイリスト</td><td>朝・昼・夜など、時間帯ごとに流す内容を変える</td></tr>
+      <tr><td>割当 (デフォルト)</td><td>時間帯の指定が無いときに流すプレイリスト</td></tr>
+      <tr><td>熱中症指数 (WBGT)</td><td>画面の隅に暑さ指数を出す</td></tr>
+      <tr><td>営業スケジュール</td><td>テレビに映す曜日と時間帯</td></tr>
+      <tr><td>リモート操作</td><td>お店に行かずにテレビを読み込み直す (この章の後半)</td></tr>
+    </tbody>
+  </table>
+
+  <h3>画面設定 (テレビの向き)</h3>
+  <p>テレビを縦に置くときや、画像の形が画面と合わないときに使います。「画面の比率」でテレビの形を、「設置の回転」でテレビの向きを選び、<span class="ui">保存</span> を押します。Fire TV スティックをお使いのテレビは、「回転のさせ方」で「プレイヤー画面ごと回す」を選んでください。</p>
+  <figure><img src="img/k03.jpg" alt=""><figcaption>画面設定</figcaption></figure>
+
+  <h3>営業スケジュール</h3>
+  <p>曜日ごとに、テレビに映す時間を入れて <span class="ui">スケジュールを保存</span> を押します。時間外は画面を自動で消し、時間になると自動で映ります。チェックを外した曜日は終日お休みになります。終わりを 00:00 にすると夜 12 時まで映ります。</p>
+  <figure><img src="img/k04.jpg" alt=""><figcaption>営業スケジュール</figcaption></figure>
+  <div class="tip"><p>年末年始などの休業日は、その曜日のチェックを外しておくと、画面を消したままにできます。</p></div>
+
+  <h3>流れる内容の決まり方</h3>
+  <p>テレビに流れる内容は、次の順で決まります。</p>
+  <ol class="steps">
+    <li>「時間帯別プレイリスト」に当てはまる時間帯があれば、そのプレイリスト。</li>
+    <li>当てはまらなければ「割当 (デフォルト)」のプレイリスト。今すぐ公開を使ったテレビには「この端末の配信内容」が選ばれています。</li>
+    <li>ご契約の内容によっては、合間に MatchUp の広告枠が入ります。</li>
+  </ol>
+  <div class="warn"><p>「割当」を別のプレイリストに切り替えると、今すぐ公開で出した内容は流れなくなります。</p></div>
+  <div class="tip"><p>店舗ごとの告知は「今すぐ公開」、全店共通の内容は「時間帯別プレイリスト」と使い分けるのがおすすめです。</p></div>
+
+  <h2 id="l-playlists">プレイリストとアセット</h2>
+  <p>全店で同じ内容を流すときは、左メニューの <span class="ui">プレイリスト</span> で <span class="ui">+ 新規作成</span> を押して名前を付け、<span class="ui">編集</span> で中身を組みます。行をドラッグすると順番を変えられ、画像は表示秒数を、切り替え方は「カット」か「フェード」を選べます。下の <span class="ui">プレビュー</span> で 1 周分を確認できます。作ったプレイリストは、各テレビの「割当 (デフォルト)」や「時間帯別プレイリスト」で選びます。</p>
+  <p>左メニューの <span class="ui">アセット</span> には、これまでにアップロードした画像と動画がまとまっています。<span class="ui">+ 新規アセットをアップロード</span> で新しく足せます。画面の形と画像の形が違うときは、<span class="ui">はめ方 ›</span> でどこを切り取って映すかを決められます。</p>
+
+  <h2 id="l-remote">リモート操作 (お店に行かずに直す)</h2>
+  <p>テレビのページの下にある「リモート操作」で、テレビの機器を読み込み直せます。押してから 1 分ほどでテレビに届きます。表示がおかしいときは、上から順に試してください。</p>
+  <table>
+    <thead><tr><th>ボタン</th><th>こんなときに</th></tr></thead>
+    <tbody>
+      <tr><td>設定再取得</td><td>変更したのにテレビが古い内容のまま</td></tr>
+      <tr><td>再読込</td><td>表示が崩れている、止まって見える</td></tr>
+      <tr><td>再生リセット</td><td>流れる順番がおかしい (最初から流し直します)</td></tr>
+    </tbody>
+  </table>
+  <p>そのほかのボタン (キャッシュクリア、強制リセット、素材ごと再取得) は、MatchUp サポートからご案内したときにお使いください。テレビが数分映らなくなることがあります。</p>
+  <div class="note"><p>リモート操作の横の <span class="ui">画面表示</span> で、いまテレビに映っている画面を見られます。動画は仕組み上この画面には黒く写りますが、「▶ 動画を再生中」と出ていれば正しく流れています。</p></div>
+
+  <h2 id="l-team">店舗管理者のアカウントを作る</h2>
+  <p>店舗の方に操作してもらうときは、左メニューの <span class="ui">店舗管理者</span> でアカウントを作ります。メールアドレスは不要です。</p>
+  <figure><img src="img/k05.jpg" alt=""><figcaption>店舗管理者の作成</figcaption></figure>
+  <ol class="steps">
+    <li>「ログインID」(例: shibuya01) と「パスワード」(8 文字以上) を決めます。</li>
+    <li>「担当端末」で、その店舗のテレビにチェックを入れます。</li>
+    <li><span class="ui">店舗管理者を作成</span> を押し、ログインID とパスワードを店舗の方にお伝えください。</li>
+  </ol>
+  <p>店舗の方がパスワードを忘れたときは一覧の <span class="ui">パスワード再設定</span>、担当の店舗が変わったときは <span class="ui">担当端末を変更</span> を使います。</p>
+
+  <h2 id="l-ask">MatchUp サポートにご依頼いただくこと</h2>
+  <p>次のことは管理画面からはできません。MatchUp サポートにご連絡ください。</p>
+  <ul class="dl">
+    <li><b>テレビの追加・入れ替え</b> — 新しいテレビの登録や、機器を交換したときの設定</li>
+    <li><b>テレビ・プレイリスト・アセットの削除</b> — 使わなくなったものの整理</li>
+    <li><b>本部の管理者のパスワード再設定</b></li>
+  </ul>
+</section>
+
+<!-- ================= 店舗管理者 ================= -->
+<section class="chapter r-editor" id="editor">
+  <div class="ch-head"><div class="num"></div><div class="kicker">STORE MANAGER</div><h1>店舗管理者</h1></div>
+  <p class="lead"><span class="who">対象: 店舗管理者</span>自店舗のテレビに告知を出したり、流れる順番を変えたりできます。操作できるのは、本部から担当として割り当てられたテレビだけです。</p>
+
+  <h2 id="e-login">ログインと画面</h2>
+  <p>本部から届いた「ログインID」と「パスワード」でログインします。ログイン画面の「メールアドレス または ログインID」には、ID をそのまま入れてください (@ は不要です)。</p>
+  <p>左メニューは 3 つです。</p>
+  <ul class="dl">
+    <li><b>ダッシュボード</b> — 今すぐ公開と、公開中の画像・動画の管理</li>
+    <li><b>店舗の端末</b> — 担当のテレビの状態と、流れる内容の編集</li>
+    <li><b>アセット</b> — アップロードした画像・動画の一覧</li>
+  </ul>
+  <p>パスワードを忘れたときは、本部の管理者に再設定をご依頼ください。</p>
+
+  <h2 id="e-quick">今すぐ公開</h2>
+  <p>画像や動画を、担当のテレビにすぐ流す機能です。</p>
+  <figure><img src="img/s01.jpg" alt=""><figcaption>店舗管理者のダッシュボード</figcaption></figure>
+  <ol class="steps">
+    <li><span class="ui">ダッシュボード</span> の点線の枠をクリックし、画像か動画を選びます (ドラッグでも入れられます)。</li>
+    <li>「タイトル」を入れます。あとで一覧で見分けるための名前です。</li>
+    <li>画像なら「表示時間」を選びます。動画は最後まで再生されます。</li>
+    <li>「公開先端末」で出したいテレビにチェックを入れ、<span class="ui">🚀 今すぐ公開</span> を押します。</li>
+    <li>「…を n 台の端末に公開しました」と出れば完了です。1 分ほどでテレビに映ります。</li>
+  </ol>
+  <p>やめるときは、ダッシュボード下の「直近の公開」で <span class="ui">× 削除</span> を押します。すべてのテレビから外れ、その画像・動画も削除されます。</p>
+
+  <h2 id="e-players">店舗の端末 (流れる内容の編集)</h2>
+  <p><span class="ui">店舗の端末</span> に担当のテレビが並びます。テレビが 1 台だけのときは、そのテレビのページが直接開きます。ONLINE はテレビの機器がつながっていること、「実機が再生中」はいまテレビに映っているものを表します。</p>
+  <figure><img src="img/s02.jpg" alt=""><figcaption>店舗の端末</figcaption></figure>
+  <p><span class="ui">詳細</span> を開くと、「リアルタイム状態」と「この端末の配信内容」があります。</p>
+  <figure><img src="img/s03.jpg" alt=""><figcaption>テレビのページ</figcaption></figure>
+  <p>「再生順」では次のことができます。</p>
+  <ul class="dl">
+    <li><b>並べ替え</b> — 行の左端 (⋮⋮) をドラッグします</li>
+    <li><b>表示秒数</b> — 画像を映す時間を変えます。動画は長さのとおりに流れます</li>
+    <li><b>遷移</b> — 切り替え方を「なし (カット)」か「フェード」から選びます</li>
+    <li><b>はめ方</b> — 画面と画像の形が違うときの映し方を選びます</li>
+    <li><b>削除</b> — このテレビで流すのをやめます (画像・動画そのものは残ります)</li>
+  </ul>
+  <p>下の <span class="ui">アセットを追加</span> で、新しい画像・動画をアップロードしてこのテレビに足せます。<span class="ui">プレビュー</span> では、テレビと同じ順番・秒数で流して確認できます。</p>
+  <figure><img src="img/s04.jpg" alt=""><figcaption>この端末の配信内容</figcaption></figure>
+
+  <h2 id="e-assets">アセットと熱中症指数</h2>
+  <p><span class="ui">アセット</span> の「マイアセット」に、アップロードした画像・動画がまとまっています。<span class="ui">+ 新規アセットをアップロード</span> で新しく足し、<span class="ui">+ プレイリスト</span> でテレビに流す内容に加えられます。</p>
+  <div class="note"><p>アセットそのものの削除はできません。流すのをやめるときは、今すぐ公開の <span class="ui">× 削除</span> か、再生順の <span class="ui">削除</span> をお使いください。</p></div>
+  <figure><img src="img/s05.jpg" alt=""><figcaption>マイアセット</figcaption></figure>
+  <p>本部が許可しているテレビでは、テレビのページに「熱中症指数 (WBGT) オーバーレイ」が出ます。「この端末で表示する」にチェックし、都道府県・表示位置・表示タイミングを選んで <span class="ui">保存</span> を押すと、テレビの隅に暑さ指数が出ます。</p>
+</section>
+
+<!-- ================= テレビの設定と操作 ================= -->
+<section class="chapter r-site" id="site">
+  <div class="ch-head"><div class="num"></div><div class="kicker">TV SETUP</div><h1>テレビの設定と操作</h1></div>
+  <p class="lead"><span class="who">対象: 現地で作業する方 (ログイン不要)</span>テレビとリモコンでの操作をまとめています。管理画面へのログインは要りません。</p>
+
+  <h2 id="p-firetv">Fire TV スティックとリモコン</h2>
+  <p>MatchUp は、テレビの HDMI 端子に挿した Fire TV スティックなどの機器で動いています。機器はテレビの裏にあり、電源は USB ケーブルとアダプタからとっています。</p>
+  <photo src="f01.jpg">テレビの裏に挿した Fire TV スティックと電源ケーブル</photo>
+  <photo src="f02.jpg" class="mid">Fire TV スティックの本体と付属品 (本体・電源アダプタ・USB ケーブル・リモコン)</photo>
+  <div class="pair">
+    <figure class="remote"><remote keys="power=電源 dpad=選ぶ_(上下左右) select=決定 back=戻る home=ホーム vol=音量"></remote><figcaption>リモコンで使うボタン</figcaption></figure>
+    <div>
+      <table>
+        <thead><tr><th>ボタン</th><th>使い方</th></tr></thead>
+        <tbody>
+          <tr><td>方向キー</td><td>入力欄やボタンを選びます。選ばれた所は枠や色が変わります</td></tr>
+          <tr><td>決定 (真ん中)</td><td>選んだボタンを押します。入力欄で押すと、画面にキーボードが出ます</td></tr>
+          <tr><td>戻る</td><td>再生中は何も起きません (うっかり止めてしまわないための仕様です)</td></tr>
+          <tr><td>ホーム</td><td>Fire TV のホーム画面に出てしまいます。押してしまったら下の手順で戻してください</td></tr>
+          <tr><td>電源・音量</td><td>テレビの電源と音量 (テレビによっては使えません)</td></tr>
+        </tbody>
+      </table>
+      <div class="tip"><p>リモコンが効かないときは、電池を替えるか、テレビに向けて 1〜2 メートル以内で押してください。</p></div>
+    </div>
+  </div>
+  <photo src="f03.jpg" class="mid">リモコンの実物</photo>
+
+  <h3>ホーム画面に出てしまったとき</h3>
+  <div class="pair">
+    <figure class="remote"><remote keys="home=ホーム dpad=アプリを選ぶ select=起動する"></remote><figcaption>MatchUp に戻すときのボタン</figcaption></figure>
+    <ol class="steps">
+      <li><span class="ui">ホーム</span> を押して、Fire TV のホーム画面を出します。</li>
+      <li>方向キーで「アプリ」の一覧に移り、MatchUp のアイコンを選びます。</li>
+      <li><span class="ui">決定</span> を押すと、再生に戻ります。</li>
+      <li>見つからないときは、機器の電源ケーブルを抜いて 10 秒待ち、挿し直してください。電源が入ると MatchUp は自動で起動します。</li>
+    </ol>
+  </div>
+  <photo src="f04.jpg">Fire TV のホーム画面で MatchUp を選んでいるところ</photo>
+
+  <h2 id="p-setup">初めての設定</h2>
+  <p>初めて使うときや、設定が消えてしまったときは「Player セットアップ」の画面が出ます。次のどちらかで設定します。</p>
+  <figure class="small"><img src="img/p01.jpg" alt=""><figcaption>Player セットアップ画面</figcaption></figure>
+  <table>
+    <thead><tr><th>方法</th><th>現地ですること</th></tr></thead>
+    <tbody>
+      <tr><td>6 桁の数字を伝える</td><td>画面に大きく出ている 6 桁の数字を、お電話などで MatchUp サポートに伝えます。数秒で自動的に始まります。数字は 15 分ごとに変わります</td></tr>
+      <tr><td>8 桁のコードを入れる</td><td>MatchUp サポートから届いた 8 桁のコードを「0000 0000」の欄に入れて <span class="ui">開始</span> を押します。コードは届いてから 24 時間以内に 1 回だけ使えます</td></tr>
+    </tbody>
+  </table>
+  <p>サポートから別の方法をご案内したときは、その手順に従ってください。</p>
+
+  <h3>リモコンで 8 桁のコードを入れる</h3>
+  <div class="pair">
+    <figure class="remote"><remote keys="dpad=入力欄・開始を選ぶ select=決定"></remote><figcaption>コードを入れるときのボタン</figcaption></figure>
+    <ol class="steps">
+      <li>方向キーで「0000 0000」の入力欄を選び、<span class="ui">決定</span> を押します。画面にキーボードが出ます。</li>
+      <li>方向キーで数字を選んで <span class="ui">決定</span>、を 8 桁分くり返します。間の空白は入れなくて大丈夫です。</li>
+      <li>キーボードの「次へ」か「完了」で閉じ、方向キーで <span class="ui">開始</span> を選んで <span class="ui">決定</span> を押します。</li>
+    </ol>
+  </div>
+  <photo src="f05.jpg">画面のキーボードで 8 桁のコードを入れているところ</photo>
+  <p>「「(テレビの名前)」として登録しました。まもなく再生を始めます…」と出れば完了です。一度設定すれば、電源を入れ直しても設定は残ります。</p>
+
+  <h2 id="p-playing">再生中の画面と状態パネル</h2>
+  <p>設定が終わると、画像や動画を画面いっぱいに順番に流します。右下に小さな ⚙ があり、押すと「Player 状態」というパネルが開きます。</p>
+  <photo src="f06.jpg">店舗に設置して再生しているテレビ</photo>
+  <figure><img src="img/p02.jpg" alt=""><figcaption>再生中の画面</figcaption></figure>
+  <div class="pair">
+    <figure class="remote"><remote keys="dpad=⚙_を選ぶ select=開く・押す"></remote><figcaption>状態パネルを開くときのボタン</figcaption></figure>
+    <div>
+      <p>Fire TV では、再生中に方向キーを押すと右下の ⚙ が選ばれます。そのまま <span class="ui">決定</span> を押すとパネルが開きます。パネルの中のボタンも、方向キーで選んで <span class="ui">決定</span> で押します。</p>
+      <p>閉じるときは、パネル右上の × を選んで <span class="ui">決定</span> を押します。</p>
+    </div>
+  </div>
+  <figure><img src="img/p03.jpg" alt=""><figcaption>Player 状態パネル</figcaption></figure>
+  <photo src="f07.jpg">テレビに Player 状態パネルを出したところ</photo>
+  <table>
+    <thead><tr><th>パネルの表示</th><th>意味</th></tr></thead>
+    <tbody>
+      <tr><td>接続</td><td>ONLINE ならインターネットにつながっています</td></tr>
+      <tr><td>営業</td><td>稼働中 (映す時間) か、休止中 (営業時間外) か</td></tr>
+      <tr><td>再生中</td><td>何本のうち何本目を流しているか</td></tr>
+      <tr><td>最終 config</td><td>最後に新しい内容を受け取った時刻</td></tr>
+      <tr><td>メディアキャッシュ / ストレージ</td><td>機器に保存している画像・動画の量と、空き容量</td></tr>
+    </tbody>
+  </table>
+  <p><span class="ui">config 再取得</span> を押すと、最新の内容をすぐに受け取ります。</p>
+  <div class="warn"><p><span class="ui">キー削除</span> は押さないでください。設定が消えて、初めての設定からやり直しになります。</p></div>
+
+  <h3>画面に出るメッセージ</h3>
+  <table>
+    <thead><tr><th>メッセージ</th><th>意味と対処</th></tr></thead>
+    <tbody>
+      <tr><td>配信待機中...</td><td>流す画像・動画がまだありません。本部の管理者にご連絡ください</td></tr>
+      <tr><td>メディアをダウンロード中...</td><td>画像・動画を受け取っています。そのままお待ちください</td></tr>
+      <tr><td>設定を N 分取得できていません</td><td>インターネットにつながっていません。ルーターをご確認ください。30 分続くと自動で再起動します</td></tr>
+      <tr><td>APIキーが無効です</td><td>MatchUp サポートにご連絡ください。サポート側で直せるので、現地での操作は要りません</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="p-auto">自動で行われること</h2>
+  <ul class="dl">
+    <li><b>電源を入れると自動で再生</b> — 機器の電源が入ると、MatchUp が自動で立ち上がります。</li>
+    <li><b>営業時間外は画面を消す</b> — 画面は黒くなりますが、故障ではありません。電源は入れたままで大丈夫です。</li>
+    <li><b>開店時刻に自動で映る</b> — テレビによっては、テレビの電源も自動で入ります。映らないときはテレビの入力切替をご確認ください。</li>
+    <li><b>画面の向き</b> — テレビの向きは、本部の管理者が管理画面の「画面設定」で変えます。</li>
+  </ul>
+  <div class="warn"><p>テレビ側の設定から MatchUp の「データを削除」はしないでください。初めの設定からやり直しになります。</p></div>
+</section>
+
+<!-- ================= 困ったとき ================= -->
+<section class="chapter r-trouble" id="trouble">
+  <div class="ch-head"><div class="num"></div><div class="kicker">TROUBLESHOOTING</div><h1>困ったとき</h1></div>
+  <p class="lead">よくある症状と対処をまとめました。左から順に試して、直らないときは右の連絡先へご連絡ください。</p>
+
+  <h2 id="t-table">症状別の対処</h2>
+  <table class="trouble">
+    <colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"></colgroup>
+    <thead><tr><th>症状</th><th>まず確かめること</th><th>次にすること</th><th>直らないとき</th></tr></thead>
+    <tbody>
+      <tr><td>テレビが真っ黒・何も映らない</td><td>営業時間外ではないか。テレビの電源と入力切替</td><td>テレビの裏の機器の電源を抜いて 10 秒後に挿し直す</td><td>本部の管理者 / サポート</td></tr>
+      <tr><td>同じ画像のまま・変更が出ない</td><td>1〜2 分待つ</td><td>本部の管理者が「リモート操作」の <span class="ui">設定再取得</span> を押す</td><td>サポート</td></tr>
+      <tr><td>動画が止まる・カクカクする</td><td>店舗のインターネット (ルーター)</td><td>機器の電源を入れ直す</td><td>サポート</td></tr>
+      <tr><td>「Player セットアップ」と 6 桁の数字が出ている</td><td>設定が消えた状態です</td><td>6 桁の数字をメモする</td><td>サポートに数字を伝える</td></tr>
+      <tr><td>「APIキーが無効です」と出ている</td><td>—</td><td>画面の写真を撮る</td><td>サポート (現地での操作は不要)</td></tr>
+      <tr><td>Fire TV のホーム画面になっている</td><td>—</td><td>「テレビの設定と操作」の章の手順で MatchUp に戻す</td><td>本部の管理者</td></tr>
+      <tr><td>管理画面で OFFLINE になっている</td><td>機器の電源と、店舗のインターネット</td><td>ルーターと機器の電源を入れ直す</td><td>サポート</td></tr>
+      <tr><td>画面の向きがおかしい</td><td>—</td><td>本部の管理者が「画面設定」で直す</td><td>サポート</td></tr>
+      <tr><td>管理画面の「画面表示」で黒く見える</td><td>「▶ 動画を再生中」と出ていれば正常です</td><td>実際のテレビも黒いときは、上の「真っ黒」の行へ</td><td>—</td></tr>
+      <tr><td>パスワードを忘れた</td><td>—</td><td>店舗管理者は本部の管理者に依頼</td><td>本部の管理者はサポートに依頼</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="t-facts">知っておくと安心なこと</h2>
+  <ul class="dl">
+    <li><b>変更は 1 分ほどで届きます</b> — 管理画面で変えた内容は、1 分ほどでテレビに映ります。</li>
+    <li><b>営業時間外の黒い画面は正常です</b> — 自動で画面を消しているだけで、時間になると映ります。</li>
+    <li><b>電源は入れたままで大丈夫です</b> — 毎日電源を切る必要はありません。</li>
+    <li><b>長い動画は最初だけ読み込みに時間がかかります</b> — 一度受け取ると、次からはすぐに流れます。</li>
+    <li><b>MatchUp の「データを削除」はしないでください</b> — 初めの設定からやり直しになります。</li>
+  </ul>
+
+  <h2 id="t-contact">連絡先と、連絡するときに伝えること</h2>
+  <p>この冊子を置く店舗で書き込んでおいてください。<b>パスワードは書かないでください。</b></p>
+  <table class="fill">
+    <tbody>
+      <tr><td>店舗名 / テレビの名前</td><td>例: ○○店 受付</td></tr>
+      <tr><td>テレビの設置場所</td><td>例: 1F 受付の上</td></tr>
+      <tr><td>店舗管理者のログインID</td><td>@ の付かない ID</td></tr>
+      <tr><td>本部の管理者の連絡先</td><td>ご担当者名・電話・メール</td></tr>
+      <tr><td>MatchUp サポートの連絡先</td><td>窓口・電話・メール</td></tr>
+      <tr><td>インターネット回線の問い合わせ先</td><td>回線会社・お客様番号の控えの場所</td></tr>
+    </tbody>
+  </table>
+  <h3>連絡するときに伝えること</h3>
+  <ul class="checklist">
+    <li>店舗名と、どのテレビか (テレビの名前・設置場所)</li>
+    <li>いつから、どうなっているか (真っ黒・止まっている・同じ画像のまま など)</li>
+    <li>画面に出ている文字 (「APIキーが無効です」、「Player セットアップ」と 6 桁の数字 など)。スマートフォンで写真を撮って送っていただくと早く対応できます</li>
+    <li>試したこと (電源の入れ直し、ルーターの確認 など)</li>
+  </ul>
+</section>

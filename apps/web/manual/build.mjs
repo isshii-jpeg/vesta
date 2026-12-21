@@ -29,7 +29,8 @@ const TAGS = ['staff', 'full', 'store', 'nostore', 'adv'];
 const VARIANTS = [
   { key: 'staff', tags: ['staff', 'full', 'nostore'], html: 'staff.html', pdf: 'manual.pdf' },
   { key: 'advertiser', tags: ['adv', 'nostore'], html: 'advertiser.html', pdf: 'manual-advertiser.pdf' },
-  { key: 'store', tags: ['staff', 'store'], html: 'store.html', pdf: 'manual-store.pdf' },
+  // 店舗用はお客様 (本部・店舗) 向け。本文は src/store-body.html で、manual.html の BODY と差し替える
+  { key: 'store', tags: ['staff', 'store'], body: 'store-body.html', html: 'store.html', pdf: 'manual-store.pdf' },
 ];
 
 // ---- Fire TV スティックのリモコンの図 (自作のイラスト) --------------------------------
@@ -109,6 +110,10 @@ const norm = (s) => s.replace(/\s+/g, '');
 // 版ごとの出し分けと、番号・目次の組み立て。目次の各項目は後でページ番号を入れる。
 function assemble(src, variant) {
   let html = src;
+  if (variant.body) {
+    const body = readFileSync(join(ROOT, 'src', variant.body), 'utf8').replace(/^<!--[\s\S]*?-->\s*/, '');
+    html = html.replace(/<!--BODY-->[\s\S]*<!--\/BODY-->/, () => body);
+  }
   // 外側の区切りから消す (中にある別の tag ごと消えるように)。同じ tag の入れ子は書かない
   for (const tag of TAGS) {
     if (!variant.tags.includes(tag)) html = html.replace(new RegExp(`<!--${tag}-->[\\s\\S]*?<!--/${tag}-->`, 'g'), '');
@@ -238,6 +243,7 @@ function main() {
   mkdirSync(DIST, { recursive: true });
   const src = readFileSync(join(ROOT, 'src', 'manual.html'), 'utf8');
 
+  const images = {};
   for (const v of VARIANTS) {
     const { html, toc } = assemble(src, v);
     const pdf = join(DIST, v.pdf);
@@ -253,9 +259,12 @@ function main() {
       found = again;
     }
     writeFileSync(join(DIST, v.html), forWeb(final, v.pdf));
+    // /manual が版ごとに渡してよい画像の一覧
+    images[v.key] = [...new Set([...final.matchAll(/src="img\/([^"]+)"/g)].map((m) => m[1]))].sort();
     const pagesCount = pageTexts(pdf).filter((t) => t.length > 0).length;
     console.log(`${v.key}: ${v.html}, ${v.pdf} (${pagesCount} pages, ${toc.length} chapters)`);
   }
+  writeFileSync(join(DIST, 'images.json'), `${JSON.stringify(images, null, 2)}\n`);
   if (missingPhotos.size) {
     console.log(`\n実機の写真が無いので省いた図 (manual/img/ に置くと入る):\n  ${[...missingPhotos].join('\n  ')}`);
   }
