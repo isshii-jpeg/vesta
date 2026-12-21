@@ -238,6 +238,12 @@ table.fill td:last-child { color: #9ca3af; font-size: 0.85em; }
 .checklist li { padding-left: 1.6em; position: relative; margin: 0.35em 0; }
 @media print { h2#t-contact { break-before: page; } }
 .checklist li::before { content: "□"; position: absolute; left: 0; color: var(--sub); }
+/* Fire TV リモコンの図 */
+figure.remote svg { display: block; width: 100%; max-width: 400px; height: auto; margin: 0 auto; }
+@media print { figure.remote svg { max-height: 92mm; } }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.pair figure { margin-top: 0; }
+@media (max-width: 720px) { .pair { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -911,6 +917,40 @@ table.fill td:last-child { color: #9ca3af; font-size: 0.85em; }
   <div class="ch-head"><div class="num"></div><div class="kicker">ON-SITE STAFF</div><h1>現地スタッフ・端末</h1></div>
   <p class="lead"><span class="who">対象: 現地スタッフ (アカウント不要)</span>現地スタッフは管理画面にログインしません。テレビにつないだ端末 (Fire TV スティックや Android 端末) の MatchUp アプリを操作するだけです。</p>
 
+  <h2 id="p-firetv">Fire TV スティックとリモコン</h2>
+  <p>多くの店舗では、テレビの HDMI 端子に挿した Fire TV スティックで MatchUp を動かしています。スティックはテレビの裏に隠れていて、電源は USB ケーブルとアダプタからとります。</p>
+  <photo src="f01.jpg">テレビの裏に挿した Fire TV スティックと電源ケーブル</photo>
+  <photo src="f02.jpg" class="mid">Fire TV スティックの本体と付属品 (本体・電源アダプタ・USB ケーブル・リモコン)</photo>
+  <div class="pair">
+    <figure class="remote"><remote keys="power=電源 dpad=選ぶ_(上下左右) select=決定 back=戻る_(再生中は効かない) home=ホーム vol=音量"></remote><figcaption>Fire TV スティックのリモコンで使うボタン</figcaption></figure>
+    <div>
+      <table>
+        <thead><tr><th>ボタン</th><th>MatchUp での使い方</th></tr></thead>
+        <tbody>
+          <tr><td>方向キー</td><td>入力欄やボタンを選ぶ。選ばれた所は枠や色が変わる</td></tr>
+          <tr><td>決定 (真ん中)</td><td>選んだボタンを押す。入力欄で押すと画面にキーボードが出る</td></tr>
+          <tr><td>戻る</td><td>再生中は何も起きない (誤って終了しないようにしている)</td></tr>
+          <tr><td>ホーム</td><td>Fire TV のホーム画面に出てしまう。押したら下の手順で MatchUp に戻す</td></tr>
+          <tr><td>電源・音量</td><td>テレビの電源と音量 (テレビが対応している場合)</td></tr>
+        </tbody>
+      </table>
+      <div class="tip"><p>リモコンが効かないときは、電池を替えるか、リモコンをスティックに向けて 1〜2 メートル以内で押してください。</p></div>
+    </div>
+  </div>
+  <photo src="f03.jpg" class="mid">リモコンの実物</photo>
+
+  <h3>ホームに出てしまったとき (MatchUp に戻す)</h3>
+  <div class="pair">
+    <figure class="remote"><remote keys="home=ホーム dpad=アプリを選ぶ select=起動する"></remote><figcaption>MatchUp に戻すときのボタン</figcaption></figure>
+    <ol class="steps">
+      <li><span class="ui">ホーム</span> を押して Fire TV のホーム画面を出す。</li>
+      <li>方向キーで「アプリ」の一覧に移り、MatchUp のアイコンを選ぶ。</li>
+      <li><span class="ui">決定</span> を押すと再生に戻る。</li>
+      <li>見つからないときは、スティックの電源ケーブルを抜いて 10 秒待ち、挿し直す。電源が入ると MatchUp は自動で起動する。</li>
+    </ol>
+  </div>
+  <photo src="f04.jpg">Fire TV のホーム画面で MatchUp を選んでいるところ</photo>
+
   <h2 id="p-setup">初期設定</h2>
   <p>アプリを初めて起動したときや、設定が消えたときは「Player セットアップ」画面が出ます。次の 3 つのどれかで設定します。</p>
   <figure class="small"><img src="img/p01.jpg" alt=""><figcaption>Player セットアップ画面</figcaption></figure>
@@ -922,11 +962,30 @@ table.fill td:last-child { color: #9ca3af; font-size: 0.85em; }
       <tr><td>API キー</td><td><span class="ui">APIキーを直接入力する</span> を押し、運営から届いた vsk_ で始まるキーを貼り付けて <span class="ui">開始</span></td></tr>
     </tbody>
   </table>
+  <h3>リモコンで 8 桁のコードを入れる</h3>
+  <div class="pair">
+    <figure class="remote"><remote keys="dpad=入力欄・開始を選ぶ select=決定"></remote><figcaption>コードを入れるときのボタン</figcaption></figure>
+    <ol class="steps">
+      <li>方向キーで「0000 0000」の入力欄を選び、<span class="ui">決定</span> を押す。画面にキーボードが出る。</li>
+      <li>方向キーで数字を選んで <span class="ui">決定</span>、を 8 桁分くり返す。空白は入れなくてよい。</li>
+      <li>キーボードの「次へ」か「完了」で閉じ、方向キーで <span class="ui">開始</span> を選んで <span class="ui">決定</span>。</li>
+    </ol>
+  </div>
+  <photo src="f05.jpg">画面のキーボードで 8 桁のコードを入れているところ</photo>
   <p>「「(端末名)」として登録しました。まもなく再生を始めます…」と出れば完了です。設定はアプリ側にも保存されるので、電源を入れ直してももう一度入力する必要はありません。</p>
 
   <h2 id="p-playing">再生中の画面と状態パネル</h2>
   <p>設定が終わると、素材を画面いっぱいに順番に流します。右下の小さな ⚙ を押すと「Player 状態」が開きます。</p>
+  <photo src="f06.jpg">店舗に設置して再生しているテレビ</photo>
   <figure><img src="img/p02.jpg" alt=""><figcaption>再生中の画面</figcaption></figure>
+  <div class="pair">
+    <figure class="remote"><remote keys="dpad=⚙_を選ぶ select=開く・押す"></remote><figcaption>状態パネルを開くときのボタン</figcaption></figure>
+    <div>
+      <p>Fire TV では、再生中に方向キーを押すと右下の ⚙ が選ばれます。そのまま <span class="ui">決定</span> を押すと「Player 状態」が開きます。パネルの中のボタンも、方向キーで選んで <span class="ui">決定</span> で押します。</p>
+      <p>閉じるときはパネル右上の × を選んで <span class="ui">決定</span> を押します。</p>
+    </div>
+  </div>
+  <photo src="f07.jpg">テレビに Player 状態パネルを出したところ</photo>
   <figure><img src="img/p03.jpg" alt=""><figcaption>Player 状態パネル</figcaption></figure>
   <table>
     <thead><tr><th>項目</th><th>意味</th></tr></thead>
@@ -956,7 +1015,7 @@ table.fill td:last-child { color: #9ca3af; font-size: 0.85em; }
     <li><b>自動起動</b> — 端末の電源が入ると自動で MatchUp が立ち上がります。戻るボタンでは終了しません。</li>
     <li><b>営業時間外</b> — 画面が黒くなりますが、通信は続いています。電源は切らなくて大丈夫です。</li>
     <li><b>開店時刻</b> — 端末とテレビ (HDMI-CEC 対応の場合) を自動で起こします。映らないときはテレビの入力切替を確認してください。</li>
-    <li><b>回転ボタン</b> — 画面右下の角を素早く 3 回タップすると回転ボタンが出ます。押すたびに 横 → 縦 → 横 (逆) → 縦 (逆) と変わり、8 秒触らないと消えます。管理画面の「画面設定」で向きが決まっている端末は、そちらが優先されます。</li>
+    <li><b>回転ボタン</b> — 画面右下の角を素早く 3 回タップすると回転ボタンが出ます。押すたびに 横 → 縦 → 横 (逆) → 縦 (逆) と変わり、8 秒触らないと消えます。管理画面の「画面設定」で向きが決まっている端末は、そちらが優先されます。Fire TV スティックにはタッチ画面が無いので、向きは本部か運営に管理画面の「画面設定」で変えてもらってください。</li>
   </ul>
   <div class="warn"><p>Android の設定でアプリの「データを削除」をすると、初期設定をやり直すことになります。</p></div>
 </section>

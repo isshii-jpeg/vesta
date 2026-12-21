@@ -238,6 +238,12 @@ table.fill td:last-child { color: #9ca3af; font-size: 0.85em; }
 .checklist li { padding-left: 1.6em; position: relative; margin: 0.35em 0; }
 @media print { h2#t-contact { break-before: page; } }
 .checklist li::before { content: "□"; position: absolute; left: 0; color: var(--sub); }
+/* Fire TV リモコンの図 */
+figure.remote svg { display: block; width: 100%; max-width: 400px; height: auto; margin: 0 auto; }
+@media print { figure.remote svg { max-height: 92mm; } }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.pair figure { margin-top: 0; }
+@media (max-width: 720px) { .pair { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
