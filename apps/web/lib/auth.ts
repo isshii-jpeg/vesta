@@ -106,6 +106,16 @@ export async function requireGlobalAdmin(): Promise<AuthedUser> {
   return user;
 }
 
+// ログイン直後に開くページ。管理コンソールを使うロール (ADMIN / LOCAL_ADMIN / EDITOR) は /admin、
+// それ以外 (広告主) は /advertiser。
+export function homePathFor(role: UserRole): '/admin' | '/advertiser' {
+  return isStaffRole(role) ? '/admin' : '/advertiser';
+}
+
+export function isStaffRole(role: UserRole): boolean {
+  return role === 'ADMIN' || role === 'LOCAL_ADMIN' || role === 'EDITOR';
+}
+
 export function isLocalAdmin(user: AuthedUser): boolean {
   return user.role === 'LOCAL_ADMIN';
 }

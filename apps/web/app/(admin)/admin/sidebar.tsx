@@ -65,6 +65,13 @@ function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
   return sections;
 }
 
+// マニュアル (/manual) を開いたときに最初に見せる章
+const MANUAL_ANCHOR: Record<'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR', string> = {
+  ADMIN: 'global',
+  LOCAL_ADMIN: 'local',
+  EDITOR: 'editor',
+};
+
 export function AdminSidebar({
   userEmail,
   userRole,
@@ -122,6 +129,18 @@ export function AdminSidebar({
 
   const footer = (
     <div className="border-t border-neutral-200 px-4 py-3 text-xs">
+      <a
+        href={`/manual#${MANUAL_ANCHOR[userRole]}`}
+        target="_blank"
+        rel="noopener"
+        className="mb-3 flex items-center gap-2 rounded-md px-2 py-2 text-sm text-neutral-700 hover:bg-neutral-100"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14z" />
+          <path d="M6.5 17A2.5 2.5 0 0 0 4 19.5 2.5 2.5 0 0 0 6.5 22H20v-5" />
+        </svg>
+        マニュアル
+      </a>
       <div className="truncate text-neutral-600" title={userEmail}>
         {userEmail}
       </div>

@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MatchUp サイネージ ユーザーマニュアル</title>
+<!-- 生成元。編集したら `node manual/build.mjs` で manual/generated/ (Web 版 HTML と PDF) を作り直す。
+     staff マーカーで囲んだ部分は広告主向けの版から、adv マーカーで囲んだ部分は社内向けの版から除く。
+     章・節の番号、図番号、目次とそのページ番号はビルド時に入る。 -->
+<style>
+:root {
+  --ink: #1f2328;
+  --sub: #57606a;
+  --line: #d8dee4;
+  --soft: #f6f8fa;
+  --brand: #dc2626;
+  --c: var(--brand);
+  --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", "YuGothic", Meiryo, sans-serif;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.85;
+  font-feature-settings: "palt" 0;
+  background: #fff;
+}
+a { color: inherit; }
+p { margin: 0 0 0.9em; }
+strong, b { font-weight: 700; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; background: var(--soft); padding: 0.1em 0.35em; border-radius: 4px; }
+.ui { font-weight: 700; color: var(--ink); white-space: nowrap; }
+.ui::before { content: "［"; color: #8c959f; font-weight: 400; }
+.ui::after { content: "］"; color: #8c959f; font-weight: 400; }
+
+/* ---------- role colors ---------- */
+.r-global { --c: #dc2626; }
+.r-local { --c: #2563eb; }
+.r-editor { --c: #059669; }
+.r-adv { --c: #7c3aed; }
+.r-site { --c: #d97706; }
+.r-trouble { --c: #475569; }
+.r-intro { --c: #dc2626; }
+.chip {
+  display: inline-block; font-size: 12px; line-height: 1; padding: 5px 9px; border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 12%, white); color: var(--c); font-weight: 700; white-space: nowrap;
+}
+
+/* ---------- cover ---------- */
+.cover { position: relative; min-height: 100vh; display: flex; flex-direction: column; padding: 56px 48px; overflow: hidden; }
+.cover::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 14px; background: var(--brand); }
+.cover .brandline { font-size: 14px; color: var(--sub); letter-spacing: 0.08em; margin-top: 40px; }
+.cover h1 { font-size: 44px; line-height: 1.3; margin: 18px 0 8px; letter-spacing: 0.02em; }
+.cover .subtitle { font-size: 20px; color: var(--sub); margin-bottom: 48px; }
+.cover .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 640px; }
+.cover .role { border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 8px; padding: 14px 16px; }
+.cover .role b { display: block; font-size: 16px; color: var(--c); }
+.cover .role span { font-size: 13px; color: var(--sub); line-height: 1.6; display: block; margin-top: 2px; }
+.cover .foot { margin-top: auto; padding-top: 48px; font-size: 13px; color: var(--sub); display: flex; justify-content: space-between; border-top: 1px solid var(--line); }
+
+/* ---------- TOC ---------- */
+.toc h2 { font-size: 24px; margin: 0 0 18px; }
+.toc ol { list-style: none; margin: 0; padding: 0; }
+.toc .tch { margin-top: 14px; }
+.toc .tch > a { display: flex; align-items: baseline; gap: 10px; font-weight: 700; font-size: 16px; text-decoration: none; border-bottom: 2px solid var(--c); padding-bottom: 4px; }
+.toc .tch > a .n { color: #fff; background: var(--c); border-radius: 4px; min-width: 26px; text-align: center; font-size: 13px; padding: 1px 6px; }
+.toc .tsec a { display: flex; align-items: baseline; gap: 8px; text-decoration: none; font-size: 14px; padding: 3px 0 3px 36px; color: var(--ink); }
+.toc .tsec a .n { color: var(--sub); min-width: 32px; font-variant-numeric: tabular-nums; }
+.toc a .t { flex: 0 1 auto; }
+.toc a .dots { flex: 1 1 auto; border-bottom: 1px dotted #b6bec7; transform: translateY(-4px); min-width: 20px; }
+.toc a .pg { font-variant-numeric: tabular-nums; color: var(--sub); min-width: 22px; text-align: right; }
+.toc .tch > a .pg { color: var(--ink); }
+
+/* ---------- chapter ---------- */
+.chapter { padding-top: 8px; }
+.ch-head { display: grid; grid-template-columns: auto 1fr; gap: 0 18px; align-items: center; padding: 20px 0 18px; border-bottom: 3px solid var(--c); margin-bottom: 22px; }
+.ch-head .num { grid-row: span 2; width: 64px; height: 64px; border-radius: 12px; background: var(--c); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 800; }
+.ch-head .kicker { font-size: 13px; color: var(--c); font-weight: 700; letter-spacing: 0.1em; }
+.ch-head h1 { margin: 0; font-size: 28px; line-height: 1.35; }
+.lead { font-size: 16px; color: #2d333b; background: color-mix(in srgb, var(--c) 6%, white); border-radius: 8px; padding: 14px 18px; margin-bottom: 22px; }
+.lead .who { display: block; font-size: 13px; color: var(--c); font-weight: 700; margin-bottom: 4px; }
+
+h2 { font-size: 21px; line-height: 1.45; margin: 34px 0 12px; padding-left: 12px; border-left: 5px solid var(--c); }
+h2 .n { color: var(--c); margin-right: 10px; font-variant-numeric: tabular-nums; }
+h3 { font-size: 17px; margin: 24px 0 8px; display: flex; align-items: center; gap: 8px; }
+h3::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c); flex: none; }
+
+/* ---------- figures ---------- */
+figure { margin: 16px 0 22px; text-align: center; }
+figure img { display: block; margin: 0 auto; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 1px 3px rgba(31,35,40,.08), 0 6px 18px rgba(31,35,40,.06); background: #fff; }
+figure.small img { max-width: 340px; }
+figure.mid img { max-width: 520px; }
+figcaption { font-size: 13px; color: var(--sub); margin-top: 8px; }
+figcaption .fn { font-weight: 700; color: var(--ink); margin-right: 6px; }
+a.zoom { display: block; cursor: zoom-in; }
+
+/* ---------- tables ---------- */
+table { width: 100%; border-collapse: collapse; margin: 10px 0 20px; font-size: 14px; line-height: 1.65; }
+th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+thead th { background: color-mix(in srgb, var(--c) 9%, white); font-weight: 700; color: var(--ink); white-space: nowrap; }
+tbody tr:nth-child(even) td { background: #fafbfc; }
+td:first-child { font-weight: 700; min-width: 8.5em; }
+table.trouble td:first-child { min-width: 0; }
+table.trouble col.c1 { width: 21%; } table.trouble col.c2 { width: 24%; } table.trouble col.c3 { width: 39%; } table.trouble col.c4 { width: 16%; }
+table.matrix td:first-child { min-width: 0; }
+table.matrix td, table.matrix th { text-align: center; }
+table.matrix td:first-child, table.matrix th:first-child { text-align: left; }
+.ok { color: #1a7f37; font-weight: 700; }
+.ng { color: #a0a7b0; }
+.part { color: #9a6700; font-size: 13px; }
+
+/* ---------- steps ---------- */
+ol.steps { list-style: none; counter-reset: st; padding: 0; margin: 10px 0 18px; }
+ol.steps > li { counter-increment: st; position: relative; padding: 2px 0 10px 42px; }
+ol.steps > li::before { content: counter(st); position: absolute; left: 0; top: 1px; width: 28px; height: 28px; border-radius: 50%; background: var(--c); color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+ol.steps > li:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 32px; bottom: 2px; width: 2px; background: color-mix(in srgb, var(--c) 25%, white); }
+ul.dl { padding-left: 1.2em; margin: 6px 0 18px; }
+ul.dl li { margin-bottom: 6px; }
+
+/* ---------- callouts ---------- */
+.note, .warn, .tip { border-radius: 8px; padding: 12px 16px 12px 16px; margin: 14px 0 20px; font-size: 14px; line-height: 1.75; border: 1px solid; }
+.note { background: #f0f6ff; border-color: #c8dcff; }
+.warn { background: #fff8e6; border-color: #f5d68a; }
+.tip { background: #effaf2; border-color: #b8e6c4; }
+.note::before, .warn::before, .tip::before { display: block; font-weight: 700; font-size: 13px; margin-bottom: 2px; }
+.note::before { content: "ポイント"; color: #0b5cd5; }
+.warn::before { content: "注意"; color: #9a6700; }
+.tip::before { content: "コツ"; color: #1a7f37; }
+.note p:last-child, .warn p:last-child, .tip p:last-child { margin-bottom: 0; }
+
+/* ---------- quick guide cards ---------- */
+.qcard { border: 1px solid var(--line); border-top: 6px solid var(--c); border-radius: 10px; padding: 16px 20px 8px; margin: 0 0 22px; }
+.qcard .qh { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.qcard .qh h2 { border: 0; padding: 0; margin: 0; font-size: 19px; }
+.qcard .goal { color: var(--sub); font-size: 14px; margin-bottom: 8px; }
+.qcard figure { margin: 6px 0 14px; }
+.qcard .more { font-size: 13px; color: var(--sub); border-top: 1px dashed var(--line); padding-top: 8px; margin-top: 4px; }
+
+/* ---------- screen layout ---------- */
+@media screen {
+  .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 0 20px; background: rgba(255,255,255,.94); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+  .topbar .t { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 10px; }
+  .topbar .t::before { content: ""; width: 10px; height: 22px; border-radius: 3px; background: var(--brand); }
+  .topbar .actions { display: flex; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 8px; padding: 8px 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); white-space: nowrap; }
+  .btn.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .shell { display: grid; grid-template-columns: 300px minmax(0, 1fr); max-width: 1280px; margin: 0 auto; }
+  .side { position: sticky; top: 56px; align-self: start; height: calc(100vh - 56px); overflow-y: auto; padding: 22px 18px 40px 22px; border-right: 1px solid var(--line); }
+  .side .toc h2 { font-size: 13px; color: var(--sub); letter-spacing: 0.08em; margin-bottom: 4px; }
+  .side .toc .tch > a { font-size: 14px; border-bottom-width: 0; padding: 6px 0 2px; }
+  .side .toc .tsec a { font-size: 13px; padding: 2px 0 2px 36px; color: var(--sub); }
+  .side .toc .tsec a:hover, .side .toc .tch > a:hover { color: var(--c); }
+  .side .toc .pg, .side .toc .dots { display: none; }
+  .main { padding: 10px 48px 120px; max-width: 900px; }
+  .print-only { display: none !important; }
+  .cover { min-height: auto; padding: 40px 0 36px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+  .cover::before { display: none; }
+  .cover .brandline { margin-top: 0; }
+  .cover h1 { font-size: 34px; }
+  .cover .subtitle { margin-bottom: 26px; }
+  .cover .foot { padding-top: 20px; margin-top: 26px; }
+  .chapter { scroll-margin-top: 64px; padding-top: 30px; }
+  h2 { scroll-margin-top: 72px; }
+  @media (max-width: 960px) {
+    .shell { display: block; }
+    .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px 20px; }
+    .side details:not([open]) .toc { display: none; }
+    .main { padding: 6px 18px 80px; }
+    .cover .roles { grid-template-columns: 1fr; }
+    .ch-head .num { width: 48px; height: 48px; font-size: 22px; }
+    .ch-head h1 { font-size: 23px; }
+    table { font-size: 13px; display: block; overflow-x: auto; }
+    .topbar .t span { display: none; }
+  }
+  .side summary { cursor: pointer; font-weight: 700; font-size: 14px; list-style: none; }
+  @media (min-width: 961px) { .side summary { display: none; } }
+}
+
+/* ---------- print ---------- */
+@media print {
+  @page {
+    size: A4;
+    margin: 18mm 16mm 17mm 16mm;
+    @top-left { content: "MatchUp サイネージ ユーザーマニュアル"; font-family: var(--font); font-size: 7.5pt; color: #8c959f; vertical-align: bottom; padding-bottom: 3mm; }
+    @top-right { content: "2026年12月版"; font-family: var(--font); font-size: 7.5pt; color: #8c959f; vertical-align: bottom; padding-bottom: 3mm; }
+    @bottom-center { content: counter(page); font-family: var(--font); font-size: 8.5pt; color: #57606a; vertical-align: top; padding-top: 3mm; }
+  }
+  @page cover { margin: 0; @top-left { content: none; } @top-right { content: none; } @bottom-center { content: none; } }
+  body { font-size: 10pt; line-height: 1.8; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .screen-only, .topbar, .side { display: none !important; }
+  .shell, .main { display: block; padding: 0; max-width: none; }
+  .cover { page: cover; height: 297mm; min-height: 0; padding: 30mm 22mm 20mm; break-after: page; }
+  .cover::before { height: 10mm; }
+  .cover h1 { font-size: 30pt; }
+  .cover .subtitle { font-size: 14pt; }
+  .cover .roles { max-width: none; }
+  .cover .role b { font-size: 12pt; }
+  .cover .role span { font-size: 9pt; }
+  .cover .foot { font-size: 9pt; }
+  .toc { break-after: page; }
+  .toc h2 { font-size: 18pt; margin-bottom: 4mm; }
+  .toc { line-height: 1.6; }
+  .toc > ol { columns: 2; column-gap: 11mm; }
+  .toc .tch { margin: 0 0 6mm; break-inside: avoid; }
+  .toc .tch > a { font-size: 11pt; padding-bottom: 1mm; margin-bottom: 1mm; }
+  .toc .tsec a { font-size: 9.5pt; padding: 0.5mm 0 0.5mm 9mm; }
+  .chapter { break-before: page; padding-top: 0; }
+  .ch-head { padding-top: 0; }
+  .ch-head h1 { font-size: 21pt; }
+  .ch-head .num { width: 17mm; height: 17mm; font-size: 22pt; }
+  .lead { font-size: 10.5pt; }
+  h2 { font-size: 14.5pt; margin-top: 8mm; break-after: avoid; }
+  h3 { font-size: 11.5pt; break-after: avoid; }
+  h2 + p, h3 + p { break-before: avoid; }
+  figure { break-inside: avoid; margin: 4mm 0 6mm; }
+  figure img { max-width: 92%; max-height: 108mm; box-shadow: none; }
+  figure.small img { max-width: 72mm; }
+  figure.mid img { max-width: 120mm; }
+  figcaption { font-size: 8.5pt; }
+  table { font-size: 9pt; }
+  tr, .note, .warn, .tip, ol.steps > li { break-inside: avoid; }
+  thead { display: table-header-group; }
+  .qcard { break-inside: avoid; }
+  .qcard figure img { max-height: 78mm; }
+  .note, .warn, .tip { font-size: 9.5pt; }
+  a { text-decoration: none; }
+  a.zoom { cursor: default; }
+}
+</style>
+</head>
+<body>
+
+<div class="topbar screen-only">
+  <div class="t">MatchUp <span>サイネージ ユーザーマニュアル</span></div>
+  <div class="actions">
+    <a class="btn primary" href="/manual/manual.pdf" download>PDF をダウンロード</a>
+  </div>
+</div>
+
+<div class="shell">
+<aside class="side screen-only">
+  <details open><summary>目次を開く</summary>
+  <nav class="toc"><h2>目次</h2><ol><li class="tch r-intro"><a href="#intro"><span class="n">1</span><span class="t">はじめに</span><span class="dots"></span><span class="pg" data-pg="intro">3</span></a><ol><li class="tsec"><a href="#roles"><span class="n">1.1</span><span class="t">ロールと、できること</span><span class="dots"></span><span class="pg" data-pg="roles">3</span></a></li><li class="tsec"><a href="#login"><span class="n">1.2</span><span class="t">ログインとメニュー</span><span class="dots"></span><span class="pg" data-pg="login">4</span></a></li><li class="tsec"><a href="#howto"><span class="n">1.3</span><span class="t">このマニュアルの読み方</span><span class="dots"></span><span class="pg" data-pg="howto">5</span></a></li></ol></li><li class="tch r-intro"><a href="#quick"><span class="n">2</span><span class="t">簡単ガイド</span><span class="dots"></span><span class="pg" data-pg="quick">7</span></a><ol><li class="tsec"><a href="#q-editor"><span class="n">2.1</span><span class="t">告知画像を今すぐテレビに出す</span><span class="dots"></span><span class="pg" data-pg="q-editor">7</span></a></li><li class="tsec"><a href="#q-local"><span class="n">2.2</span><span class="t">自分のチェーンの配信を整える</span><span class="dots"></span><span class="pg" data-pg="q-local">8</span></a></li><li class="tsec"><a href="#q-global"><span class="n">2.3</span><span class="t">毎日の確認と新しい端末の設置</span><span class="dots"></span><span class="pg" data-pg="q-global">8</span></a></li><li class="tsec"><a href="#q-adv"><span class="n">2.4</span><span class="t">広告を入稿して実績を見る</span><span class="dots"></span><span class="pg" data-pg="q-adv">9</span></a></li><li class="tsec"><a href="#q-site"><span class="n">2.5</span><span class="t">テレビを初めて設定する</span><span class="dots"></span><span class="pg" data-pg="q-site">9</span></a></li></ol></li><li class="tch r-global"><a href="#global"><span class="n">3</span><span class="t">グローバル管理者</span><span class="dots"></span><span class="pg" data-pg="global">10</span></a><ol><li class="tsec"><a href="#g-dash"><span class="n">3.1</span><span class="t">ダッシュボード</span><span class="dots"></span><span class="pg" data-pg="g-dash">10</span></a></li><li class="tsec"><a href="#g-players"><span class="n">3.2</span><span class="t">端末一覧</span><span class="dots"></span><span class="pg" data-pg="g-players">11</span></a></li><li class="tsec"><a href="#g-new"><span class="n">3.3</span><span class="t">端末を追加</span><span class="dots"></span><span class="pg" data-pg="g-new">12</span></a></li><li class="tsec"><a href="#g-detail"><span class="n">3.4</span><span class="t">端末ページ</span><span class="dots"></span><span class="pg" data-pg="g-detail">13</span></a></li><li class="tsec"><a href="#g-pairing"><span class="n">3.5</span><span class="t">端末のセットアップと鍵</span><span class="dots"></span><span class="pg" data-pg="g-pairing">19</span></a></li><li class="tsec"><a href="#g-remote"><span class="n">3.6</span><span class="t">リモート操作</span><span class="dots"></span><span class="pg" data-pg="g-remote">20</span></a></li><li class="tsec"><a href="#g-playlists"><span class="n">3.7</span><span class="t">プレイリスト</span><span class="dots"></span><span class="pg" data-pg="g-playlists">22</span></a></li><li class="tsec"><a href="#g-assets"><span class="n">3.8</span><span class="t">アセット</span><span class="dots"></span><span class="pg" data-pg="g-assets">24</span></a></li><li class="tsec"><a href="#g-review"><span class="n">3.9</span><span class="t">広告審査</span><span class="dots"></span><span class="pg" data-pg="g-review">27</span></a></li><li class="tsec"><a href="#g-insertion"><span class="n">3.10</span><span class="t">広告挿入</span><span class="dots"></span><span class="pg" data-pg="g-insertion">28</span></a></li><li class="tsec"><a href="#g-advertisers"><span class="n">3.11</span><span class="t">広告主</span><span class="dots"></span><span class="pg" data-pg="g-advertisers">29</span></a></li><li class="tsec"><a href="#g-leadqr"><span class="n">3.12</span><span class="t">広告主募集 QR</span><span class="dots"></span><span class="pg" data-pg="g-leadqr">30</span></a></li><li class="tsec"><a href="#g-team"><span class="n">3.13</span><span class="t">店舗管理者 (チーム)</span><span class="dots"></span><span class="pg" data-pg="g-team">31</span></a></li><li class="tsec"><a href="#g-admins"><span class="n">3.14</span><span class="t">管理者</span><span class="dots"></span><span class="pg" data-pg="g-admins">32</span></a></li><li class="tsec"><a href="#g-wbgt"><span class="n">3.15</span><span class="t">熱中症指数 (WBGT)</span><span class="dots"></span><span class="pg" data-pg="g-wbgt">33</span></a></li><li class="tsec"><a href="#g-tokens"><span class="n">3.16</span><span class="t">管理 API トークン</span><span class="dots"></span><span class="pg" data-pg="g-tokens">34</span></a></li><li class="tsec"><a href="#g-rulesets"><span class="n">3.17</span><span class="t">ルールセット</span><span class="dots"></span><span class="pg" data-pg="g-rulesets">34</span></a></li></ol></li><li class="tch r-local"><a href="#local"><span class="n">4</span><span class="t">ローカル管理者</span><span class="dots"></span><span class="pg" data-pg="local">35</span></a><ol><li class="tsec"><a href="#l-scope"><span class="n">4.1</span><span class="t">できること・できないこと</span><span class="dots"></span><span class="pg" data-pg="l-scope">35</span></a></li><li class="tsec"><a href="#l-quick"><span class="n">4.2</span><span class="t">今すぐ公開</span><span class="dots"></span><span class="pg" data-pg="l-quick">35</span></a></li><li class="tsec"><a href="#l-ops"><span class="n">4.3</span><span class="t">端末とプレイリストの運用</span><span class="dots"></span><span class="pg" data-pg="l-ops">38</span></a></li><li class="tsec"><a href="#l-team"><span class="n">4.4</span><span class="t">店舗管理者の作成</span><span class="dots"></span><span class="pg" data-pg="l-team">38</span></a></li></ol></li><li class="tch r-editor"><a href="#editor"><span class="n">5</span><span class="t">店舗管理者</span><span class="dots"></span><span class="pg" data-pg="editor">39</span></a><ol><li class="tsec"><a href="#e-login"><span class="n">5.1</span><span class="t">ログインと画面</span><span class="dots"></span><span class="pg" data-pg="e-login">39</span></a></li><li class="tsec"><a href="#e-quick"><span class="n">5.2</span><span class="t">今すぐ公開</span><span class="dots"></span><span class="pg" data-pg="e-quick">39</span></a></li><li class="tsec"><a href="#e-players"><span class="n">5.3</span><span class="t">店舗の端末</span><span class="dots"></span><span class="pg" data-pg="e-players">40</span></a></li><li class="tsec"><a href="#e-assets"><span class="n">5.4</span><span class="t">アセットと熱中症指数</span><span class="dots"></span><span class="pg" data-pg="e-assets">42</span></a></li></ol></li><li class="tch r-adv"><a href="#advertiser"><span class="n">6</span><span class="t">広告主</span><span class="dots"></span><span class="pg" data-pg="advertiser">44</span></a><ol><li class="tsec"><a href="#v-flow"><span class="n">6.1</span><span class="t">広告が流れるまでの流れ</span><span class="dots"></span><span class="pg" data-pg="v-flow">44</span></a></li><li class="tsec"><a href="#v-dash"><span class="n">6.2</span><span class="t">ダッシュボード</span><span class="dots"></span><span class="pg" data-pg="v-dash">44</span></a></li><li class="tsec"><a href="#v-campaigns"><span class="n">6.3</span><span class="t">キャンペーン</span><span class="dots"></span><span class="pg" data-pg="v-campaigns">45</span></a></li><li class="tsec"><a href="#v-ads"><span class="n">6.4</span><span class="t">広告の入稿と審査</span><span class="dots"></span><span class="pg" data-pg="v-ads">46</span></a></li></ol></li><li class="tch r-site"><a href="#site"><span class="n">7</span><span class="t">現地スタッフ・端末</span><span class="dots"></span><span class="pg" data-pg="site">49</span></a><ol><li class="tsec"><a href="#p-setup"><span class="n">7.1</span><span class="t">初期設定</span><span class="dots"></span><span class="pg" data-pg="p-setup">49</span></a></li><li class="tsec"><a href="#p-playing"><span class="n">7.2</span><span class="t">再生中の画面と状態パネル</span><span class="dots"></span><span class="pg" data-pg="p-playing">49</span></a></li><li class="tsec"><a href="#p-android"><span class="n">7.3</span><span class="t">Android アプリの動き</span><span class="dots"></span><span class="pg" data-pg="p-android">51</span></a></li></ol></li><li class="tch r-trouble"><a href="#trouble"><span class="n">8</span><span class="t">トラブル対応</span><span class="dots"></span><span class="pg" data-pg="trouble">52</span></a><ol><li class="tsec"><a href="#t-table"><span class="n">8.1</span><span class="t">症状別の対処</span><span class="dots"></span><span class="pg" data-pg="t-table">52</span></a></li><li class="tsec"><a href="#t-facts"><span class="n">8.2</span><span class="t">知っておくと困らない仕様</span><span class="dots"></span><span class="pg" data-pg="t-facts">53</span></a></li></ol></li></ol></nav>
+  </details>
+</aside>
+
+<main class="main">
+
+<!-- ================= 表紙 ================= -->
+<section class="cover" id="top">
+  <div class="brandline">MatchUp SIGNAGE</div>
+  <h1>MatchUp サイネージ<br>ユーザーマニュアル</h1>
+  <div class="subtitle">ロール別 操作ガイド ― 簡単ガイドと全機能の解説</div>
+  
+  <div class="roles">
+    
+    <div class="role r-global"><b>グローバル管理者</b><span>MatchUp 運営。全端末・素材・広告・アカウントの管理</span></div>
+    <div class="role r-local"><b>ローカル管理者</b><span>スクール本部などチェーンの統括者</span></div>
+    <div class="role r-editor"><b>店舗管理者</b><span>各店舗・支部校の担当者</span></div>
+    
+    <div class="role r-adv"><b>広告主</b><span>広告を出す企業。キャンペーン・入稿・実績</span></div>
+    
+    <div class="role r-site"><b>現地スタッフ</b><span>テレビ側の初期設定。アカウント不要</span></div>
+    <div class="role r-trouble"><b>トラブル対応</b><span>止まった・黒い・キーが無効のときに</span></div>
+    
+  </div>
+  <div class="foot"><span>2026年12月版</span><span>スクリーンショットはテスト環境のサンプルデータです</span></div>
+</section>
+
+<!-- ================= 目次 (印刷用) ================= -->
+<section class="toc-page print-only">
+  <nav class="toc"><h2>目次</h2><ol><li class="tch r-intro"><a href="#intro"><span class="n">1</span><span class="t">はじめに</span><span class="dots"></span><span class="pg" data-pg="intro">3</span></a><ol><li class="tsec"><a href="#roles"><span class="n">1.1</span><span class="t">ロールと、できること</span><span class="dots"></span><span class="pg" data-pg="roles">3</span></a></li><li class="tsec"><a href="#login"><span class="n">1.2</span><span class="t">ログインとメニュー</span><span class="dots"></span><span class="pg" data-pg="login">4</span></a></li><li class="tsec"><a href="#howto"><span class="n">1.3</span><span class="t">このマニュアルの読み方</span><span class="dots"></span><span class="pg" data-pg="howto">5</span></a></li></ol></li><li class="tch r-intro"><a href="#quick"><span class="n">2</span><span class="t">簡単ガイド</span><span class="dots"></span><span class="pg" data-pg="quick">7</span></a><ol><li class="tsec"><a href="#q-editor"><span class="n">2.1</span><span class="t">告知画像を今すぐテレビに出す</span><span class="dots"></span><span class="pg" data-pg="q-editor">7</span></a></li><li class="tsec"><a href="#q-local"><span class="n">2.2</span><span class="t">自分のチェーンの配信を整える</span><span class="dots"></span><span class="pg" data-pg="q-local">8</span></a></li><li class="tsec"><a href="#q-global"><span class="n">2.3</span><span class="t">毎日の確認と新しい端末の設置</span><span class="dots"></span><span class="pg" data-pg="q-global">8</span></a></li><li class="tsec"><a href="#q-adv"><span class="n">2.4</span><span class="t">広告を入稿して実績を見る</span><span class="dots"></span><span class="pg" data-pg="q-adv">9</span></a></li><li class="tsec"><a href="#q-site"><span class="n">2.5</span><span class="t">テレビを初めて設定する</span><span class="dots"></span><span class="pg" data-pg="q-site">9</span></a></li></ol></li><li class="tch r-global"><a href="#global"><span class="n">3</span><span class="t">グローバル管理者</span><span class="dots"></span><span class="pg" data-pg="global">10</span></a><ol><li class="tsec"><a href="#g-dash"><span class="n">3.1</span><span class="t">ダッシュボード</span><span class="dots"></span><span class="pg" data-pg="g-dash">10</span></a></li><li class="tsec"><a href="#g-players"><span class="n">3.2</span><span class="t">端末一覧</span><span class="dots"></span><span class="pg" data-pg="g-players">11</span></a></li><li class="tsec"><a href="#g-new"><span class="n">3.3</span><span class="t">端末を追加</span><span class="dots"></span><span class="pg" data-pg="g-new">12</span></a></li><li class="tsec"><a href="#g-detail"><span class="n">3.4</span><span class="t">端末ページ</span><span class="dots"></span><span class="pg" data-pg="g-detail">13</span></a></li><li class="tsec"><a href="#g-pairing"><span class="n">3.5</span><span class="t">端末のセットアップと鍵</span><span class="dots"></span><span class="pg" data-pg="g-pairing">19</span></a></li><li class="tsec"><a href="#g-remote"><span class="n">3.6</span><span class="t">リモート操作</span><span class="dots"></span><span class="pg" data-pg="g-remote">20</span></a></li><li class="tsec"><a href="#g-playlists"><span class="n">3.7</span><span class="t">プレイリスト</span><span class="dots"></span><span class="pg" data-pg="g-playlists">22</span></a></li><li class="tsec"><a href="#g-assets"><span class="n">3.8</span><span class="t">アセット</span><span class="dots"></span><span class="pg" data-pg="g-assets">24</span></a></li><li class="tsec"><a href="#g-review"><span class="n">3.9</span><span class="t">広告審査</span><span class="dots"></span><span class="pg" data-pg="g-review">27</span></a></li><li class="tsec"><a href="#g-insertion"><span class="n">3.10</span><span class="t">広告挿入</span><span class="dots"></span><span class="pg" data-pg="g-insertion">28</span></a></li><li class="tsec"><a href="#g-advertisers"><span class="n">3.11</span><span class="t">広告主</span><span class="dots"></span><span class="pg" data-pg="g-advertisers">29</span></a></li><li class="tsec"><a href="#g-leadqr"><span class="n">3.12</span><span class="t">広告主募集 QR</span><span class="dots"></span><span class="pg" data-pg="g-leadqr">30</span></a></li><li class="tsec"><a href="#g-team"><span class="n">3.13</span><span class="t">店舗管理者 (チーム)</span><span class="dots"></span><span class="pg" data-pg="g-team">31</span></a></li><li class="tsec"><a href="#g-admins"><span class="n">3.14</span><span class="t">管理者</span><span class="dots"></span><span class="pg" data-pg="g-admins">32</span></a></li><li class="tsec"><a href="#g-wbgt"><span class="n">3.15</span><span class="t">熱中症指数 (WBGT)</span><span class="dots"></span><span class="pg" data-pg="g-wbgt">33</span></a></li><li class="tsec"><a href="#g-tokens"><span class="n">3.16</span><span class="t">管理 API トークン</span><span class="dots"></span><span class="pg" data-pg="g-tokens">34</span></a></li><li class="tsec"><a href="#g-rulesets"><span class="n">3.17</span><span class="t">ルールセット</span><span class="dots"></span><span class="pg" data-pg="g-rulesets">34</span></a></li></ol></li><li class="tch r-local"><a href="#local"><span class="n">4</span><span class="t">ローカル管理者</span><span class="dots"></span><span class="pg" data-pg="local">35</span></a><ol><li class="tsec"><a href="#l-scope"><span class="n">4.1</span><span class="t">できること・できないこと</span><span class="dots"></span><span class="pg" data-pg="l-scope">35</span></a></li><li class="tsec"><a href="#l-quick"><span class="n">4.2</span><span class="t">今すぐ公開</span><span class="dots"></span><span class="pg" data-pg="l-quick">35</span></a></li><li class="tsec"><a href="#l-ops"><span class="n">4.3</span><span class="t">端末とプレイリストの運用</span><span class="dots"></span><span class="pg" data-pg="l-ops">38</span></a></li><li class="tsec"><a href="#l-team"><span class="n">4.4</span><span class="t">店舗管理者の作成</span><span class="dots"></span><span class="pg" data-pg="l-team">38</span></a></li></ol></li><li class="tch r-editor"><a href="#editor"><span class="n">5</span><span class="t">店舗管理者</span><span class="dots"></span><span class="pg" data-pg="editor">39</span></a><ol><li class="tsec"><a href="#e-login"><span class="n">5.1</span><span class="t">ログインと画面</span><span class="dots"></span><span class="pg" data-pg="e-login">39</span></a></li><li class="tsec"><a href="#e-quick"><span class="n">5.2</span><span class="t">今すぐ公開</span><span class="dots"></span><span class="pg" data-pg="e-quick">39</span></a></li><li class="tsec"><a href="#e-players"><span class="n">5.3</span><span class="t">店舗の端末</span><span class="dots"></span><span class="pg" data-pg="e-players">40</span></a></li><li class="tsec"><a href="#e-assets"><span class="n">5.4</span><span class="t">アセットと熱中症指数</span><span class="dots"></span><span class="pg" data-pg="e-assets">42</span></a></li></ol></li><li class="tch r-adv"><a href="#advertiser"><span class="n">6</span><span class="t">広告主</span><span class="dots"></span><span class="pg" data-pg="advertiser">44</span></a><ol><li class="tsec"><a href="#v-flow"><span class="n">6.1</span><span class="t">広告が流れるまでの流れ</span><span class="dots"></span><span class="pg" data-pg="v-flow">44</span></a></li><li class="tsec"><a href="#v-dash"><span class="n">6.2</span><span class="t">ダッシュボード</span><span class="dots"></span><span class="pg" data-pg="v-dash">44</span></a></li><li class="tsec"><a href="#v-campaigns"><span class="n">6.3</span><span class="t">キャンペーン</span><span class="dots"></span><span class="pg" data-pg="v-campaigns">45</span></a></li><li class="tsec"><a href="#v-ads"><span class="n">6.4</span><span class="t">広告の入稿と審査</span><span class="dots"></span><span class="pg" data-pg="v-ads">46</span></a></li></ol></li><li class="tch r-site"><a href="#site"><span class="n">7</span><span class="t">現地スタッフ・端末</span><span class="dots"></span><span class="pg" data-pg="site">49</span></a><ol><li class="tsec"><a href="#p-setup"><span class="n">7.1</span><span class="t">初期設定</span><span class="dots"></span><span class="pg" data-pg="p-setup">49</span></a></li><li class="tsec"><a href="#p-playing"><span class="n">7.2</span><span class="t">再生中の画面と状態パネル</span><span class="dots"></span><span class="pg" data-pg="p-playing">49</span></a></li><li class="tsec"><a href="#p-android"><span class="n">7.3</span><span class="t">Android アプリの動き</span><span class="dots"></span><span class="pg" data-pg="p-android">51</span></a></li></ol></li><li class="tch r-trouble"><a href="#trouble"><span class="n">8</span><span class="t">トラブル対応</span><span class="dots"></span><span class="pg" data-pg="trouble">52</span></a><ol><li class="tsec"><a href="#t-table"><span class="n">8.1</span><span class="t">症状別の対処</span><span class="dots"></span><span class="pg" data-pg="t-table">52</span></a></li><li class="tsec"><a href="#t-facts"><span class="n">8.2</span><span class="t">知っておくと困らない仕様</span><span class="dots"></span><span class="pg" data-pg="t-facts">53</span></a></li></ol></li></ol></nav>
+</section>
+
+<!-- ================= はじめに ================= -->
+<section class="chapter r-intro" id="intro">
+  <div class="ch-head"><div class="num">1</div><div class="kicker">CHAPTER 1 · INTRODUCTION</div><h1>はじめに</h1></div>
+  <p class="lead">MatchUp は、店舗や施設のテレビに画像・動画を流すサイネージの管理システムです。使う人はロールに分かれ、ロールによって見えるメニューとできる操作が変わります。この章でロールの違いを押さえ、次の「簡単ガイド」で自分の手順を覚えてください。</p>
+
+  
+  <h2 id="roles"><span class="n">1.1</span>ロールと、できること</h2>
+  <table>
+    <thead><tr><th>ロール</th><th>想定する人</th><th>主な仕事</th><th>ログイン方法</th></tr></thead>
+    <tbody>
+      <tr><td>グローバル管理者</td><td>MatchUp 運営</td><td>すべての端末・素材・広告・アカウントの管理、端末のセットアップ</td><td>メールアドレス + パスワード + 2段階認証</td></tr>
+      <tr><td>ローカル管理者</td><td>スクール本部などチェーンの統括者</td><td>自分の端末・プレイリスト・素材の管理、店舗管理者の作成</td><td>メールアドレス + パスワード</td></tr>
+      <tr><td>店舗管理者</td><td>各店舗・支部校の担当者</td><td>担当端末への「今すぐ公開」、配信内容の並べ替え・削除</td><td>ログインID + パスワード (メール不要)</td></tr>
+      <tr><td>広告主</td><td>広告を出す企業</td><td>キャンペーン作成、広告の入稿、実績の確認</td><td>メールアドレス + パスワード</td></tr>
+    </tbody>
+  </table>
+  <p>現地でテレビの電源やリモコンを扱う人 (現地スタッフ) はアカウント不要です。端末の初期設定画面でコードを入れるだけで、詳しくは「現地スタッフ・端末」の章にまとめています。</p>
+
+  <h3>機能とロールの対応</h3>
+  <table class="matrix">
+    <thead><tr><th>機能</th><th>グローバル管理者</th><th>ローカル管理者</th><th>店舗管理者</th></tr></thead>
+    <tbody>
+      <tr><td>今すぐ公開 (ダッシュボード)</td><td class="part">統計ダッシュボード</td><td class="ok">自分の端末</td><td class="ok">担当端末</td></tr>
+      <tr><td>端末の一覧・詳細</td><td class="ok">すべて</td><td class="ok">自分の端末</td><td class="part">状態・配信内容のみ</td></tr>
+      <tr><td>端末の追加</td><td class="ok">○</td><td class="ok">○</td><td class="ng">×</td></tr>
+      <tr><td>画面設定・営業スケジュール・リモート操作</td><td class="ok">○</td><td class="ok">自分の端末</td><td class="ng">×</td></tr>
+      <tr><td>ペアリング・セットアップコード・APIキー再発行</td><td class="ok">○</td><td class="ng">×</td><td class="ng">×</td></tr>
+      <tr><td>プレイリスト画面</td><td class="ok">○</td><td class="part">自分の分 (削除不可)</td><td class="part">端末ページで編集</td></tr>
+      <tr><td>アセットのアップロード</td><td class="ok">○</td><td class="ok">○</td><td class="part">○ (フォルダ作成不可)</td></tr>
+      <tr><td>アセットの削除・CM 位置の設定</td><td class="ok">○</td><td class="ng">×</td><td class="ng">×</td></tr>
+      <tr><td>店舗管理者の作成</td><td class="ok">○</td><td class="ok">自分の配下</td><td class="ng">×</td></tr>
+      <tr><td>広告審査・広告挿入・広告主・募集QR</td><td class="ok">○</td><td class="ng">×</td><td class="ng">×</td></tr>
+      <tr><td>管理者・API トークン・停止通知メール</td><td class="ok">○</td><td class="ng">×</td><td class="ng">×</td></tr>
+    </tbody>
+  </table>
+  
+
+  <h2 id="login"><span class="n">1.2</span>ログインとメニュー</h2>
+  <p>どのロールも同じログイン画面から入ります。「メールアドレス または ログインID」に、店舗管理者はログインID (@ なし) を、それ以外はメールアドレスを入れます。</p>
+  
+  <figure class="small"><a class="zoom" href="/manual/img/c01.jpg" target="_blank" rel="noopener"><img src="/manual/img/c01.jpg" alt="図 1-1 ログイン画面" loading="lazy"></a><figcaption><span class="fn">図 1-1</span>ログイン画面</figcaption></figure>
+  
+  <p>グローバル管理者は、パスワードの後に 2段階認証があります。初回は認証アプリ (Google Authenticator など) で QR を読み取って登録し、以後は 6 桁のコードを入れます。一度通ると 12 時間有効です。</p>
+  <figure class="mid"><a class="zoom" href="/manual/img/c02.jpg" target="_blank" rel="noopener"><img src="/manual/img/c02.jpg" alt="図 1-2 2段階認証の登録画面" loading="lazy"></a><figcaption><span class="fn">図 1-2</span>2段階認証の登録画面</figcaption></figure>
+  <div class="warn"><p>認証アプリを入れたスマートフォンを無くしたら、別のグローバル管理者に「2段階認証リセット」を頼んでください。</p></div>
+  <p>ログイン後の左メニューはロールで変わります。</p>
+  <table>
+    <thead><tr><th>ロール</th><th>左メニュー</th></tr></thead>
+    <tbody>
+      <tr><td>グローバル管理者</td><td>ダッシュボード / 配信運用 (端末・プレイリスト・アセット・ルールセット・熱中症指数) / チーム (店舗管理者) / 広告管理 (広告審査・広告挿入・広告主・広告主募集 QR) / システム (管理者・WBGT データ取得元・管理 API トークン)</td></tr>
+      <tr><td>ローカル管理者</td><td>ダッシュボード / 配信運用 (端末・プレイリスト・アセット・ルールセット・熱中症指数) / チーム (店舗管理者)</td></tr>
+      <tr><td>店舗管理者</td><td>ダッシュボード / 店舗の端末 / アセット</td></tr>
+      <tr><td>広告主</td><td>画面上部に ダッシュボード / キャンペーン / 広告</td></tr>
+    </tbody>
+  </table>
+  <p>左下にログイン中のアカウントと <span class="ui">ログアウト</span> があります。スマートフォンでは左上のメニューボタンでメニューが開きます。このマニュアルは左メニュー下の <span class="ui">マニュアル</span> からいつでも開けます。</p>
+  
+  
+  <p>パスワードを変えるときは、パスワード設定画面 (/auth/update-password) で変更します。</p>
+
+  
+  <h2 id="howto"><span class="n">1.3</span>このマニュアルの読み方</h2>
+  <p>自分のロールの章だけ読めば足ります。上のロールほど下のロールの機能も使えるので、ローカル管理者は「店舗管理者」の章も、グローバル管理者は全章が参考になります。</p>
+  <table>
+    <thead><tr><th>章</th><th>こんな人に</th></tr></thead>
+    <tbody>
+      <tr><td>簡単ガイド</td><td>全員。ロール別に、最初に覚える手順だけを 1 ページで</td></tr>
+      <tr><td>グローバル管理者</td><td>全機能。端末の設定項目の説明はこの章が一番詳しい</td></tr>
+      <tr><td>ローカル管理者</td><td>自チェーンの運用と、店舗管理者の作り方</td></tr>
+      <tr><td>店舗管理者</td><td>今すぐ公開と、店舗の端末の配信内容の編集</td></tr>
+      <tr><td>広告主</td><td>キャンペーン、入稿、実績の見方</td></tr>
+      <tr><td>現地スタッフ・端末</td><td>テレビ側の初期設定画面、状態パネル、回転ボタン</td></tr>
+      <tr><td>トラブル対応</td><td>止まった・黒い・キーが無効、などの症状別の対処</td></tr>
+    </tbody>
+  </table>
+  <p>画面上のボタンや項目名は <span class="ui">このように</span> 表記しています。</p>
+  
+</section>
+
+
+<!-- ================= 簡単ガイド ================= -->
+<section class="chapter r-intro" id="quick">
+  <div class="ch-head"><div class="num">2</div><div class="kicker">CHAPTER 2 · QUICK GUIDE</div><h1>簡単ガイド</h1></div>
+  <p class="lead">ロールごとに、まずこの手順だけ覚えれば日常の運用は回ります。詳しい説明は各ロールの章を見てください。</p>
+
+  <div class="qcard r-editor">
+    <div class="qh"><span class="chip">店舗管理者</span><h2 id="q-editor"><span class="n">2.1</span>告知画像を今すぐテレビに出す</h2></div>
+    <ol class="steps">
+      <li>ログイン画面で「ログインID」と「パスワード」を入れて <span class="ui">ログイン</span> を押す。</li>
+      <li>ダッシュボードの「今すぐ公開」で、点線の枠をクリックして画像か動画を選ぶ。</li>
+      <li>「タイトル」を入れ、画像なら「表示時間」(5〜30 秒) を選ぶ。</li>
+      <li>「公開先端末」で出したい端末にチェックを入れ、<span class="ui">🚀 今すぐ公開</span> を押す。最大 60 秒ほどでテレビに反映される。</li>
+      <li>やめるときは、ダッシュボード下の「直近の公開」で <span class="ui">× 削除</span> を押す。</li>
+    </ol>
+    <figure><a class="zoom" href="/manual/img/l02.jpg" target="_blank" rel="noopener"><img src="/manual/img/l02.jpg" alt="図 2-1 今すぐ公開: ファイルを選んで公開先を選ぶ" loading="lazy"></a><figcaption><span class="fn">図 2-1</span>今すぐ公開: ファイルを選んで公開先を選ぶ</figcaption></figure>
+  </div>
+
+  <div class="qcard r-local">
+    <div class="qh"><span class="chip">ローカル管理者</span><h2 id="q-local"><span class="n">2.2</span>自分のチェーンの配信を整える</h2></div>
+    <ol class="steps">
+      <li><span class="ui">今すぐ公開</span> で各店舗に素材を出す (手順は店舗管理者と同じ)。</li>
+      <li><span class="ui">端末</span> → 各端末の <span class="ui">詳細</span> で、営業スケジュールと画面の向きを確認する。</li>
+      <li>全店共通で流す内容は <span class="ui">プレイリスト</span> で作り、端末の「割当 (デフォルト)」で選ぶ。</li>
+      <li>店舗の人に操作してもらうときは <span class="ui">店舗管理者</span> でアカウントを作り、ログインIDとパスワードを伝える。</li>
+    </ol>
+  </div>
+
+  <div class="qcard r-global">
+    <div class="qh"><span class="chip">グローバル管理者</span><h2 id="q-global"><span class="n">2.3</span>毎日の確認と新しい端末の設置</h2></div>
+    <ol class="steps">
+      <li>ダッシュボードで「端末」のオンライン台数、「直近のエラー」、「広告審査待ち」を見る。</li>
+      <li>審査待ちがあれば <span class="ui">広告審査</span> で <span class="ui">承認</span> か <span class="ui">差戻し</span> を押す。</li>
+      <li>新しい端末は <span class="ui">端末</span> → <span class="ui">+ 端末を追加</span> で登録する。</li>
+      <li>端末ページの「端末のセットアップ (ペアリング)」で、テレビに出ている 6 桁のコードを入れて <span class="ui">紐付ける</span>。現地と時間が合わないときは <span class="ui">セットアップコードを発行</span> で 8 桁のコードを送る。</li>
+    </ol>
+    <figure><a class="zoom" href="/manual/img/a12.jpg" target="_blank" rel="noopener"><img src="/manual/img/a12.jpg" alt="図 2-2 端末のセットアップ (ペアリング)" loading="lazy"></a><figcaption><span class="fn">図 2-2</span>端末のセットアップ (ペアリング)</figcaption></figure>
+  </div>
+
+  <div class="qcard r-adv">
+    <div class="qh"><span class="chip">広告主</span><h2 id="q-adv"><span class="n">2.4</span>広告を入稿して実績を見る</h2></div>
+    <ol class="steps">
+      <li><span class="ui">キャンペーン</span> → <span class="ui">+ 新規作成</span> で期間と予算を決める。</li>
+      <li><span class="ui">広告</span> → <span class="ui">+ 入稿</span> で素材をアップロードし、<span class="ui">アップロードして審査依頼</span> を押す。</li>
+      <li>運営の審査で「承認済」になると配信が始まる。実績は <span class="ui">ダッシュボード</span> で確認する。</li>
+    </ol>
+  </div>
+
+  <div class="qcard r-site">
+    <div class="qh"><span class="chip">現地スタッフ</span><h2 id="q-site"><span class="n">2.5</span>テレビを初めて設定する</h2></div>
+    <ol class="steps">
+      <li>テレビの電源を入れ、MatchUp アプリを起動する。「Player セットアップ」画面が出る。</li>
+      <li>画面に大きく出ている 6 桁の数字を運営に伝える。または、運営から届いた 8 桁のコードを入力欄に入れて <span class="ui">開始</span> を押す。</li>
+      <li>「…として登録しました」と出て、数秒後に再生が始まれば完了。</li>
+    </ol>
+    <figure class="small"><a class="zoom" href="/manual/img/p01.jpg" target="_blank" rel="noopener"><img src="/manual/img/p01.jpg" alt="図 2-3 Player セットアップ画面" loading="lazy"></a><figcaption><span class="fn">図 2-3</span>Player セットアップ画面</figcaption></figure>
+  </div>
+</section>
+
+<!-- ================= グローバル管理者 ================= -->
+<section class="chapter r-global" id="global">
+  <div class="ch-head"><div class="num">3</div><div class="kicker">CHAPTER 3 · GLOBAL ADMIN</div><h1>グローバル管理者</h1></div>
+  <p class="lead"><span class="who">対象: グローバル管理者</span>グローバル管理者は全データを見て変更できます。日常は「ダッシュボード」で異常がないかを見て、端末の設置・広告の審査・アカウント管理を行います。</p>
+
+  <h2 id="g-dash"><span class="n">3.1</span>ダッシュボード</h2>
+  <p>ログイン直後の画面で、全端末の状況を 30 秒ごとに更新して表示します。</p>
+  <figure><a class="zoom" href="/manual/img/a01.jpg" target="_blank" rel="noopener"><img src="/manual/img/a01.jpg" alt="図 3-1 ダッシュボード" loading="lazy"></a><figcaption><span class="fn">図 3-1</span>ダッシュボード</figcaption></figure>
+  <table>
+    <thead><tr><th>表示</th><th>見方</th></tr></thead>
+    <tbody>
+      <tr><td>端末</td><td>オンライン台数 / 全台数。「うち稼働時間内」は営業時間中の台数</td></tr>
+      <tr><td>24h 再生回数</td><td>直近 24 時間の再生回数と 7 日合計</td></tr>
+      <tr><td>WBGT 警戒以上</td><td>熱中症指数が警戒以上の端末数</td></tr>
+      <tr><td>広告審査待ち</td><td>広告主から入稿されて審査を待つ件数。押すと「広告審査」へ</td></tr>
+      <tr><td>店舗の更新</td><td>店舗管理者・ローカル管理者による配信内容の追加・削除・並べ替えの記録</td></tr>
+      <tr><td>今日のレポートをメールで受け取る</td><td>チェックすると毎晩 20 時に日次サマリがメールで届く</td></tr>
+      <tr><td>よく再生された広告 (24h)</td><td>再生回数の上位 5 件</td></tr>
+      <tr><td>直近のエラー / 直近のリモート操作</td><td>端末から届いたエラーと、送ったリモート操作の結果</td></tr>
+      <tr><td>画面サムネ</td><td>端末から届いた最新の画面。押すと「画面表示」へ</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="g-players"><span class="n">3.2</span>端末一覧</h2>
+  <p><span class="ui">端末</span> には全端末がカードで並びます。カード上部の映像は設定から組み立てた仮想プレビューで、実機の画面ではありません。</p>
+  <figure><a class="zoom" href="/manual/img/a02.jpg" target="_blank" rel="noopener"><img src="/manual/img/a02.jpg" alt="図 3-2 端末一覧" loading="lazy"></a><figcaption><span class="fn">図 3-2</span>端末一覧</figcaption></figure>
+  <table>
+    <thead><tr><th>項目</th><th>意味</th></tr></thead>
+    <tbody>
+      <tr><td>ONLINE / OFFLINE</td><td>3 分以内に通信があれば ONLINE。OFFLINE は電源 OFF と回線断の区別がつかない</td></tr>
+      <tr><td>休止中</td><td>営業時間外で消灯している</td></tr>
+      <tr><td>配信内容</td><td>今流れているプレイリスト、本数、1 ループの長さ</td></tr>
+      <tr><td>運営広告</td><td>運営広告が差し込まれるか</td></tr>
+      <tr><td>実機が再生中</td><td>端末が報告した、いま再生中の素材</td></tr>
+      <tr><td>同期</td><td>「最新の内容を再生中」なら正常。「実機は古い内容のまま (反映待ち)」は次の通信で直ることが多い</td></tr>
+      <tr><td>最終接続</td><td>最後に通信した時刻</td></tr>
+      <tr><td>注意</td><td>端末が取得できない素材があるときに出る</td></tr>
+    </tbody>
+  </table>
+  <p>カードの <span class="ui">詳細</span> で端末ページ、<span class="ui">実機の画面</span> でスクリーンショット、<span class="ui">シークして確認</span> で広告挿入込みのプレビューが開きます。</p>
+  <p>一覧の上には、全体の設定が 2 つあります。</p>
+  <ul class="dl">
+    <li><b>古い Player の自動読み込み直し</b> — 古い画面のまま動いている端末に、自動で再読込を送ります。「営業時間外の端末だけ」にすると営業中の画面が途切れません。</li>
+    <li><b>営業時間内の停止通知 (メール)</b> — 営業時間中にオフラインや休止が続いたら、指定アドレスへメールします。5 / 10 / 15 / 30 / 60 分から選び、「復旧したときも通知」も選べます。<span class="ui">テスト送信</span> で届くか確認できます。</li>
+  </ul>
+
+  <h2 id="g-new"><span class="n">3.3</span>端末を追加</h2>
+  <p><span class="ui">+ 端末を追加</span> で、名前・設置場所・タイプ (Android / PC)・ティアを入れて <span class="ui">作成して APIキーを発行</span> を押します。ティアは広告単価の区分で、A が高単価ロケーション、C がその他です。作成後は端末ページの「端末のセットアップ」で現地のテレビと紐付けます (「端末のセットアップと鍵」の節)。</p>
+  <figure><a class="zoom" href="/manual/img/a14.jpg" target="_blank" rel="noopener"><img src="/manual/img/a14.jpg" alt="図 3-3 端末の追加" loading="lazy"></a><figcaption><span class="fn">図 3-3</span>端末の追加</figcaption></figure>
+
+  <h2 id="g-detail"><span class="n">3.4</span>端末ページ</h2>
+  <p>端末カードの <span class="ui">詳細</span> で開きます。上から順に次のセクションがあります。</p>
+  <figure><a class="zoom" href="/manual/img/a03.jpg" target="_blank" rel="noopener"><img src="/manual/img/a03.jpg" alt="図 3-4 端末の詳細ページ" loading="lazy"></a><figcaption><span class="fn">図 3-4</span>端末の詳細ページ</figcaption></figure>
+  <table>
+    <thead><tr><th>セクション</th><th>できること</th></tr></thead>
+    <tbody>
+      <tr><td>リアルタイム状態</td><td>接続、営業中か、時間帯スロット、再生中の素材、直近エラー</td></tr>
+      <tr><td>この端末の配信内容</td><td>今すぐ公開で使う、この端末専用リストの編集 (並べ替え・秒数・削除・追加)</td></tr>
+      <tr><td>設置情報</td><td>端末名、設置場所、エリア (ダッシュボードの絞り込みに使う)</td></tr>
+      <tr><td>画面設定</td><td>画面の比率、設置の回転、回転のさせ方、素材の既定のはめ方、余白の背景</td></tr>
+      <tr><td>配信モード</td><td>PLAYLIST (プレイリスト型) か DYNAMIC (動的型) か</td></tr>
+      <tr><td>時間帯別プレイリスト</td><td>時間帯ごとに別のプレイリストを流す (朝/昼/夜のプリセットあり)</td></tr>
+      <tr><td>割当 (デフォルト)</td><td>時間帯に当てはまらないときに流すプレイリスト / ルールセット</td></tr>
+      <tr><td>熱中症指数 (WBGT) オーバーレイ</td><td>画面の隅に暑さ指数を出す。店舗管理者に編集させるかもここで決める</td></tr>
+      <tr><td>営業スケジュール</td><td>曜日ごとの稼働時間。範囲外は黒画面。停止通知の対象外にもできる</td></tr>
+      <tr><td>配信の同期状態</td><td>サーバが配る内容と端末が再生中の内容が一致しているか</td></tr>
+      <tr><td>リモート操作</td><td>再読込・設定再取得・キャッシュクリアなど (「リモート操作」の節)</td></tr>
+      <tr><td>運営広告の挿入</td><td>この端末だけ広告を止める、頻度を個別に決める</td></tr>
+      <tr><td>担当者</td><td>この端末を見られるローカル管理者</td></tr>
+      <tr><td>店舗管理者</td><td>この端末を操作できる店舗管理者</td></tr>
+      <tr><td>端末のセットアップ (ペアリング)</td><td>テレビとの紐付け、APIキー再発行 (次の節)</td></tr>
+      <tr><td>端末を削除</td><td>取り消し不可。再生ログは残る</td></tr>
+    </tbody>
+  </table>
+  <figure><a class="zoom" href="/manual/img/a04.jpg" target="_blank" rel="noopener"><img src="/manual/img/a04.jpg" alt="図 3-5 設置情報" loading="lazy"></a><figcaption><span class="fn">図 3-5</span>設置情報</figcaption></figure>
+
+  <h3>画面設定</h3>
+  <p>テレビを縦置きにするときや、素材の比率が画面と合わないときに使います。「端末が申告した画面」が出ていれば <span class="ui">この値を使う</span> で実寸を入れられます。Fire TV など OS で回転できない端末は「プレイヤー画面ごと回す」を選びます。保存は次の通信 (最大 60 秒) で反映されます。</p>
+  <figure><a class="zoom" href="/manual/img/a05.jpg" target="_blank" rel="noopener"><img src="/manual/img/a05.jpg" alt="図 3-6 画面設定" loading="lazy"></a><figcaption><span class="fn">図 3-6</span>画面設定</figcaption></figure>
+
+  <h3>時間帯別プレイリスト</h3>
+  <p>上の行ほど優先されます。どの行にも当てはまらない時間は「割当 (デフォルト)」のプレイリストが流れます。</p>
+  <figure><a class="zoom" href="/manual/img/a06.jpg" target="_blank" rel="noopener"><img src="/manual/img/a06.jpg" alt="図 3-7 時間帯別プレイリスト" loading="lazy"></a><figcaption><span class="fn">図 3-7</span>時間帯別プレイリスト</figcaption></figure>
+
+  <h3>熱中症指数 (WBGT)</h3>
+  <p>都道府県と観測点を選び、表示位置・サイズ・表示タイミング (常時 / 広告の切り替え時 / 一定間隔 / 警戒以上のときだけ) を決めます。</p>
+  <figure><a class="zoom" href="/manual/img/a07.jpg" target="_blank" rel="noopener"><img src="/manual/img/a07.jpg" alt="図 3-8 熱中症指数オーバーレイ" loading="lazy"></a><figcaption><span class="fn">図 3-8</span>熱中症指数オーバーレイ</figcaption></figure>
+
+  <h3>営業スケジュール</h3>
+  <p>曜日ごとに開始と終了を入れます。終了を 00:00 にすると深夜 0 時まで、開始が終了より遅いと翌日にまたがります。撤去済みや長期休止の端末は「この端末は停止通知メールを送らない」にチェックします。</p>
+  <figure><a class="zoom" href="/manual/img/a08.jpg" target="_blank" rel="noopener"><img src="/manual/img/a08.jpg" alt="図 3-9 営業スケジュール" loading="lazy"></a><figcaption><span class="fn">図 3-9</span>営業スケジュール</figcaption></figure>
+
+  <h3>配信の同期状態</h3>
+  <p>「不一致」が続くときは、リモート操作の <span class="ui">強制リセット</span> で新しい版に載せ替えます。</p>
+  <figure><a class="zoom" href="/manual/img/a09.jpg" target="_blank" rel="noopener"><img src="/manual/img/a09.jpg" alt="図 3-10 配信の同期状態" loading="lazy"></a><figcaption><span class="fn">図 3-10</span>配信の同期状態</figcaption></figure>
+
+  <h3>担当者と店舗管理者</h3>
+  <p>ローカル管理者と店舗管理者にこの端末を見せるかを決めます。担当者を「未割当」にすると、グローバル管理者だけが見られます。</p>
+  <figure><a class="zoom" href="/manual/img/a11.jpg" target="_blank" rel="noopener"><img src="/manual/img/a11.jpg" alt="図 3-11 担当者・店舗管理者と端末の削除" loading="lazy"></a><figcaption><span class="fn">図 3-11</span>担当者・店舗管理者と端末の削除</figcaption></figure>
+
+  <h2 id="g-pairing"><span class="n">3.5</span>端末のセットアップと鍵</h2>
+  <p>テレビ側の「Player セットアップ」画面と管理画面の端末を結び付ける方法は 3 つあります。どれも端末ページの「端末のセットアップ (ペアリング)」で行い、グローバル管理者だけが使えます。</p>
+  <table>
+    <thead><tr><th>方法</th><th>向いている場面</th><th>手順</th></tr></thead>
+    <tbody>
+      <tr><td>6 桁コードで紐付け</td><td>現地の人と電話などで同時に作業できる</td><td>テレビに出ている 6 桁を聞き、入力欄に入れて <span class="ui">紐付ける</span>。コードは 15 分有効</td></tr>
+      <tr><td>8 桁セットアップコード</td><td>現地と時間を合わせられない</td><td><span class="ui">セットアップコードを発行</span> → <span class="ui">現地向けの案内文をコピー</span> で送る。現地がテレビで入力して <span class="ui">開始</span>。24 時間有効・1 回限り</td></tr>
+      <tr><td>API キーを直接入力</td><td>上の 2 つが使えないとき</td><td><span class="ui">APIキーを再発行</span> で出たキー (vsk_ で始まる) を、テレビの「APIキーを直接入力する」から入れる</td></tr>
+    </tbody>
+  </table>
+  <figure><a class="zoom" href="/manual/img/a12.jpg" target="_blank" rel="noopener"><img src="/manual/img/a12.jpg" alt="図 3-12 端末のセットアップ (ペアリング)" loading="lazy"></a><figcaption><span class="fn">図 3-12</span>端末のセットアップ (ペアリング)</figcaption></figure>
+  <div class="warn"><p>紐付けると鍵は自動で作り直され、それまでこの端末として動いていた画面は切断されます。API キーは発行時に 1 度だけ表示され、再発行すると古いキーは使えなくなります。</p></div>
+
+  <h3>登録されていないキーで接続している端末</h3>
+  <p>端末が「APIキーが無効です」で止まっているとき、その端末が今持っているキーをそのまま有効にできます。現地での入力は要りません。</p>
+  <ol class="steps">
+    <li>端末ページを開き、「登録されていないキーで接続している端末」を見る。直近 24 時間に未登録のキーで接続してきた端末が、地域・IP・機種 (UA) 付きで並ぶ。</li>
+    <li>地域と機種で該当する行を見分け、<span class="ui">この端末として登録</span> を押す。</li>
+    <li>1 分ほどで端末が再生に戻る。この端末のそれまでのキーは無効になる。</li>
+  </ol>
+
+  <h2 id="g-remote"><span class="n">3.6</span>リモート操作</h2>
+  <p>端末ページの「リモート操作」から、現地に行かずに端末を操作できます。命令は次の通信 (最大 60 秒) で端末に届き、結果は「直近 5 件」に出ます。軽いものから順に試してください。</p>
+  <table>
+    <thead><tr><th>ボタン</th><th>動き</th><th>使う場面</th></tr></thead>
+    <tbody>
+      <tr><td>再読込</td><td>画面全体を読み込み直す</td><td>表示がおかしいとき</td></tr>
+      <tr><td>設定再取得</td><td>配信内容をすぐ取り直す</td><td>変更を急いで反映したいとき</td></tr>
+      <tr><td>再生リセット</td><td>プレイリストの先頭から再生し直す</td><td>再生順がずれたとき</td></tr>
+      <tr><td>キャッシュクリア</td><td>保存済みの素材を消して再起動する</td><td>素材が壊れていそうなとき</td></tr>
+      <tr><td>強制リセット</td><td>キャッシュを迂回して新しい版で起動し直す (素材は残す)</td><td>再読込しても古い内容のままのとき</td></tr>
+      <tr><td>素材ごと再取得</td><td>全素材を落とし直す</td><td>最終手段。回線が細いと復帰に時間がかかる</td></tr>
+    </tbody>
+  </table>
+  <figure><a class="zoom" href="/manual/img/a10.jpg" target="_blank" rel="noopener"><img src="/manual/img/a10.jpg" alt="図 3-13 リモート操作" loading="lazy"></a><figcaption><span class="fn">図 3-13</span>リモート操作</figcaption></figure>
+
+  <h3>JS コンソール</h3>
+  <p>端末の画面の中で任意の JavaScript を実行する、上級者向けの調査機能です。「スニペット」に DOM の状態取得、リロード、localStorage の API キー確認、config 再取得のひな形があります。実行内容は監査ログに残ります。</p>
+  <figure><a class="zoom" href="/manual/img/a13.jpg" target="_blank" rel="noopener"><img src="/manual/img/a13.jpg" alt="図 3-14 JS コンソール" loading="lazy"></a><figcaption><span class="fn">図 3-14</span>JS コンソール</figcaption></figure>
+
+  <h3>画面表示</h3>
+  <p>端末が 20 秒ごとに送ってくるスクリーンショットを表示します (Android アプリのみ)。</p>
+  <div class="note"><p>動画は仕組み上スクリーンショットに写らず黒くなります。動画の再生中は「▶ 動画を再生中」とタイトル・再生位置を重ねて表示します。黒く見えても再生は止まっていません。</p></div>
+
+  <h2 id="g-playlists"><span class="n">3.7</span>プレイリスト</h2>
+  <p>複数の端末で同じ内容を流すときは、プレイリストを作って端末の「割当 (デフォルト)」で選びます。一覧の <span class="ui">+ 新規作成</span> で名前を付けて作り、<span class="ui">編集</span> で中身を組みます。</p>
+  <figure><a class="zoom" href="/manual/img/a15.jpg" target="_blank" rel="noopener"><img src="/manual/img/a15.jpg" alt="図 3-15 プレイリスト一覧" loading="lazy"></a><figcaption><span class="fn">図 3-15</span>プレイリスト一覧</figcaption></figure>
+  <p>編集画面では、行をドラッグして再生順を変えます。画像は「表示秒数」、動画は素材の長さで再生されます。「遷移」はカットかフェード、「はめ方」は素材の切り取り方です。右の <span class="ui">アセットを追加</span> で既存の素材を選ぶか、新しい素材をアップロードして足します。下の <span class="ui">プレビュー</span> で 1 ループ分を確認できます。</p>
+  <figure><a class="zoom" href="/manual/img/a16.jpg" target="_blank" rel="noopener"><img src="/manual/img/a16.jpg" alt="図 3-16 プレイリストの編集" loading="lazy"></a><figcaption><span class="fn">図 3-16</span>プレイリストの編集</figcaption></figure>
+  <p>プレイリストを削除すると、それを使っていた端末は「未割当」に戻ります。担当者の変更と削除はグローバル管理者だけができます。</p>
+
+  <h2 id="g-assets"><span class="n">3.8</span>アセット</h2>
+  <p><span class="ui">アセット</span> は画像・動画の置き場所です。左のフォルダツリーで「管理者素材」(運営・ローカル管理者・店舗の素材) と「広告主入稿」に分かれ、アップロードした人ごとにまとまります。表示は「アイコン」「リスト」「カラム」から選べます。</p>
+  <figure><a class="zoom" href="/manual/img/a17.jpg" target="_blank" rel="noopener"><img src="/manual/img/a17.jpg" alt="図 3-17 アセット" loading="lazy"></a><figcaption><span class="fn">図 3-17</span>アセット</figcaption></figure>
+  <p><span class="ui">+ 新規アセットをアップロード</span> で、タイトル・ファイル (mp4 / webm / png / jpeg / webp、最大 4 GB)・再生秒数を入れて <span class="ui">アップロード</span> を押します。アップロードと同時にプレイリストへ足すこともできます。10 分を超える動画は、広告を入れる位置 (CM 位置) が自動で解析されます。</p>
+  <figure><a class="zoom" href="/manual/img/a18.jpg" target="_blank" rel="noopener"><img src="/manual/img/a18.jpg" alt="図 3-18 新規アセットのアップロード" loading="lazy"></a><figcaption><span class="fn">図 3-18</span>新規アセットのアップロード</figcaption></figure>
+  <p>各アセットのボタンは次のとおりです。</p>
+  <ul class="dl">
+    <li><b>はめ方 ›</b> — 画面の比率ごとの切り取り位置を決める</li>
+    <li><b>CM 位置 ›</b> — 10 分を超える動画の広告位置 (グローバル管理者のみ)</li>
+    <li><b>+ プレイリスト</b> — 承認済みの素材をプレイリストへ足す</li>
+    <li><b>移動</b> — 別のフォルダへ移す</li>
+    <li><b>削除</b> — グローバル管理者のみ。使用中のプレイリストからも消える</li>
+  </ul>
+
+  <h3>はめ方</h3>
+  <p>素材と画面の比率が違うときの見せ方を決めます。<span class="ui">16:9 を切り取る</span> <span class="ui">9:16 を切り取る</span> で比率ごとに切り取り枠を置くか、「残したい位置」をクリックして画面を埋めるときの中心を決めます。右の「端末での見え方」で、どの端末にどう映るかと警告 (余白が大きい、解像度が低い) を確認できます。</p>
+  <figure><a class="zoom" href="/manual/img/a19.jpg" target="_blank" rel="noopener"><img src="/manual/img/a19.jpg" alt="図 3-19 はめ方" loading="lazy"></a><figcaption><span class="fn">図 3-19</span>はめ方</figcaption></figure>
+
+  <h3>長尺動画の CM 位置</h3>
+  <p>10 分を超える動画は、途中に運営広告を入れる位置を決められます。自動では目安の間隔の近くで無音やシーンの切れ目を選びます。赤い印は自然な切れ目、黄色は切れ目が無く目安の位置で切ったものです。印を押すと 5 秒前から再生して確かめられます。「位置を手で決める」に <code>12:30, 25:00</code> のように入れて保存すると、手動の位置になります。</p>
+  <figure><a class="zoom" href="/manual/img/a20.jpg" target="_blank" rel="noopener"><img src="/manual/img/a20.jpg" alt="図 3-20 長尺動画の CM 位置" loading="lazy"></a><figcaption><span class="fn">図 3-20</span>長尺動画の CM 位置</figcaption></figure>
+
+  <h2 id="g-review"><span class="n">3.9</span>広告審査</h2>
+  <p>広告主が入稿した広告は「審査中」で届きます。内容を確認して <span class="ui">承認</span> を押すと配信できる状態になります。問題があれば「差戻し理由」を書いて <span class="ui">差戻し</span> を押すと、広告主の画面に理由が表示されます。</p>
+  <figure><a class="zoom" href="/manual/img/a22.jpg" target="_blank" rel="noopener"><img src="/manual/img/a22.jpg" alt="図 3-21 広告審査" loading="lazy"></a><figcaption><span class="fn">図 3-21</span>広告審査</figcaption></figure>
+
+  <h2 id="g-insertion"><span class="n">3.10</span>広告挿入</h2>
+  <p>各スクールのプレイリストの合間に、運営側の広告を自動で差し込む仕組みです。挿入した広告はスクール側のプレイリストには現れず、スクール側から消したり並べ替えたりはできません。</p>
+  <ol class="steps">
+    <li>上の「全体スイッチ」が OFF のあいだは、何を登録しても端末には出ない。「頻度ルール」の <span class="ui">広告挿入を有効にする</span> で ON にする。</li>
+    <li>「基本の頻度」で「コンテンツ N 本ごとに広告を M 本」を決める。時間帯ごとに変えたいときは「時間帯別の頻度」、長尺動画の途中に入れるときは「ミッドロール」を使う。</li>
+    <li>「挿入する広告」に広告を足す。重み (大きいほど多く出る)、ティア、掲載期間、出すチェーンを広告ごとに決める。</li>
+    <li>「配信プレビュー」で端末と時刻を選ぶと、その端末で流れる 1 ループを確認できる。全体スイッチが OFF でも確認できる。</li>
+  </ol>
+  <figure><a class="zoom" href="/manual/img/a23.jpg" target="_blank" rel="noopener"><img src="/manual/img/a23.jpg" alt="図 3-22 広告挿入の頻度ルール" loading="lazy"></a><figcaption><span class="fn">図 3-22</span>広告挿入の頻度ルール</figcaption></figure>
+  <figure><a class="zoom" href="/manual/img/a24.jpg" target="_blank" rel="noopener"><img src="/manual/img/a24.jpg" alt="図 3-23 挿入する広告と配信プレビュー" loading="lazy"></a><figcaption><span class="fn">図 3-23</span>挿入する広告と配信プレビュー</figcaption></figure>
+  <div class="note"><p>「自社コンテンツのみ」契約のローカル管理者・店舗管理者は、ここでチェックを入れると、その人の端末に広告が一切入らなくなります。後から追加された端末にも自動で効きます。</p></div>
+
+  <h2 id="g-advertisers"><span class="n">3.11</span>広告主</h2>
+  <p><span class="ui">+ 広告主を招待</span> で広告主のアカウントを作ります。招待メールで本人にパスワードを決めてもらう方法と、メールなしで初期パスワードを決めて直接作る方法があります。直接作った場合は、初期パスワードを別の手段で伝えてください。招待中の相手には <span class="ui">再送信</span> <span class="ui">キャンセル</span> ができます。</p>
+  <figure><a class="zoom" href="/manual/img/a25.jpg" target="_blank" rel="noopener"><img src="/manual/img/a25.jpg" alt="図 3-24 広告主一覧" loading="lazy"></a><figcaption><span class="fn">図 3-24</span>広告主一覧</figcaption></figure>
+  <figure><a class="zoom" href="/manual/img/a26.jpg" target="_blank" rel="noopener"><img src="/manual/img/a26.jpg" alt="図 3-25 広告主の招待" loading="lazy"></a><figcaption><span class="fn">図 3-25</span>広告主の招待</figcaption></figure>
+
+  <h2 id="g-leadqr"><span class="n">3.12</span>広告主募集 QR</h2>
+  <p>サイネージに出す「広告主募集」の QR コードと、その先の申し込みフォームを作り、読み取り数・申し込み数を計測します。</p>
+  <ul class="dl">
+    <li><b>QR を発行</b> — 名前、掲出先メモ、掲出する端末、遷移先 (申し込みフォームか外部 URL) を決めて発行します。PNG / SVG で紺・黒の 2 色をダウンロードできます。読み取り実績がついた QR は削除できません。</li>
+    <li><b>申し込みフォーム</b> — 見出し、説明文、項目 (テキスト、メール、電話、選択肢、同意チェックなど)、通知先メールを設定します。届いた申し込みは「未対応 / 連絡済み / 成約 / 見送り」で管理し、CSV でダウンロードできます。</li>
+    <li><b>実績</b> — 7 日 / 30 日 / 90 日 / 1 年で、読み取り・ユニーク・申し込み・申し込み率と、日別・時間帯別・端末の種類を見られます。</li>
+  </ul>
+  <figure><a class="zoom" href="/manual/img/a27.jpg" target="_blank" rel="noopener"><img src="/manual/img/a27.jpg" alt="図 3-26 広告主募集 QR" loading="lazy"></a><figcaption><span class="fn">図 3-26</span>広告主募集 QR</figcaption></figure>
+
+  <h2 id="g-team"><span class="n">3.13</span>店舗管理者 (チーム)</h2>
+  <p><span class="ui">店舗管理者</span> で、店舗の人が使うアカウントを作ります。メールアドレスは不要です。</p>
+  <ol class="steps">
+    <li>「ログインID」(英小文字・数字・ハイフン 3〜30 文字) と「パスワード」(8 文字以上) を決める。</li>
+    <li>「担当端末」で、その店舗の端末にチェックを入れる。</li>
+    <li><span class="ui">店舗管理者を作成</span> を押し、ログインID とパスワードを店舗へ伝える。</li>
+  </ol>
+  <p>作成後は一覧から <span class="ui">担当端末を変更</span> <span class="ui">パスワード再設定</span> <span class="ui">削除</span> ができます。グローバル管理者には全員が、ローカル管理者には自分が作った人だけが表示されます。</p>
+  <figure><a class="zoom" href="/manual/img/a21.jpg" target="_blank" rel="noopener"><img src="/manual/img/a21.jpg" alt="図 3-27 店舗管理者" loading="lazy"></a><figcaption><span class="fn">図 3-27</span>店舗管理者</figcaption></figure>
+
+  <h2 id="g-admins"><span class="n">3.14</span>管理者</h2>
+  <p><span class="ui">管理者</span> で、グローバル管理者とローカル管理者を追加・削除します。<span class="ui">+ 管理者を追加</span> で作ると初期パスワードが 1 度だけ表示されるので、本人に伝えてパスワード設定画面で変えてもらいます。認証アプリを無くした人には <span class="ui">2段階認証リセット</span> を押します。自分自身と、最後の 1 人のグローバル管理者は削除できません。</p>
+  <figure><a class="zoom" href="/manual/img/a28.jpg" target="_blank" rel="noopener"><img src="/manual/img/a28.jpg" alt="図 3-28 管理者" loading="lazy"></a><figcaption><span class="fn">図 3-28</span>管理者</figcaption></figure>
+
+  <h2 id="g-wbgt"><span class="n">3.15</span>熱中症指数 (WBGT)</h2>
+  <p><span class="ui">熱中症指数</span> で、WBGT を表示している端末の現在値と警戒レベルを一覧できます。表示していない端末は <span class="ui">有効化する</span> から設定します。<span class="ui">WBGT データ取得元</span> では、東京都のデータを環境省と東京暑さマップのどちらから取るかを切り替えます。</p>
+  <figure><a class="zoom" href="/manual/img/a29.jpg" target="_blank" rel="noopener"><img src="/manual/img/a29.jpg" alt="図 3-29 熱中症指数の一覧" loading="lazy"></a><figcaption><span class="fn">図 3-29</span>熱中症指数の一覧</figcaption></figure>
+
+  <h2 id="g-tokens"><span class="n">3.16</span>管理 API トークン</h2>
+  <p>Claude Code などの AI ツールから管理操作をするためのトークンを発行します。用途と権限 (閲覧のみ / 閲覧 + 変更) を選んで <span class="ui">発行</span> を押すと、トークンが 1 度だけ表示されます。使わなくなったトークンは <span class="ui">失効</span> させてください。</p>
+  <div class="note"><p>管理者アカウントの作成、2段階認証のリセット、トークン発行、端末での JS 実行は、トークンからはできません (管理画面からだけ)。</p></div>
+  <figure><a class="zoom" href="/manual/img/a30.jpg" target="_blank" rel="noopener"><img src="/manual/img/a30.jpg" alt="図 3-30 管理 API トークン" loading="lazy"></a><figcaption><span class="fn">図 3-30</span>管理 API トークン</figcaption></figure>
+
+  <h2 id="g-rulesets"><span class="n">3.17</span>ルールセット</h2>
+  <p><span class="ui">ルールセット</span> は DYNAMIC (動的型) モードの端末で使う配信ルールです。現在の Web Player は DYNAMIC モードに対応していないため、通常は PLAYLIST モードとプレイリストを使ってください。</p>
+</section>
+
+<!-- ================= ローカル管理者 ================= -->
+<section class="chapter r-local" id="local">
+  <div class="ch-head"><div class="num">4</div><div class="kicker">CHAPTER 4 · LOCAL ADMIN</div><h1>ローカル管理者</h1></div>
+  <p class="lead"><span class="who">対象: ローカル管理者</span>ローカル管理者は、自分が担当する端末・自分が作ったプレイリストと素材だけを管理します。スクール本部など、複数店舗をまとめる人向けのロールです。</p>
+
+  <h2 id="l-scope"><span class="n">4.1</span>できること・できないこと</h2>
+  <table>
+    <thead><tr><th>できること</th><th>グローバル管理者に頼むこと</th></tr></thead>
+    <tbody>
+      <tr><td>今すぐ公開、端末の追加</td><td>テレビとの紐付け (ペアリング・セットアップコード)、API キー再発行</td></tr>
+      <tr><td>設置情報・画面設定・時間帯別プレイリスト・割当・営業スケジュール</td><td>端末の削除、担当者の変更</td></tr>
+      <tr><td>リモート操作・JS コンソール</td><td>運営広告の端末別設定、停止通知メール</td></tr>
+      <tr><td>プレイリストの作成・編集</td><td>プレイリストの削除</td></tr>
+      <tr><td>素材のアップロード・移動・はめ方</td><td>素材の削除、長尺動画の CM 位置</td></tr>
+      <tr><td>店舗管理者の作成・管理</td><td>広告審査・広告挿入・広告主</td></tr>
+    </tbody>
+  </table>
+  <p>各設定項目の意味は「グローバル管理者」の章の「端末ページ」「リモート操作」「プレイリスト」「アセット」と同じです。</p>
+
+  <h2 id="l-quick"><span class="n">4.2</span>今すぐ公開</h2>
+  <p>ダッシュボードの「今すぐ公開」で、画像や動画を選んだ端末にすぐ流せます。公開先は端末ごとに別々に管理されるので、「A 店だけ」「A 店と B 店」を混ぜても問題ありません。</p>
+  <figure><a class="zoom" href="/manual/img/l01.jpg" target="_blank" rel="noopener"><img src="/manual/img/l01.jpg" alt="図 4-1 ローカル管理者のダッシュボード" loading="lazy"></a><figcaption><span class="fn">図 4-1</span>ローカル管理者のダッシュボード</figcaption></figure>
+  <ol class="steps">
+    <li>点線の枠をクリックするか、ファイルをドラッグして入れる (mp4 / webm / jpg / png / webp、最大 4 GB)。</li>
+    <li>「タイトル」を入れる。画像は「表示時間」を 5 / 10 / 15 / 20 / 30 秒から選ぶ。動画は最後まで再生される。</li>
+    <li>「公開先端末」で端末にチェックを入れる。「エリア」で絞り込め、<span class="ui">表示中を全選択/解除</span> でまとめて切り替えられる。</li>
+    <li><span class="ui">🚀 今すぐ公開 (n 台)</span> を押す。緑の完了表示が出たら、各端末に最大 60 秒ほどで反映される。</li>
+  </ol>
+  <figure><a class="zoom" href="/manual/img/l02.jpg" target="_blank" rel="noopener"><img src="/manual/img/l02.jpg" alt="図 4-2 ファイルを選んで公開先を選ぶ" loading="lazy"></a><figcaption><span class="fn">図 4-2</span>ファイルを選んで公開先を選ぶ</figcaption></figure>
+  <p>公開した素材は下の「直近の公開」に、公開先の端末と一緒に並びます。<span class="ui">× 削除</span> を押すと、その素材を全端末から外して削除します。右の「あなたの状況」で、担当端末のオンライン数と公開中の素材数を確認できます。</p>
+  <figure><a class="zoom" href="/manual/img/l03.jpg" target="_blank" rel="noopener"><img src="/manual/img/l03.jpg" alt="図 4-3 公開完了と直近の公開" loading="lazy"></a><figcaption><span class="fn">図 4-3</span>公開完了と直近の公開</figcaption></figure>
+
+  <h2 id="l-ops"><span class="n">4.3</span>端末とプレイリストの運用</h2>
+  <p>端末ごとに流れる内容は次の優先順で決まります。</p>
+  <ol class="steps">
+    <li>時間帯別プレイリストに当てはまる行があれば、そのプレイリスト。</li>
+    <li>なければ「割当 (デフォルト)」のプレイリスト。今すぐ公開を使った端末は「この端末の配信内容 (クイック公開)」が割り当てられている。</li>
+    <li>その合間に、運営が設定した広告が入ることがある (「自社コンテンツのみ」契約なら入らない)。</li>
+  </ol>
+  <div class="warn"><p>手動のプレイリストに切り替えると、クイック公開の内容は流れなくなります。</p></div>
+  <div class="tip"><p>店舗ごとの告知は「今すぐ公開」、全店共通の内容は「時間帯別プレイリスト」、と使い分けるのがおすすめです。</p></div>
+  <p>新しい端末は <span class="ui">端末</span> → <span class="ui">+ 端末を追加</span> で作れます。作成直後に 1 度だけ表示される API キーを控えておき、テレビの「APIキーを直接入力する」から入れます。コードでの紐付けが必要なときはグローバル管理者に頼みます。</p>
+
+  <h2 id="l-team"><span class="n">4.4</span>店舗管理者の作成</h2>
+  <p>店舗の担当者に操作してもらうときは、左メニューの <span class="ui">店舗管理者</span> でアカウントを作ります。先に自分の端末が 1 台以上必要です。</p>
+  <ol class="steps">
+    <li>「ログインID」(例: shibuya01) と「パスワード」(8 文字以上) を決める。</li>
+    <li>「担当端末」でその店舗の端末を選ぶ (通常は 1 台)。</li>
+    <li><span class="ui">店舗管理者を作成</span> を押し、ID とパスワードを店舗へ伝える。</li>
+  </ol>
+  <p>パスワードを忘れたと言われたら一覧の <span class="ui">パスワード再設定</span>、担当店舗が変わったら <span class="ui">担当端末を変更</span> を使います。画面は「グローバル管理者」の章の「店舗管理者 (チーム)」の図を参照してください。</p>
+</section>
+
+<!-- ================= 店舗管理者 ================= -->
+<section class="chapter r-editor" id="editor">
+  <div class="ch-head"><div class="num">5</div><div class="kicker">CHAPTER 5 · STORE MANAGER</div><h1>店舗管理者</h1></div>
+  <p class="lead"><span class="who">対象: 店舗管理者</span>店舗管理者は、自店舗のテレビに告知を出したり、流れる順番を変えたりする担当者です。操作できるのは担当になっている端末だけです。</p>
+
+  <h2 id="e-login"><span class="n">5.1</span>ログインと画面</h2>
+  <p>本部 (ローカル管理者) から届いた「ログインID」と「パスワード」でログインします。ログイン画面の「メールアドレス または ログインID」には ID をそのまま入れます (@ は不要)。</p>
+  <p>左メニューは 3 つだけです。</p>
+  <ul class="dl">
+    <li><b>ダッシュボード</b> — 今すぐ公開と、公開中の素材の管理</li>
+    <li><b>店舗の端末</b> — 担当端末の状態と、流れる内容の編集</li>
+    <li><b>アセット</b> — 自分がアップロードした素材の一覧</li>
+  </ul>
+  <p>パスワードを忘れたときは、本部に再設定を頼んでください。</p>
+
+  <h2 id="e-quick"><span class="n">5.2</span>今すぐ公開</h2>
+  <p>画像や動画を、担当のテレビにすぐ流す機能です。</p>
+  <figure><a class="zoom" href="/manual/img/s01.jpg" target="_blank" rel="noopener"><img src="/manual/img/s01.jpg" alt="図 5-1 店舗管理者のダッシュボード" loading="lazy"></a><figcaption><span class="fn">図 5-1</span>店舗管理者のダッシュボード</figcaption></figure>
+  <ol class="steps">
+    <li><span class="ui">ダッシュボード</span> の点線の枠をクリックし、画像か動画を選ぶ (ドラッグでも可)。</li>
+    <li>「タイトル」を入れる。あとで一覧で見分けるための名前。</li>
+    <li>画像なら「表示時間」を選ぶ。動画は最後まで再生される。</li>
+    <li>「公開先端末」で出したいテレビにチェックを入れ、<span class="ui">🚀 今すぐ公開</span> を押す。</li>
+    <li>「…を n 台の端末に公開しました」と出れば完了。テレビには 1 分以内に出る。</li>
+  </ol>
+  <p>やめるときは、ダッシュボード下の「直近の公開」で <span class="ui">× 削除</span> を押します。公開先の全端末から外れ、素材も削除されます。</p>
+
+  <h2 id="e-players"><span class="n">5.3</span>店舗の端末</h2>
+  <p><span class="ui">店舗の端末</span> には担当の端末が並びます。端末が 1 台だけのときは、その端末のページが直接開きます。カードの ONLINE は端末がつながっていること、「実機が再生中」は今テレビに出ている素材を示します。</p>
+  <figure><a class="zoom" href="/manual/img/s02.jpg" target="_blank" rel="noopener"><img src="/manual/img/s02.jpg" alt="図 5-2 店舗の端末" loading="lazy"></a><figcaption><span class="fn">図 5-2</span>店舗の端末</figcaption></figure>
+  <p><span class="ui">詳細</span> を開くと、「リアルタイム状態」と「この端末の配信内容」があります。</p>
+  <figure><a class="zoom" href="/manual/img/s03.jpg" target="_blank" rel="noopener"><img src="/manual/img/s03.jpg" alt="図 5-3 端末の詳細" loading="lazy"></a><figcaption><span class="fn">図 5-3</span>端末の詳細</figcaption></figure>
+  <p>「再生順」でできることは次のとおりです。</p>
+  <ul class="dl">
+    <li><b>並べ替え</b> — 行の左端 (⋮⋮) をドラッグする</li>
+    <li><b>表示秒数</b> — 画像の表示時間を変える。動画は素材の長さで固定</li>
+    <li><b>遷移</b> — 切り替えを「なし (カット)」か「フェード」にする</li>
+    <li><b>はめ方</b> — 画面と素材の比率が違うときの見せ方</li>
+    <li><b>削除</b> — この端末の配信から外す (素材自体は残る)</li>
+  </ul>
+  <p>下の <span class="ui">アセットを追加</span> で、新しい素材をアップロードしてこの端末に足せます。<span class="ui">プレビュー</span> では、テレビと同じ順番・秒数で再生して確認できます。</p>
+  <figure><a class="zoom" href="/manual/img/s04.jpg" target="_blank" rel="noopener"><img src="/manual/img/s04.jpg" alt="図 5-4 この端末の配信内容" loading="lazy"></a><figcaption><span class="fn">図 5-4</span>この端末の配信内容</figcaption></figure>
+
+  <h2 id="e-assets"><span class="n">5.4</span>アセットと熱中症指数</h2>
+  <p><span class="ui">アセット</span> には、自分がアップロードした素材が「マイアセット」にまとまっています。<span class="ui">+ 新規アセットをアップロード</span> で素材を足し、<span class="ui">+ プレイリスト</span> で端末の配信に加えられます。</p>
+  <div class="note"><p>フォルダの作成と素材の削除はできません。削除は今すぐ公開の <span class="ui">× 削除</span> を使うか、本部に頼んでください。</p></div>
+  <figure><a class="zoom" href="/manual/img/s05.jpg" target="_blank" rel="noopener"><img src="/manual/img/s05.jpg" alt="図 5-5 マイアセット" loading="lazy"></a><figcaption><span class="fn">図 5-5</span>マイアセット</figcaption></figure>
+  <p>本部が許可している端末では、端末ページに「熱中症指数 (WBGT) オーバーレイ」が出ます。「この端末で表示する」にチェックし、都道府県・表示位置・表示タイミングを選んで <span class="ui">保存</span> を押すと、テレビの隅に暑さ指数が出ます。</p>
+</section>
+
+
+<!-- ================= 広告主 ================= -->
+<section class="chapter r-adv" id="advertiser">
+  <div class="ch-head"><div class="num">6</div><div class="kicker">CHAPTER 6 · ADVERTISER</div><h1>広告主</h1></div>
+  <p class="lead"><span class="who">対象: 広告主</span>広告主は「広告主ポータル」で、キャンペーンを作り、広告を入稿し、再生実績と費用を確認します。アカウントは運営からの招待メール、または初期パスワードの連絡で受け取ります。</p>
+
+  <h2 id="v-flow"><span class="n">6.1</span>広告が流れるまでの流れ</h2>
+  <ol class="steps">
+    <li><b>キャンペーンを作る</b> — 期間・予算・配信する曜日と時間帯を決める。</li>
+    <li><b>広告を入稿する</b> — 動画か画像をアップロードし、キャンペーンに紐付けて審査を依頼する。</li>
+    <li><b>運営が審査する</b> — 「承認済」になると、キャンペーンの期間中にサイネージで流れる。</li>
+    <li><b>実績を見る</b> — ダッシュボードで再生回数・再生時間・費用を確認する。</li>
+  </ol>
+
+  <h2 id="v-dash"><span class="n">6.2</span>ダッシュボード</h2>
+  <p>ログインするとダッシュボードが開き、直近 30 日の実績を 30 秒ごとに更新して表示します。</p>
+  <figure><a class="zoom" href="/manual/img/v01.jpg" target="_blank" rel="noopener"><img src="/manual/img/v01.jpg" alt="図 6-1 広告主ダッシュボード" loading="lazy"></a><figcaption><span class="fn">図 6-1</span>広告主ダッシュボード</figcaption></figure>
+  <table>
+    <thead><tr><th>表示</th><th>見方</th></tr></thead>
+    <tbody>
+      <tr><td>再生回数 / 再生時間</td><td>直近 30 日に自社広告が流れた回数と合計時間</td></tr>
+      <tr><td>費用 (税込)</td><td>再生秒数 × 端末ティアごとの単価で計算した金額</td></tr>
+      <tr><td>入稿中 / 配信中</td><td>審査中の広告数と配信中の広告数</td></tr>
+      <tr><td>直近 24 時間</td><td>時間帯別の再生回数</td></tr>
+      <tr><td>直近 30 日</td><td>日別の再生回数と費用</td></tr>
+      <tr><td>オーディエンス</td><td>年代・性別の推定 (個人が特定できない人数にまとめて表示)</td></tr>
+      <tr><td>キャンペーン別 / 日別明細</td><td>明細は <span class="ui">CSV ダウンロード</span> で書き出せる</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="v-campaigns"><span class="n">6.3</span>キャンペーン</h2>
+  <p>キャンペーンは、広告を出す期間と予算のまとまりです。<span class="ui">キャンペーン</span> → <span class="ui">+ 新規作成</span> で、キャンペーン名・開始日・終了日・日次予算・累計予算を入れて作ります。</p>
+  <figure><a class="zoom" href="/manual/img/v02.jpg" target="_blank" rel="noopener"><img src="/manual/img/v02.jpg" alt="図 6-2 キャンペーン一覧" loading="lazy"></a><figcaption><span class="fn">図 6-2</span>キャンペーン一覧</figcaption></figure>
+  <p>キャンペーンの <span class="ui">編集</span> では次のことができます。</p>
+  <ul class="dl">
+    <li><b>配信制御</b> — <span class="ui">▶ 配信開始</span> <span class="ui">⏸ 一時停止</span> <span class="ui">終了</span> <span class="ui">下書きに戻す</span></li>
+    <li><b>予算消化</b> — 今日と累計の消化額。予算に達すると配信が止まる</li>
+    <li><b>設定</b> — 名前、期間、予算、配信する曜日と時間帯</li>
+    <li><b>所属広告</b> — このキャンペーンに紐付いた広告</li>
+  </ul>
+  <figure><a class="zoom" href="/manual/img/v03.jpg" target="_blank" rel="noopener"><img src="/manual/img/v03.jpg" alt="図 6-3 キャンペーンの編集" loading="lazy"></a><figcaption><span class="fn">図 6-3</span>キャンペーンの編集</figcaption></figure>
+
+  <h2 id="v-ads"><span class="n">6.4</span>広告の入稿と審査</h2>
+  <ol class="steps">
+    <li><span class="ui">広告</span> → <span class="ui">+ 入稿</span> (またはダッシュボードの <span class="ui">広告を入稿</span>) を押す。</li>
+    <li>「タイトル」「キャンペーン (任意)」「再生秒数」を入れ、素材ファイル (mp4 / webm / png / jpeg / webp、最大 200 MB) を選ぶ。キャンペーンに紐付けると、その期間・予算・配信時間帯に従う。</li>
+    <li><span class="ui">アップロードして審査依頼</span> を押す。</li>
+  </ol>
+  <figure><a class="zoom" href="/manual/img/v05.jpg" target="_blank" rel="noopener"><img src="/manual/img/v05.jpg" alt="図 6-4 広告の入稿" loading="lazy"></a><figcaption><span class="fn">図 6-4</span>広告の入稿</figcaption></figure>
+  <p>入稿した広告は <span class="ui">広告</span> の一覧で状態を確認できます。</p>
+  <table>
+    <thead><tr><th>状態</th><th>意味</th></tr></thead>
+    <tbody>
+      <tr><td>審査中</td><td>運営が内容を確認している</td></tr>
+      <tr><td>承認済</td><td>配信できる状態。キャンペーンの期間中に流れる</td></tr>
+      <tr><td>差戻し</td><td>修正が必要。理由が表示されるので、直して入稿し直す</td></tr>
+    </tbody>
+  </table>
+  <figure><a class="zoom" href="/manual/img/v04.jpg" target="_blank" rel="noopener"><img src="/manual/img/v04.jpg" alt="図 6-5 広告一覧と審査状態" loading="lazy"></a><figcaption><span class="fn">図 6-5</span>広告一覧と審査状態</figcaption></figure>
+  <div class="tip"><p>サイネージは音を出さない設置場所も多いため、字幕や大きな文字で内容が伝わる素材がおすすめです。</p></div>
+</section>
+
+
+<!-- ================= 現地スタッフ・端末 ================= -->
+<section class="chapter r-site" id="site">
+  <div class="ch-head"><div class="num">7</div><div class="kicker">CHAPTER 7 · ON-SITE STAFF</div><h1>現地スタッフ・端末</h1></div>
+  <p class="lead"><span class="who">対象: 現地スタッフ (アカウント不要)</span>現地スタッフは管理画面にログインしません。テレビにつないだ端末 (Fire TV スティックや Android 端末) の MatchUp アプリを操作するだけです。</p>
+
+  <h2 id="p-setup"><span class="n">7.1</span>初期設定</h2>
+  <p>アプリを初めて起動したときや、設定が消えたときは「Player セットアップ」画面が出ます。次の 3 つのどれかで設定します。</p>
+  <figure class="small"><a class="zoom" href="/manual/img/p01.jpg" target="_blank" rel="noopener"><img src="/manual/img/p01.jpg" alt="図 7-1 Player セットアップ画面" loading="lazy"></a><figcaption><span class="fn">図 7-1</span>Player セットアップ画面</figcaption></figure>
+  <table>
+    <thead><tr><th>方法</th><th>現地でやること</th></tr></thead>
+    <tbody>
+      <tr><td>6 桁のコード</td><td>画面に大きく出ている 6 桁の数字を、電話やチャットで運営に伝える。運営が入力すると、数秒で自動的に始まる。コードは 15 分で変わる</td></tr>
+      <tr><td>8 桁のコード</td><td>運営から届いた 8 桁を「0000 0000」の欄に入れて <span class="ui">開始</span> を押す。届いてから 24 時間以内、1 回だけ使える</td></tr>
+      <tr><td>API キー</td><td><span class="ui">APIキーを直接入力する</span> を押し、運営から届いた vsk_ で始まるキーを貼り付けて <span class="ui">開始</span></td></tr>
+    </tbody>
+  </table>
+  <p>「「(端末名)」として登録しました。まもなく再生を始めます…」と出れば完了です。設定はアプリ側にも保存されるので、電源を入れ直してももう一度入力する必要はありません。</p>
+
+  <h2 id="p-playing"><span class="n">7.2</span>再生中の画面と状態パネル</h2>
+  <p>設定が終わると、素材を画面いっぱいに順番に流します。右下の小さな ⚙ を押すと「Player 状態」が開きます。</p>
+  <figure><a class="zoom" href="/manual/img/p02.jpg" target="_blank" rel="noopener"><img src="/manual/img/p02.jpg" alt="図 7-2 再生中の画面" loading="lazy"></a><figcaption><span class="fn">図 7-2</span>再生中の画面</figcaption></figure>
+  <figure><a class="zoom" href="/manual/img/p03.jpg" target="_blank" rel="noopener"><img src="/manual/img/p03.jpg" alt="図 7-3 Player 状態パネル" loading="lazy"></a><figcaption><span class="fn">図 7-3</span>Player 状態パネル</figcaption></figure>
+  <table>
+    <thead><tr><th>項目</th><th>意味</th></tr></thead>
+    <tbody>
+      <tr><td>接続</td><td>ONLINE ならサーバとつながっている</td></tr>
+      <tr><td>営業</td><td>稼働中 / 休止中 (営業時間外)</td></tr>
+      <tr><td>再生中</td><td>何本中何本目を流しているか</td></tr>
+      <tr><td>最終 config</td><td>最後に配信内容を取得した時刻</td></tr>
+      <tr><td>メディアキャッシュ / ストレージ</td><td>端末に保存した素材の量と空き容量</td></tr>
+    </tbody>
+  </table>
+  <p><span class="ui">config 再取得</span> で配信内容をすぐ取り直せます。</p>
+  <div class="warn"><p><span class="ui">キー削除</span> を押すと設定が消えて初期設定画面に戻ります。運営に言われたとき以外は押さないでください。</p></div>
+  <p>画面に出るメッセージの意味は次のとおりです。</p>
+  <table>
+    <thead><tr><th>メッセージ</th><th>意味と対処</th></tr></thead>
+    <tbody>
+      <tr><td>配信待機中...</td><td>配信する素材がまだ無い。運営か本部に連絡</td></tr>
+      <tr><td>メディアをダウンロード中...</td><td>素材を取得している。そのまま待つ</td></tr>
+      <tr><td>設定を N 分取得できていません</td><td>ネットを確認。30 分続くと自動で再起動する</td></tr>
+      <tr><td>APIキーが無効です</td><td>運営に連絡 (「トラブル対応」の章)</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="p-android"><span class="n">7.3</span>Android アプリの動き</h2>
+  <ul class="dl">
+    <li><b>自動起動</b> — 端末の電源が入ると自動で MatchUp が立ち上がります。戻るボタンでは終了しません。</li>
+    <li><b>営業時間外</b> — 画面が黒くなりますが、通信は続いています。電源は切らなくて大丈夫です。</li>
+    <li><b>開店時刻</b> — 端末とテレビ (HDMI-CEC 対応の場合) を自動で起こします。映らないときはテレビの入力切替を確認してください。</li>
+    <li><b>回転ボタン</b> — 画面右下の角を素早く 3 回タップすると回転ボタンが出ます。押すたびに 横 → 縦 → 横 (逆) → 縦 (逆) と変わり、8 秒触らないと消えます。管理画面の「画面設定」で向きが決まっている端末は、そちらが優先されます。</li>
+  </ul>
+  <div class="warn"><p>Android の設定でアプリの「データを削除」をすると、初期設定をやり直すことになります。</p></div>
+</section>
+
+<!-- ================= トラブル対応 ================= -->
+<section class="chapter r-trouble" id="trouble">
+  <div class="ch-head"><div class="num">8</div><div class="kicker">CHAPTER 8 · TROUBLESHOOTING</div><h1>トラブル対応</h1></div>
+  <p class="lead">困ったときは、まず管理画面の端末ページで「リアルタイム状態」と「配信の同期状態」を見てください。多くの症状は現地に行かずに直せます。</p>
+
+  <h2 id="t-table"><span class="n">8.1</span>症状別の対処</h2>
+  <table class="trouble">
+    <colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"></colgroup>
+    <thead><tr><th>症状</th><th>考えられる原因</th><th>対処</th><th>対応する人</th></tr></thead>
+    <tbody>
+      <tr><td>端末が OFFLINE</td><td>電源 OFF、ネット回線の断絶 (区別はつかない)</td><td>現地に端末とルーターの電源を確認してもらう。営業時間内の停止は停止通知メールで届く</td><td>現地スタッフ</td></tr>
+      <tr><td>テレビが「Player セットアップ」画面になった</td><td>端末の保存領域が消えた (容量不足やデータ削除)</td><td>8 桁のセットアップコードを発行して現地に送る。または画面の 6 桁を聞いて紐付ける</td><td>グローバル管理者</td></tr>
+      <tr><td>「APIキーが無効です」で止まっている</td><td>端末が古いキーを持ち続けている (再発行後や、保存領域が巻き戻ったとき)</td><td>端末ページの「登録されていないキーで接続している端末」で、地域と機種が合う行を <span class="ui">この端末として登録</span>。現地作業は不要</td><td>グローバル管理者</td></tr>
+      <tr><td>「画面表示」やサムネが真っ黒</td><td>動画は仕組み上スクリーンショットに写らない</td><td>「▶ 動画を再生中」と出ていれば正常。実機の画面も黒いときだけ、次の行を見る</td><td>—</td></tr>
+      <tr><td>実機で動画が流れない・止まる</td><td>素材の取得失敗、端末の容量不足</td><td>端末カードの「注意」を確認。リモート操作の <span class="ui">再読込</span>、直らなければ <span class="ui">キャッシュクリア</span></td><td>グローバル / ローカル管理者</td></tr>
+      <tr><td>変更したのにテレビが古いまま</td><td>次の通信 (最大 60 秒) を待っている、古い画面のまま動いている</td><td>1〜2 分待つ。「同期」が不一致のままなら <span class="ui">設定再取得</span> → <span class="ui">強制リセット</span></td><td>グローバル / ローカル管理者</td></tr>
+      <tr><td>営業時間なのに画面が黒い</td><td>営業スケジュールの設定違い、テレビの入力切替</td><td>端末ページの「営業」が休止中ならスケジュールを直す。稼働中ならテレビの入力を確認</td><td>管理者 / 現地スタッフ</td></tr>
+      <tr><td>画面の向きがおかしい</td><td>設置の向きと画面設定が合っていない</td><td>端末ページの「画面設定」で比率と回転を直す。Fire TV は「プレイヤー画面ごと回す」</td><td>グローバル / ローカル管理者</td></tr>
+      <tr><td>広告が出ない</td><td>全体スイッチ OFF、ティア・チェーン指定の対象外、「自社コンテンツのみ」契約</td><td>「広告挿入」の「端末ごとの適用状況」と「配信プレビュー」で確認</td><td>グローバル管理者</td></tr>
+      <tr><td>2段階認証のコードが分からない</td><td>認証アプリの機種変更・紛失</td><td>別のグローバル管理者が「管理者」で <span class="ui">2段階認証リセット</span></td><td>グローバル管理者</td></tr>
+      <tr><td>店舗管理者がパスワードを忘れた</td><td>—</td><td>「店舗管理者」の一覧で <span class="ui">パスワード再設定</span></td><td>グローバル / ローカル管理者</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="t-facts"><span class="n">8.2</span>知っておくと困らない仕様</h2>
+  <ul class="dl">
+    <li><b>反映は最大 60 秒</b> — 端末は 60 秒ごとにサーバと通信します。設定変更やリモート操作はそのタイミングで届きます。</li>
+    <li><b>OFFLINE は 3 分で判定</b> — 3 分通信がないと OFFLINE になります。電源 OFF と回線断は区別できません。</li>
+    <li><b>営業時間外の黒画面は正常</b> — 画面を消しているだけで、通信は続いています。</li>
+    <li><b>画面表示で動画は写らない</b> — スクリーンショットでは動画部分が黒くなります。再生中かどうかは「▶ 動画を再生中」の表示と再生位置で判断します。</li>
+    <li><b>長尺動画は先にストリーミング</b> — 10 分を超える動画は、まずネットから直接再生し、裏で端末に保存します。端末の空き容量が少ないと、保存せずに毎回ネットから再生します。</li>
+    <li><b>API キーは 1 度しか表示されない</b> — 無くしたら再発行します。再発行すると古いキーの端末は止まるので、可能なら 8 桁のセットアップコードを使ってください。</li>
+    <li><b>端末の「データを削除」はしない</b> — Android の設定からアプリのデータを消すと、初期設定からやり直しになります。</li>
+  </ul>
+</section>
+
+
+</main>
+</div>
+</body>
+</html>

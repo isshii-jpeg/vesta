@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MatchUp サイネージ ユーザーマニュアル</title>
+<!-- 生成元。編集したら `node manual/build.mjs` で manual/generated/ (Web 版 HTML と PDF) を作り直す。
+     staff マーカーで囲んだ部分は広告主向けの版から、adv マーカーで囲んだ部分は社内向けの版から除く。
+     章・節の番号、図番号、目次とそのページ番号はビルド時に入る。 -->
+<style>
+:root {
+  --ink: #1f2328;
+  --sub: #57606a;
+  --line: #d8dee4;
+  --soft: #f6f8fa;
+  --brand: #dc2626;
+  --c: var(--brand);
+  --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", "YuGothic", Meiryo, sans-serif;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.85;
+  font-feature-settings: "palt" 0;
+  background: #fff;
+}
+a { color: inherit; }
+p { margin: 0 0 0.9em; }
+strong, b { font-weight: 700; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; background: var(--soft); padding: 0.1em 0.35em; border-radius: 4px; }
+.ui { font-weight: 700; color: var(--ink); white-space: nowrap; }
+.ui::before { content: "［"; color: #8c959f; font-weight: 400; }
+.ui::after { content: "］"; color: #8c959f; font-weight: 400; }
+
+/* ---------- role colors ---------- */
+.r-global { --c: #dc2626; }
+.r-local { --c: #2563eb; }
+.r-editor { --c: #059669; }
+.r-adv { --c: #7c3aed; }
+.r-site { --c: #d97706; }
+.r-trouble { --c: #475569; }
+.r-intro { --c: #dc2626; }
+.chip {
+  display: inline-block; font-size: 12px; line-height: 1; padding: 5px 9px; border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 12%, white); color: var(--c); font-weight: 700; white-space: nowrap;
+}
+
+/* ---------- cover ---------- */
+.cover { position: relative; min-height: 100vh; display: flex; flex-direction: column; padding: 56px 48px; overflow: hidden; }
+.cover::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 14px; background: var(--brand); }
+.cover .brandline { font-size: 14px; color: var(--sub); letter-spacing: 0.08em; margin-top: 40px; }
+.cover h1 { font-size: 44px; line-height: 1.3; margin: 18px 0 8px; letter-spacing: 0.02em; }
+.cover .subtitle { font-size: 20px; color: var(--sub); margin-bottom: 48px; }
+.cover .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 640px; }
+.cover .role { border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 8px; padding: 14px 16px; }
+.cover .role b { display: block; font-size: 16px; color: var(--c); }
+.cover .role span { font-size: 13px; color: var(--sub); line-height: 1.6; display: block; margin-top: 2px; }
+.cover .foot { margin-top: auto; padding-top: 48px; font-size: 13px; color: var(--sub); display: flex; justify-content: space-between; border-top: 1px solid var(--line); }
+
+/* ---------- TOC ---------- */
+.toc h2 { font-size: 24px; margin: 0 0 18px; }
+.toc ol { list-style: none; margin: 0; padding: 0; }
+.toc .tch { margin-top: 14px; }
+.toc .tch > a { display: flex; align-items: baseline; gap: 10px; font-weight: 700; font-size: 16px; text-decoration: none; border-bottom: 2px solid var(--c); padding-bottom: 4px; }
+.toc .tch > a .n { color: #fff; background: var(--c); border-radius: 4px; min-width: 26px; text-align: center; font-size: 13px; padding: 1px 6px; }
+.toc .tsec a { display: flex; align-items: baseline; gap: 8px; text-decoration: none; font-size: 14px; padding: 3px 0 3px 36px; color: var(--ink); }
+.toc .tsec a .n { color: var(--sub); min-width: 32px; font-variant-numeric: tabular-nums; }
+.toc a .t { flex: 0 1 auto; }
+.toc a .dots { flex: 1 1 auto; border-bottom: 1px dotted #b6bec7; transform: translateY(-4px); min-width: 20px; }
+.toc a .pg { font-variant-numeric: tabular-nums; color: var(--sub); min-width: 22px; text-align: right; }
+.toc .tch > a .pg { color: var(--ink); }
+
+/* ---------- chapter ---------- */
+.chapter { padding-top: 8px; }
+.ch-head { display: grid; grid-template-columns: auto 1fr; gap: 0 18px; align-items: center; padding: 20px 0 18px; border-bottom: 3px solid var(--c); margin-bottom: 22px; }
+.ch-head .num { grid-row: span 2; width: 64px; height: 64px; border-radius: 12px; background: var(--c); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 800; }
+.ch-head .kicker { font-size: 13px; color: var(--c); font-weight: 700; letter-spacing: 0.1em; }
+.ch-head h1 { margin: 0; font-size: 28px; line-height: 1.35; }
+.lead { font-size: 16px; color: #2d333b; background: color-mix(in srgb, var(--c) 6%, white); border-radius: 8px; padding: 14px 18px; margin-bottom: 22px; }
+.lead .who { display: block; font-size: 13px; color: var(--c); font-weight: 700; margin-bottom: 4px; }
+
+h2 { font-size: 21px; line-height: 1.45; margin: 34px 0 12px; padding-left: 12px; border-left: 5px solid var(--c); }
+h2 .n { color: var(--c); margin-right: 10px; font-variant-numeric: tabular-nums; }
+h3 { font-size: 17px; margin: 24px 0 8px; display: flex; align-items: center; gap: 8px; }
+h3::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c); flex: none; }
+
+/* ---------- figures ---------- */
+figure { margin: 16px 0 22px; text-align: center; }
+figure img { display: block; margin: 0 auto; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 1px 3px rgba(31,35,40,.08), 0 6px 18px rgba(31,35,40,.06); background: #fff; }
+figure.small img { max-width: 340px; }
+figure.mid img { max-width: 520px; }
+figcaption { font-size: 13px; color: var(--sub); margin-top: 8px; }
+figcaption .fn { font-weight: 700; color: var(--ink); margin-right: 6px; }
+a.zoom { display: block; cursor: zoom-in; }
+
+/* ---------- tables ---------- */
+table { width: 100%; border-collapse: collapse; margin: 10px 0 20px; font-size: 14px; line-height: 1.65; }
+th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+thead th { background: color-mix(in srgb, var(--c) 9%, white); font-weight: 700; color: var(--ink); white-space: nowrap; }
+tbody tr:nth-child(even) td { background: #fafbfc; }
+td:first-child { font-weight: 700; min-width: 8.5em; }
+table.trouble td:first-child { min-width: 0; }
+table.trouble col.c1 { width: 21%; } table.trouble col.c2 { width: 24%; } table.trouble col.c3 { width: 39%; } table.trouble col.c4 { width: 16%; }
+table.matrix td:first-child { min-width: 0; }
+table.matrix td, table.matrix th { text-align: center; }
+table.matrix td:first-child, table.matrix th:first-child { text-align: left; }
+.ok { color: #1a7f37; font-weight: 700; }
+.ng { color: #a0a7b0; }
+.part { color: #9a6700; font-size: 13px; }
+
+/* ---------- steps ---------- */
+ol.steps { list-style: none; counter-reset: st; padding: 0; margin: 10px 0 18px; }
+ol.steps > li { counter-increment: st; position: relative; padding: 2px 0 10px 42px; }
+ol.steps > li::before { content: counter(st); position: absolute; left: 0; top: 1px; width: 28px; height: 28px; border-radius: 50%; background: var(--c); color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+ol.steps > li:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 32px; bottom: 2px; width: 2px; background: color-mix(in srgb, var(--c) 25%, white); }
+ul.dl { padding-left: 1.2em; margin: 6px 0 18px; }
+ul.dl li { margin-bottom: 6px; }
+
+/* ---------- callouts ---------- */
+.note, .warn, .tip { border-radius: 8px; padding: 12px 16px 12px 16px; margin: 14px 0 20px; font-size: 14px; line-height: 1.75; border: 1px solid; }
+.note { background: #f0f6ff; border-color: #c8dcff; }
+.warn { background: #fff8e6; border-color: #f5d68a; }
+.tip { background: #effaf2; border-color: #b8e6c4; }
+.note::before, .warn::before, .tip::before { display: block; font-weight: 700; font-size: 13px; margin-bottom: 2px; }
+.note::before { content: "ポイント"; color: #0b5cd5; }
+.warn::before { content: "注意"; color: #9a6700; }
+.tip::before { content: "コツ"; color: #1a7f37; }
+.note p:last-child, .warn p:last-child, .tip p:last-child { margin-bottom: 0; }
+
+/* ---------- quick guide cards ---------- */
+.qcard { border: 1px solid var(--line); border-top: 6px solid var(--c); border-radius: 10px; padding: 16px 20px 8px; margin: 0 0 22px; }
+.qcard .qh { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.qcard .qh h2 { border: 0; padding: 0; margin: 0; font-size: 19px; }
+.qcard .goal { color: var(--sub); font-size: 14px; margin-bottom: 8px; }
+.qcard figure { margin: 6px 0 14px; }
+.qcard .more { font-size: 13px; color: var(--sub); border-top: 1px dashed var(--line); padding-top: 8px; margin-top: 4px; }
+
+/* ---------- screen layout ---------- */
+@media screen {
+  .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 0 20px; background: rgba(255,255,255,.94); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+  .topbar .t { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 10px; }
+  .topbar .t::before { content: ""; width: 10px; height: 22px; border-radius: 3px; background: var(--brand); }
+  .topbar .actions { display: flex; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 8px; padding: 8px 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); white-space: nowrap; }
+  .btn.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .shell { display: grid; grid-template-columns: 300px minmax(0, 1fr); max-width: 1280px; margin: 0 auto; }
+  .side { position: sticky; top: 56px; align-self: start; height: calc(100vh - 56px); overflow-y: auto; padding: 22px 18px 40px 22px; border-right: 1px solid var(--line); }
+  .side .toc h2 { font-size: 13px; color: var(--sub); letter-spacing: 0.08em; margin-bottom: 4px; }
+  .side .toc .tch > a { font-size: 14px; border-bottom-width: 0; padding: 6px 0 2px; }
+  .side .toc .tsec a { font-size: 13px; padding: 2px 0 2px 36px; color: var(--sub); }
+  .side .toc .tsec a:hover, .side .toc .tch > a:hover { color: var(--c); }
+  .side .toc .pg, .side .toc .dots { display: none; }
+  .main { padding: 10px 48px 120px; max-width: 900px; }
+  .print-only { display: none !important; }
+  .cover { min-height: auto; padding: 40px 0 36px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+  .cover::before { display: none; }
+  .cover .brandline { margin-top: 0; }
+  .cover h1 { font-size: 34px; }
+  .cover .subtitle { margin-bottom: 26px; }
+  .cover .foot { padding-top: 20px; margin-top: 26px; }
+  .chapter { scroll-margin-top: 64px; padding-top: 30px; }
+  h2 { scroll-margin-top: 72px; }
+  @media (max-width: 960px) {
+    .shell { display: block; }
+    .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px 20px; }
+    .side details:not([open]) .toc { display: none; }
+    .main { padding: 6px 18px 80px; }
+    .cover .roles { grid-template-columns: 1fr; }
+    .ch-head .num { width: 48px; height: 48px; font-size: 22px; }
+    .ch-head h1 { font-size: 23px; }
+    table { font-size: 13px; display: block; overflow-x: auto; }
+    .topbar .t span { display: none; }
+  }
+  .side summary { cursor: pointer; font-weight: 700; font-size: 14px; list-style: none; }
+  @media (min-width: 961px) { .side summary { display: none; } }
+}
+
+/* ---------- print ---------- */
+@media print {
+  @page {
+    size: A4;
+    margin: 18mm 16mm 17mm 16mm;
+    @top-left { content: "MatchUp サイネージ ユーザーマニュアル"; font-family: var(--font); font-size: 7.5pt; color: #8c959f; vertical-align: bottom; padding-bottom: 3mm; }
+    @top-right { content: "2026年12月版"; font-family: var(--font); font-size: 7.5pt; color: #8c959f; vertical-align: bottom; padding-bottom: 3mm; }
+    @bottom-center { content: counter(page); font-family: var(--font); font-size: 8.5pt; color: #57606a; vertical-align: top; padding-top: 3mm; }
+  }
+  @page cover { margin: 0; @top-left { content: none; } @top-right { content: none; } @bottom-center { content: none; } }
+  body { font-size: 10pt; line-height: 1.8; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .screen-only, .topbar, .side { display: none !important; }
+  .shell, .main { display: block; padding: 0; max-width: none; }
+  .cover { page: cover; height: 297mm; min-height: 0; padding: 30mm 22mm 20mm; break-after: page; }
+  .cover::before { height: 10mm; }
+  .cover h1 { font-size: 30pt; }
+  .cover .subtitle { font-size: 14pt; }
+  .cover .roles { max-width: none; }
+  .cover .role b { font-size: 12pt; }
+  .cover .role span { font-size: 9pt; }
+  .cover .foot { font-size: 9pt; }
+  .toc { break-after: page; }
+  .toc h2 { font-size: 18pt; margin-bottom: 4mm; }
+  .toc { line-height: 1.6; }
+  .toc > ol { columns: 2; column-gap: 11mm; }
+  .toc .tch { margin: 0 0 6mm; break-inside: avoid; }
+  .toc .tch > a { font-size: 11pt; padding-bottom: 1mm; margin-bottom: 1mm; }
+  .toc .tsec a { font-size: 9.5pt; padding: 0.5mm 0 0.5mm 9mm; }
+  .chapter { break-before: page; padding-top: 0; }
+  .ch-head { padding-top: 0; }
+  .ch-head h1 { font-size: 21pt; }
+  .ch-head .num { width: 17mm; height: 17mm; font-size: 22pt; }
+  .lead { font-size: 10.5pt; }
+  h2 { font-size: 14.5pt; margin-top: 8mm; break-after: avoid; }
+  h3 { font-size: 11.5pt; break-after: avoid; }
+  h2 + p, h3 + p { break-before: avoid; }
+  figure { break-inside: avoid; margin: 4mm 0 6mm; }
+  figure img { max-width: 92%; max-height: 108mm; box-shadow: none; }
+  figure.small img { max-width: 72mm; }
+  figure.mid img { max-width: 120mm; }
+  figcaption { font-size: 8.5pt; }
+  table { font-size: 9pt; }
+  tr, .note, .warn, .tip, ol.steps > li { break-inside: avoid; }
+  thead { display: table-header-group; }
+  .qcard { break-inside: avoid; }
+  .qcard figure img { max-height: 78mm; }
+  .note, .warn, .tip { font-size: 9.5pt; }
+  a { text-decoration: none; }
+  a.zoom { cursor: default; }
+}
+</style>
+</head>
+<body>
+
+<div class="topbar screen-only">
+  <div class="t">MatchUp <span>サイネージ ユーザーマニュアル</span></div>
+  <div class="actions">
+    <a class="btn primary" href="/manual/manual-advertiser.pdf" download>PDF をダウンロード</a>
+  </div>
+</div>
+
+<div class="shell">
+<aside class="side screen-only">
+  <details open><summary>目次を開く</summary>
+  <nav class="toc"><h2>目次</h2><ol><li class="tch r-intro"><a href="#intro"><span class="n">1</span><span class="t">はじめに</span><span class="dots"></span><span class="pg" data-pg="intro">3</span></a><ol><li class="tsec"><a href="#login"><span class="n">1.1</span><span class="t">ログインとメニュー</span><span class="dots"></span><span class="pg" data-pg="login">3</span></a></li></ol></li><li class="tch r-adv"><a href="#advertiser"><span class="n">2</span><span class="t">広告主</span><span class="dots"></span><span class="pg" data-pg="advertiser">4</span></a><ol><li class="tsec"><a href="#v-flow"><span class="n">2.1</span><span class="t">広告が流れるまでの流れ</span><span class="dots"></span><span class="pg" data-pg="v-flow">4</span></a></li><li class="tsec"><a href="#v-dash"><span class="n">2.2</span><span class="t">ダッシュボード</span><span class="dots"></span><span class="pg" data-pg="v-dash">4</span></a></li><li class="tsec"><a href="#v-campaigns"><span class="n">2.3</span><span class="t">キャンペーン</span><span class="dots"></span><span class="pg" data-pg="v-campaigns">5</span></a></li><li class="tsec"><a href="#v-ads"><span class="n">2.4</span><span class="t">広告の入稿と審査</span><span class="dots"></span><span class="pg" data-pg="v-ads">6</span></a></li></ol></li></ol></nav>
+  </details>
+</aside>
+
+<main class="main">
+
+<!-- ================= 表紙 ================= -->
+<section class="cover" id="top">
+  <div class="brandline">MatchUp SIGNAGE</div>
+  <h1>MatchUp サイネージ<br>ユーザーマニュアル</h1>
+  
+  <div class="subtitle">広告主向け 操作ガイド</div>
+  <div class="roles">
+    
+    <div class="role r-adv"><b>広告主</b><span>広告を出す企業。キャンペーン・入稿・実績</span></div>
+    
+  </div>
+  <div class="foot"><span>2026年12月版</span><span>スクリーンショットはテスト環境のサンプルデータです</span></div>
+</section>
+
+<!-- ================= 目次 (印刷用) ================= -->
+<section class="toc-page print-only">
+  <nav class="toc"><h2>目次</h2><ol><li class="tch r-intro"><a href="#intro"><span class="n">1</span><span class="t">はじめに</span><span class="dots"></span><span class="pg" data-pg="intro">3</span></a><ol><li class="tsec"><a href="#login"><span class="n">1.1</span><span class="t">ログインとメニュー</span><span class="dots"></span><span class="pg" data-pg="login">3</span></a></li></ol></li><li class="tch r-adv"><a href="#advertiser"><span class="n">2</span><span class="t">広告主</span><span class="dots"></span><span class="pg" data-pg="advertiser">4</span></a><ol><li class="tsec"><a href="#v-flow"><span class="n">2.1</span><span class="t">広告が流れるまでの流れ</span><span class="dots"></span><span class="pg" data-pg="v-flow">4</span></a></li><li class="tsec"><a href="#v-dash"><span class="n">2.2</span><span class="t">ダッシュボード</span><span class="dots"></span><span class="pg" data-pg="v-dash">4</span></a></li><li class="tsec"><a href="#v-campaigns"><span class="n">2.3</span><span class="t">キャンペーン</span><span class="dots"></span><span class="pg" data-pg="v-campaigns">5</span></a></li><li class="tsec"><a href="#v-ads"><span class="n">2.4</span><span class="t">広告の入稿と審査</span><span class="dots"></span><span class="pg" data-pg="v-ads">6</span></a></li></ol></li></ol></nav>
+</section>
+
+<!-- ================= はじめに ================= -->
+<section class="chapter r-intro" id="intro">
+  <div class="ch-head"><div class="num">1</div><div class="kicker">CHAPTER 1 · INTRODUCTION</div><h1>はじめに</h1></div>
+  <p class="lead">MatchUp は、店舗や施設のテレビに画像・動画を流すサイネージの管理システムです。使う人はロールに分かれ、ロールによって見えるメニューとできる操作が変わります。</p>
+
+  
+
+  <h2 id="login"><span class="n">1.1</span>ログインとメニュー</h2>
+  
+  <p>ログイン画面の「メールアドレス または ログインID」にメールアドレスを、「パスワード」に運営から案内されたパスワード (招待メールで決めたもの) を入れて <span class="ui">ログイン</span> を押します。</p>
+  <figure class="small"><a class="zoom" href="/manual/img/c01.jpg" target="_blank" rel="noopener"><img src="/manual/img/c01.jpg" alt="図 1-1 ログイン画面" loading="lazy"></a><figcaption><span class="fn">図 1-1</span>ログイン画面</figcaption></figure>
+  
+  <p>画面上部に <span class="ui">ダッシュボード</span> <span class="ui">キャンペーン</span> <span class="ui">広告</span> のメニューがあります。このマニュアルは上部の <span class="ui">マニュアル</span> からいつでも開けます。</p>
+  <p>パスワードを変えるときは、パスワード設定画面 (/auth/update-password) で変更します。</p>
+
+  
+</section>
+
+
+
+<!-- ================= 広告主 ================= -->
+<section class="chapter r-adv" id="advertiser">
+  <div class="ch-head"><div class="num">2</div><div class="kicker">CHAPTER 2 · ADVERTISER</div><h1>広告主</h1></div>
+  <p class="lead"><span class="who">対象: 広告主</span>広告主は「広告主ポータル」で、キャンペーンを作り、広告を入稿し、再生実績と費用を確認します。アカウントは運営からの招待メール、または初期パスワードの連絡で受け取ります。</p>
+
+  <h2 id="v-flow"><span class="n">2.1</span>広告が流れるまでの流れ</h2>
+  <ol class="steps">
+    <li><b>キャンペーンを作る</b> — 期間・予算・配信する曜日と時間帯を決める。</li>
+    <li><b>広告を入稿する</b> — 動画か画像をアップロードし、キャンペーンに紐付けて審査を依頼する。</li>
+    <li><b>運営が審査する</b> — 「承認済」になると、キャンペーンの期間中にサイネージで流れる。</li>
+    <li><b>実績を見る</b> — ダッシュボードで再生回数・再生時間・費用を確認する。</li>
+  </ol>
+
+  <h2 id="v-dash"><span class="n">2.2</span>ダッシュボード</h2>
+  <p>ログインするとダッシュボードが開き、直近 30 日の実績を 30 秒ごとに更新して表示します。</p>
+  <figure><a class="zoom" href="/manual/img/v01.jpg" target="_blank" rel="noopener"><img src="/manual/img/v01.jpg" alt="図 2-1 広告主ダッシュボード" loading="lazy"></a><figcaption><span class="fn">図 2-1</span>広告主ダッシュボード</figcaption></figure>
+  <table>
+    <thead><tr><th>表示</th><th>見方</th></tr></thead>
+    <tbody>
+      <tr><td>再生回数 / 再生時間</td><td>直近 30 日に自社広告が流れた回数と合計時間</td></tr>
+      <tr><td>費用 (税込)</td><td>再生秒数 × 端末ティアごとの単価で計算した金額</td></tr>
+      <tr><td>入稿中 / 配信中</td><td>審査中の広告数と配信中の広告数</td></tr>
+      <tr><td>直近 24 時間</td><td>時間帯別の再生回数</td></tr>
+      <tr><td>直近 30 日</td><td>日別の再生回数と費用</td></tr>
+      <tr><td>オーディエンス</td><td>年代・性別の推定 (個人が特定できない人数にまとめて表示)</td></tr>
+      <tr><td>キャンペーン別 / 日別明細</td><td>明細は <span class="ui">CSV ダウンロード</span> で書き出せる</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="v-campaigns"><span class="n">2.3</span>キャンペーン</h2>
+  <p>キャンペーンは、広告を出す期間と予算のまとまりです。<span class="ui">キャンペーン</span> → <span class="ui">+ 新規作成</span> で、キャンペーン名・開始日・終了日・日次予算・累計予算を入れて作ります。</p>
+  <figure><a class="zoom" href="/manual/img/v02.jpg" target="_blank" rel="noopener"><img src="/manual/img/v02.jpg" alt="図 2-2 キャンペーン一覧" loading="lazy"></a><figcaption><span class="fn">図 2-2</span>キャンペーン一覧</figcaption></figure>
+  <p>キャンペーンの <span class="ui">編集</span> では次のことができます。</p>
+  <ul class="dl">
+    <li><b>配信制御</b> — <span class="ui">▶ 配信開始</span> <span class="ui">⏸ 一時停止</span> <span class="ui">終了</span> <span class="ui">下書きに戻す</span></li>
+    <li><b>予算消化</b> — 今日と累計の消化額。予算に達すると配信が止まる</li>
+    <li><b>設定</b> — 名前、期間、予算、配信する曜日と時間帯</li>
+    <li><b>所属広告</b> — このキャンペーンに紐付いた広告</li>
+  </ul>
+  <figure><a class="zoom" href="/manual/img/v03.jpg" target="_blank" rel="noopener"><img src="/manual/img/v03.jpg" alt="図 2-3 キャンペーンの編集" loading="lazy"></a><figcaption><span class="fn">図 2-3</span>キャンペーンの編集</figcaption></figure>
+
+  <h2 id="v-ads"><span class="n">2.4</span>広告の入稿と審査</h2>
+  <ol class="steps">
+    <li><span class="ui">広告</span> → <span class="ui">+ 入稿</span> (またはダッシュボードの <span class="ui">広告を入稿</span>) を押す。</li>
+    <li>「タイトル」「キャンペーン (任意)」「再生秒数」を入れ、素材ファイル (mp4 / webm / png / jpeg / webp、最大 200 MB) を選ぶ。キャンペーンに紐付けると、その期間・予算・配信時間帯に従う。</li>
+    <li><span class="ui">アップロードして審査依頼</span> を押す。</li>
+  </ol>
+  <figure><a class="zoom" href="/manual/img/v05.jpg" target="_blank" rel="noopener"><img src="/manual/img/v05.jpg" alt="図 2-4 広告の入稿" loading="lazy"></a><figcaption><span class="fn">図 2-4</span>広告の入稿</figcaption></figure>
+  <p>入稿した広告は <span class="ui">広告</span> の一覧で状態を確認できます。</p>
+  <table>
+    <thead><tr><th>状態</th><th>意味</th></tr></thead>
+    <tbody>
+      <tr><td>審査中</td><td>運営が内容を確認している</td></tr>
+      <tr><td>承認済</td><td>配信できる状態。キャンペーンの期間中に流れる</td></tr>
+      <tr><td>差戻し</td><td>修正が必要。理由が表示されるので、直して入稿し直す</td></tr>
+    </tbody>
+  </table>
+  <figure><a class="zoom" href="/manual/img/v04.jpg" target="_blank" rel="noopener"><img src="/manual/img/v04.jpg" alt="図 2-5 広告一覧と審査状態" loading="lazy"></a><figcaption><span class="fn">図 2-5</span>広告一覧と審査状態</figcaption></figure>
+  <div class="tip"><p>サイネージは音を出さない設置場所も多いため、字幕や大きな文字で内容が伝わる素材がおすすめです。</p></div>
+</section>
+
+
+
+</main>
+</div>
+</body>
+</html>

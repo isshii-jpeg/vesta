@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { prisma } from '@/lib/prisma';
+import { homePathFor } from '@/lib/auth';
 import { LOGIN_ID_PATTERN, storeLoginEmail } from '@/lib/store-login';
 import { clearMfaSession, isMfaRequired, sessionIdFromAccessToken } from '@/lib/mfa';
 
@@ -58,7 +59,7 @@ export async function login(formData: FormData) {
   revalidatePath('/', 'layout');
   // グローバル管理者はパスワードだけでは入れない。2段階認証 (/auth/mfa) を挟む
   if (isMfaRequired(profile.role)) redirect('/auth/mfa');
-  redirect(profile.role === 'ADMIN' ? '/admin' : '/advertiser');
+  redirect(homePathFor(profile.role));
 }
 
 export async function logout() {
