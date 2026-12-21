@@ -59,6 +59,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .cover .role { border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 8px; padding: 14px 16px; }
 .cover .role b { display: block; font-size: 16px; color: var(--c); }
 .cover .role span { font-size: 13px; color: var(--sub); line-height: 1.6; display: block; margin-top: 2px; }
+.cover .keep { margin-top: 28px; max-width: 640px; padding: 14px 18px; border: 2px dashed var(--line); border-radius: 10px; font-weight: 700; }
 .cover .foot { margin-top: auto; padding-top: 48px; font-size: 13px; color: var(--sub); display: flex; justify-content: space-between; border-top: 1px solid var(--line); }
 
 /* ---------- TOC ---------- */
@@ -229,6 +230,14 @@ ul.dl li { margin-bottom: 6px; }
   a { text-decoration: none; }
   a.zoom { cursor: default; }
 }
+/* 店舗用: 連絡先の記入欄 */
+table.fill td { height: 13mm; vertical-align: middle; }
+table.fill td:first-child { width: 34%; font-weight: 700; background: #fafafa; }
+table.fill td:last-child { color: #9ca3af; font-size: 0.85em; }
+.checklist { list-style: none; padding-left: 0; }
+.checklist li { padding-left: 1.6em; position: relative; margin: 0.35em 0; }
+@media print { h2#t-contact { break-before: page; } }
+.checklist li::before { content: "□"; position: absolute; left: 0; color: var(--sub); }
 </style>
 </head>
 <body>
@@ -236,6 +245,8 @@ ul.dl li { margin-bottom: 6px; }
 <div class="topbar screen-only">
   <div class="t">MatchUp <span>サイネージ ユーザーマニュアル</span></div>
   <div class="actions">
+    <a class="btn" href="/manual/store">店舗用マニュアル</a>
+    
     <a class="btn primary" href="/manual/manual.pdf" download>PDF をダウンロード</a>
   </div>
 </div>
@@ -255,6 +266,7 @@ ul.dl li { margin-bottom: 6px; }
   <h1>MatchUp サイネージ<br>ユーザーマニュアル</h1>
   <div class="subtitle">ロール別 操作ガイド ― 簡単ガイドと全機能の解説</div>
   
+  
   <div class="roles">
     
     <div class="role r-global"><b>グローバル管理者</b><span>MatchUp 運営。全端末・素材・広告・アカウントの管理</span></div>
@@ -267,6 +279,7 @@ ul.dl li { margin-bottom: 6px; }
     <div class="role r-trouble"><b>トラブル対応</b><span>止まった・黒い・キーが無効のときに</span></div>
     
   </div>
+  
   <div class="foot"><span>2026年12月版</span><span>スクリーンショットはテスト環境のサンプルデータです</span></div>
 </section>
 
@@ -320,6 +333,7 @@ ul.dl li { margin-bottom: 6px; }
   <p>グローバル管理者は、パスワードの後に 2段階認証があります。初回は認証アプリ (Google Authenticator など) で QR を読み取って登録し、以後は 6 桁のコードを入れます。一度通ると 12 時間有効です。</p>
   <figure class="mid"><a class="zoom" href="/manual/img/c02.jpg" target="_blank" rel="noopener"><img src="/manual/img/c02.jpg" alt="図 1-2 2段階認証の登録画面" loading="lazy"></a><figcaption><span class="fn">図 1-2</span>2段階認証の登録画面</figcaption></figure>
   <div class="warn"><p>認証アプリを入れたスマートフォンを無くしたら、別のグローバル管理者に「2段階認証リセット」を頼んでください。</p></div>
+  
   <p>ログイン後の左メニューはロールで変わります。</p>
   <table>
     <thead><tr><th>ロール</th><th>左メニュー</th></tr></thead>
@@ -351,6 +365,7 @@ ul.dl li { margin-bottom: 6px; }
     </tbody>
   </table>
   <p>画面上のボタンや項目名は <span class="ui">このように</span> 表記しています。</p>
+  
   
 </section>
 
@@ -411,7 +426,9 @@ ul.dl li { margin-bottom: 6px; }
     </ol>
     <figure class="small"><a class="zoom" href="/manual/img/p01.jpg" target="_blank" rel="noopener"><img src="/manual/img/p01.jpg" alt="図 2-3 Player セットアップ画面" loading="lazy"></a><figcaption><span class="fn">図 2-3</span>Player セットアップ画面</figcaption></figure>
   </div>
+  
 </section>
+
 
 <!-- ================= グローバル管理者 ================= -->
 <section class="chapter r-global" id="global">
@@ -643,6 +660,8 @@ ul.dl li { margin-bottom: 6px; }
   <p><span class="ui">ルールセット</span> は DYNAMIC (動的型) モードの端末で使う配信ルールです。現在の Web Player は DYNAMIC モードに対応していないため、通常は PLAYLIST モードとプレイリストを使ってください。</p>
 </section>
 
+
+
 <!-- ================= ローカル管理者 ================= -->
 <section class="chapter r-local" id="local">
   <div class="ch-head"><div class="num">4</div><div class="kicker">CHAPTER 4 · LOCAL ADMIN</div><h1>ローカル管理者</h1></div>
@@ -661,6 +680,7 @@ ul.dl li { margin-bottom: 6px; }
     </tbody>
   </table>
   <p>各設定項目の意味は「グローバル管理者」の章の「端末ページ」「リモート操作」「プレイリスト」「アセット」と同じです。</p>
+  
 
   <h2 id="l-quick"><span class="n">4.2</span>今すぐ公開</h2>
   <p>ダッシュボードの「今すぐ公開」で、画像や動画を選んだ端末にすぐ流せます。公開先は端末ごとに別々に管理されるので、「A 店だけ」「A 店と B 店」を混ぜても問題ありません。</p>
@@ -686,6 +706,8 @@ ul.dl li { margin-bottom: 6px; }
   <div class="tip"><p>店舗ごとの告知は「今すぐ公開」、全店共通の内容は「時間帯別プレイリスト」、と使い分けるのがおすすめです。</p></div>
   <p>新しい端末は <span class="ui">端末</span> → <span class="ui">+ 端末を追加</span> で作れます。作成直後に 1 度だけ表示される API キーを控えておき、テレビの「APIキーを直接入力する」から入れます。コードでの紐付けが必要なときはグローバル管理者に頼みます。</p>
 
+  
+
   <h2 id="l-team"><span class="n">4.4</span>店舗管理者の作成</h2>
   <p>店舗の担当者に操作してもらうときは、左メニューの <span class="ui">店舗管理者</span> でアカウントを作ります。先に自分の端末が 1 台以上必要です。</p>
   <ol class="steps">
@@ -694,6 +716,7 @@ ul.dl li { margin-bottom: 6px; }
     <li><span class="ui">店舗管理者を作成</span> を押し、ID とパスワードを店舗へ伝える。</li>
   </ol>
   <p>パスワードを忘れたと言われたら一覧の <span class="ui">パスワード再設定</span>、担当店舗が変わったら <span class="ui">担当端末を変更</span> を使います。画面は「グローバル管理者」の章の「店舗管理者 (チーム)」の図を参照してください。</p>
+  
 </section>
 
 <!-- ================= 店舗管理者 ================= -->
@@ -745,6 +768,7 @@ ul.dl li { margin-bottom: 6px; }
   <figure><a class="zoom" href="/manual/img/s05.jpg" target="_blank" rel="noopener"><img src="/manual/img/s05.jpg" alt="図 5-5 マイアセット" loading="lazy"></a><figcaption><span class="fn">図 5-5</span>マイアセット</figcaption></figure>
   <p>本部が許可している端末では、端末ページに「熱中症指数 (WBGT) オーバーレイ」が出ます。「この端末で表示する」にチェックし、都道府県・表示位置・表示タイミングを選んで <span class="ui">保存</span> を押すと、テレビの隅に暑さ指数が出ます。</p>
 </section>
+
 
 
 <!-- ================= 広告主 ================= -->
@@ -809,6 +833,7 @@ ul.dl li { margin-bottom: 6px; }
 </section>
 
 
+
 <!-- ================= 現地スタッフ・端末 ================= -->
 <section class="chapter r-site" id="site">
   <div class="ch-head"><div class="num">7</div><div class="kicker">CHAPTER 7 · ON-SITE STAFF</div><h1>現地スタッフ・端末</h1></div>
@@ -870,6 +895,7 @@ ul.dl li { margin-bottom: 6px; }
   <p class="lead">困ったときは、まず管理画面の端末ページで「リアルタイム状態」と「配信の同期状態」を見てください。多くの症状は現地に行かずに直せます。</p>
 
   <h2 id="t-table"><span class="n">8.1</span>症状別の対処</h2>
+  
   <table class="trouble">
     <colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"></colgroup>
     <thead><tr><th>症状</th><th>考えられる原因</th><th>対処</th><th>対応する人</th></tr></thead>
@@ -885,6 +911,7 @@ ul.dl li { margin-bottom: 6px; }
       <tr><td>広告が出ない</td><td>全体スイッチ OFF、ティア・チェーン指定の対象外、「自社コンテンツのみ」契約</td><td>「広告挿入」の「端末ごとの適用状況」と「配信プレビュー」で確認</td><td>グローバル管理者</td></tr>
       <tr><td>2段階認証のコードが分からない</td><td>認証アプリの機種変更・紛失</td><td>別のグローバル管理者が「管理者」で <span class="ui">2段階認証リセット</span></td><td>グローバル管理者</td></tr>
       <tr><td>店舗管理者がパスワードを忘れた</td><td>—</td><td>「店舗管理者」の一覧で <span class="ui">パスワード再設定</span></td><td>グローバル / ローカル管理者</td></tr>
+      
     </tbody>
   </table>
 
@@ -898,6 +925,8 @@ ul.dl li { margin-bottom: 6px; }
     <li><b>API キーは 1 度しか表示されない</b> — 無くしたら再発行します。再発行すると古いキーの端末は止まるので、可能なら 8 桁のセットアップコードを使ってください。</li>
     <li><b>端末の「データを削除」はしない</b> — Android の設定からアプリのデータを消すと、初期設定からやり直しになります。</li>
   </ul>
+
+  
 </section>
 
 

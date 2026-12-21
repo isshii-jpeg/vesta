@@ -4,6 +4,7 @@
 // manual/img/ のスクリーンショット。ログインが要り、ロールで版を出し分ける:
 //   - ADMIN / LOCAL_ADMIN / EDITOR: 社内向けの全章版 (staff.html / manual.pdf)
 //   - 広告主: 広告主の章だけの版 (advertiser.html / manual-advertiser.pdf)。画像も広告主の章のものだけ
+// ADMIN / LOCAL_ADMIN / EDITOR は、店舗に置いておく版 (/manual/store, manual-store.pdf) も開ける。
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { requireUser, isStaffRole } from '@/lib/auth';
@@ -51,6 +52,17 @@ export async function GET(_req: Request, { params }: { params: Promise<{ path?: 
   }
 
   const [first, second] = parts;
+
+  if (parts.length === 1 && first === 'store') {
+    return staff ? file(path.join('generated', 'store.html'), 'text/html; charset=utf-8') : notFound();
+  }
+
+  if (parts.length === 1 && first === 'manual-store.pdf') {
+    if (!staff) return notFound();
+    return file(path.join('generated', first), 'application/pdf', {
+      'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent('MatchUp_店舗用マニュアル.pdf')}`,
+    });
+  }
 
   if (parts.length === 1 && (first === 'manual.pdf' || first === 'manual-advertiser.pdf')) {
     // 広告主には広告主向けの PDF しか渡さない

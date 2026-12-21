@@ -3,7 +3,12 @@
 //
 //   node manual/build.mjs        (apps/web で実行)
 //
-// manual/src/manual.html から、社内向け (staff) と広告主向け (advertiser) の 2 版を作る。
+// manual/src/manual.html から 3 つの版を作る:
+//   staff       社内向けの全章版
+//   advertiser  広告主の章だけの版
+//   store       店舗に置いておく版 (はじめに・簡単ガイド・ローカル管理者・店舗管理者・現地スタッフ・トラブル対応)
+// 原稿の <!--tag-->…<!--/tag--> は、その版の tags に tag が無ければ消える。tag の意味:
+//   staff = 全章版と店舗用、full = 全章版だけ、store = 店舗用だけ、nostore = 店舗用以外、adv = 広告主版だけ
 // 各版について
 //   - 章・節の番号、図番号、目次を入れた HTML
 //   - その HTML を Chrome で印刷した A4 の PDF (目次にページ番号入り)
@@ -20,9 +25,11 @@ const DIST = join(ROOT, 'generated');
 const CHROME =
   process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
+const TAGS = ['staff', 'full', 'store', 'nostore', 'adv'];
 const VARIANTS = [
-  { key: 'staff', keep: 'staff', drop: 'adv', html: 'staff.html', pdf: 'manual.pdf' },
-  { key: 'advertiser', keep: 'adv', drop: 'staff', html: 'advertiser.html', pdf: 'manual-advertiser.pdf' },
+  { key: 'staff', tags: ['staff', 'full', 'nostore'], html: 'staff.html', pdf: 'manual.pdf' },
+  { key: 'advertiser', tags: ['adv', 'nostore'], html: 'advertiser.html', pdf: 'manual-advertiser.pdf' },
+  { key: 'store', tags: ['staff', 'store'], html: 'store.html', pdf: 'manual-store.pdf' },
 ];
 
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -31,9 +38,12 @@ const norm = (s) => s.replace(/\s+/g, '');
 
 // 版ごとの出し分けと、番号・目次の組み立て。目次の各項目は後でページ番号を入れる。
 function assemble(src, variant) {
-  let html = src
-    .replace(new RegExp(`<!--${variant.drop}-->[\\s\\S]*?<!--/${variant.drop}-->`, 'g'), '')
-    .replace(new RegExp(`<!--/?${variant.keep}-->`, 'g'), '');
+  let html = src;
+  // 外側の区切りから消す (中にある別の tag ごと消えるように)。同じ tag の入れ子は書かない
+  for (const tag of TAGS) {
+    if (!variant.tags.includes(tag)) html = html.replace(new RegExp(`<!--${tag}-->[\\s\\S]*?<!--/${tag}-->`, 'g'), '');
+  }
+  html = html.replace(new RegExp(`<!--/?(${TAGS.join('|')})-->`, 'g'), '');
 
   const toc = []; // { id, num, title, kicker?, sections: [{ id, num, title }] }
   let chapterNo = 0;

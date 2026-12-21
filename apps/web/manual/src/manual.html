@@ -59,6 +59,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .cover .role { border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 8px; padding: 14px 16px; }
 .cover .role b { display: block; font-size: 16px; color: var(--c); }
 .cover .role span { font-size: 13px; color: var(--sub); line-height: 1.6; display: block; margin-top: 2px; }
+.cover .keep { margin-top: 28px; max-width: 640px; padding: 14px 18px; border: 2px dashed var(--line); border-radius: 10px; font-weight: 700; }
 .cover .foot { margin-top: auto; padding-top: 48px; font-size: 13px; color: var(--sub); display: flex; justify-content: space-between; border-top: 1px solid var(--line); }
 
 /* ---------- TOC ---------- */
@@ -184,7 +185,7 @@ ul.dl li { margin-bottom: 6px; }
   @page {
     size: A4;
     margin: 18mm 16mm 17mm 16mm;
-    @top-left { content: "MatchUp サイネージ ユーザーマニュアル"; font-family: var(--font); font-size: 7.5pt; color: #8c959f; vertical-align: bottom; padding-bottom: 3mm; }
+    @top-left { content: "MatchUp サイネージ <!--nostore-->ユーザーマニュアル<!--/nostore--><!--store-->店舗用マニュアル<!--/store-->"; font-family: var(--font); font-size: 7.5pt; color: #8c959f; vertical-align: bottom; padding-bottom: 3mm; }
     @top-right { content: "2026年12月版"; font-family: var(--font); font-size: 7.5pt; color: #8c959f; vertical-align: bottom; padding-bottom: 3mm; }
     @bottom-center { content: counter(page); font-family: var(--font); font-size: 8.5pt; color: #57606a; vertical-align: top; padding-top: 3mm; }
   }
@@ -229,13 +230,23 @@ ul.dl li { margin-bottom: 6px; }
   a { text-decoration: none; }
   a.zoom { cursor: default; }
 }
+/* 店舗用: 連絡先の記入欄 */
+table.fill td { height: 13mm; vertical-align: middle; }
+table.fill td:first-child { width: 34%; font-weight: 700; background: #fafafa; }
+table.fill td:last-child { color: #9ca3af; font-size: 0.85em; }
+.checklist { list-style: none; padding-left: 0; }
+.checklist li { padding-left: 1.6em; position: relative; margin: 0.35em 0; }
+@media print { h2#t-contact { break-before: page; } }
+.checklist li::before { content: "□"; position: absolute; left: 0; color: var(--sub); }
 </style>
 </head>
 <body>
 
 <div class="topbar screen-only">
-  <div class="t">MatchUp <span>サイネージ ユーザーマニュアル</span></div>
+  <div class="t">MatchUp <span>サイネージ <!--nostore-->ユーザーマニュアル<!--/nostore--><!--store-->店舗用マニュアル<!--/store--></span></div>
   <div class="actions">
+    <!--full--><a class="btn" href="/manual/store">店舗用マニュアル</a><!--/full-->
+    <!--store--><a class="btn" href="/manual">全章版へ</a><!--/store-->
     <a class="btn primary" href="manual.pdf" download>PDF をダウンロード</a>
   </div>
 </div>
@@ -252,21 +263,23 @@ ul.dl li { margin-bottom: 6px; }
 <!-- ================= 表紙 ================= -->
 <section class="cover" id="top">
   <div class="brandline">MatchUp SIGNAGE</div>
-  <h1>MatchUp サイネージ<br>ユーザーマニュアル</h1>
-  <!--staff--><div class="subtitle">ロール別 操作ガイド ― 簡単ガイドと全機能の解説</div><!--/staff-->
+  <h1>MatchUp サイネージ<br><!--nostore-->ユーザーマニュアル<!--/nostore--><!--store-->店舗用マニュアル<!--/store--></h1>
+  <!--full--><div class="subtitle">ロール別 操作ガイド ― 簡単ガイドと全機能の解説</div><!--/full-->
+  <!--store--><div class="subtitle">店舗に置いておく版 ― 毎日の操作・テレビの設定・困ったときの対処</div><!--/store-->
   <!--adv--><div class="subtitle">広告主向け 操作ガイド</div><!--/adv-->
   <div class="roles">
     <!--staff-->
-    <div class="role r-global"><b>グローバル管理者</b><span>MatchUp 運営。全端末・素材・広告・アカウントの管理</span></div>
+    <!--full--><div class="role r-global"><b>グローバル管理者</b><span>MatchUp 運営。全端末・素材・広告・アカウントの管理</span></div><!--/full-->
     <div class="role r-local"><b>ローカル管理者</b><span>スクール本部などチェーンの統括者</span></div>
     <div class="role r-editor"><b>店舗管理者</b><span>各店舗・支部校の担当者</span></div>
     <!--/staff-->
-    <div class="role r-adv"><b>広告主</b><span>広告を出す企業。キャンペーン・入稿・実績</span></div>
+    <!--nostore--><div class="role r-adv"><b>広告主</b><span>広告を出す企業。キャンペーン・入稿・実績</span></div><!--/nostore-->
     <!--staff-->
     <div class="role r-site"><b>現地スタッフ</b><span>テレビ側の初期設定。アカウント不要</span></div>
     <div class="role r-trouble"><b>トラブル対応</b><span>止まった・黒い・キーが無効のときに</span></div>
     <!--/staff-->
   </div>
+  <!--store--><div class="keep">この冊子はテレビの近くか事務所に置いておき、困ったときは最後の「連絡先」を見てください。</div><!--/store-->
   <div class="foot"><span>2026年12月版</span><span>スクリーンショットはテスト環境のサンプルデータです</span></div>
 </section>
 
@@ -288,7 +301,7 @@ ul.dl li { margin-bottom: 6px; }
       <tr><td>グローバル管理者</td><td>MatchUp 運営</td><td>すべての端末・素材・広告・アカウントの管理、端末のセットアップ</td><td>メールアドレス + パスワード + 2段階認証</td></tr>
       <tr><td>ローカル管理者</td><td>スクール本部などチェーンの統括者</td><td>自分の端末・プレイリスト・素材の管理、店舗管理者の作成</td><td>メールアドレス + パスワード</td></tr>
       <tr><td>店舗管理者</td><td>各店舗・支部校の担当者</td><td>担当端末への「今すぐ公開」、配信内容の並べ替え・削除</td><td>ログインID + パスワード (メール不要)</td></tr>
-      <tr><td>広告主</td><td>広告を出す企業</td><td>キャンペーン作成、広告の入稿、実績の確認</td><td>メールアドレス + パスワード</td></tr>
+      <!--nostore--><tr><td>広告主</td><td>広告を出す企業</td><td>キャンペーン作成、広告の入稿、実績の確認</td><td>メールアドレス + パスワード</td></tr><!--/nostore-->
     </tbody>
   </table>
   <p>現地でテレビの電源やリモコンを扱う人 (現地スタッフ) はアカウント不要です。端末の初期設定画面でコードを入れるだけで、詳しくは「現地スタッフ・端末」の章にまとめています。</p>
@@ -317,17 +330,18 @@ ul.dl li { margin-bottom: 6px; }
   <!--adv--><p>ログイン画面の「メールアドレス または ログインID」にメールアドレスを、「パスワード」に運営から案内されたパスワード (招待メールで決めたもの) を入れて <span class="ui">ログイン</span> を押します。</p><!--/adv-->
   <figure class="small"><img src="img/c01.jpg" alt=""><figcaption>ログイン画面</figcaption></figure>
   <!--staff-->
-  <p>グローバル管理者は、パスワードの後に 2段階認証があります。初回は認証アプリ (Google Authenticator など) で QR を読み取って登録し、以後は 6 桁のコードを入れます。一度通ると 12 時間有効です。</p>
+  <!--full--><p>グローバル管理者は、パスワードの後に 2段階認証があります。初回は認証アプリ (Google Authenticator など) で QR を読み取って登録し、以後は 6 桁のコードを入れます。一度通ると 12 時間有効です。</p>
   <figure class="mid"><img src="img/c02.jpg" alt=""><figcaption>2段階認証の登録画面</figcaption></figure>
-  <div class="warn"><p>認証アプリを入れたスマートフォンを無くしたら、別のグローバル管理者に「2段階認証リセット」を頼んでください。</p></div>
+  <div class="warn"><p>認証アプリを入れたスマートフォンを無くしたら、別のグローバル管理者に「2段階認証リセット」を頼んでください。</p></div><!--/full-->
+  <!--store--><div class="warn"><p>パスワードはこの冊子に書き込まないでください。忘れたときは、店舗管理者は本部 (ローカル管理者) に、ローカル管理者は運営に再設定を頼みます。</p></div><!--/store-->
   <p>ログイン後の左メニューはロールで変わります。</p>
   <table>
     <thead><tr><th>ロール</th><th>左メニュー</th></tr></thead>
     <tbody>
-      <tr><td>グローバル管理者</td><td>ダッシュボード / 配信運用 (端末・プレイリスト・アセット・ルールセット・熱中症指数) / チーム (店舗管理者) / 広告管理 (広告審査・広告挿入・広告主・広告主募集 QR) / システム (管理者・WBGT データ取得元・管理 API トークン)</td></tr>
+      <!--full--><tr><td>グローバル管理者</td><td>ダッシュボード / 配信運用 (端末・プレイリスト・アセット・ルールセット・熱中症指数) / チーム (店舗管理者) / 広告管理 (広告審査・広告挿入・広告主・広告主募集 QR) / システム (管理者・WBGT データ取得元・管理 API トークン)</td></tr><!--/full-->
       <tr><td>ローカル管理者</td><td>ダッシュボード / 配信運用 (端末・プレイリスト・アセット・ルールセット・熱中症指数) / チーム (店舗管理者)</td></tr>
       <tr><td>店舗管理者</td><td>ダッシュボード / 店舗の端末 / アセット</td></tr>
-      <tr><td>広告主</td><td>画面上部に ダッシュボード / キャンペーン / 広告</td></tr>
+      <!--nostore--><tr><td>広告主</td><td>画面上部に ダッシュボード / キャンペーン / 広告</td></tr><!--/nostore-->
     </tbody>
   </table>
   <p>左下にログイン中のアカウントと <span class="ui">ログアウト</span> があります。スマートフォンでは左上のメニューボタンでメニューが開きます。このマニュアルは左メニュー下の <span class="ui">マニュアル</span> からいつでも開けます。</p>
@@ -335,7 +349,7 @@ ul.dl li { margin-bottom: 6px; }
   <!--adv--><p>画面上部に <span class="ui">ダッシュボード</span> <span class="ui">キャンペーン</span> <span class="ui">広告</span> のメニューがあります。このマニュアルは上部の <span class="ui">マニュアル</span> からいつでも開けます。</p><!--/adv-->
   <p>パスワードを変えるときは、パスワード設定画面 (/auth/update-password) で変更します。</p>
 
-  <!--staff-->
+  <!--full-->
   <h2 id="howto">このマニュアルの読み方</h2>
   <p>自分のロールの章だけ読めば足ります。上のロールほど下のロールの機能も使えるので、ローカル管理者は「店舗管理者」の章も、グローバル管理者は全章が参考になります。</p>
   <table>
@@ -351,7 +365,22 @@ ul.dl li { margin-bottom: 6px; }
     </tbody>
   </table>
   <p>画面上のボタンや項目名は <span class="ui">このように</span> 表記しています。</p>
-  <!--/staff-->
+  <!--/full-->
+  <!--store-->
+  <h2 id="howto">この冊子の読み方</h2>
+  <p>店舗で使う人向けに、必要な章だけをまとめた版です。運営向けの機能 (端末の紐付け、広告の管理など) は省いています。すべての機能は、管理画面の左メニュー下の <span class="ui">マニュアル</span> から全章版で読めます。</p>
+  <table>
+    <thead><tr><th>章</th><th>こんな人に</th></tr></thead>
+    <tbody>
+      <tr><td>簡単ガイド</td><td>全員。最初に覚える手順と、テレビが映らないときの確認</td></tr>
+      <tr><td>ローカル管理者</td><td>本部の人。自チェーンの端末の設定と、店舗管理者の作り方</td></tr>
+      <tr><td>店舗管理者</td><td>店舗の担当者。今すぐ公開と、店舗の端末の配信内容の編集</td></tr>
+      <tr><td>現地スタッフ・端末</td><td>テレビの前で作業する人。初期設定画面、状態パネル、回転ボタン</td></tr>
+      <tr><td>トラブル対応</td><td>止まった・黒い・キーが無効などの対処と、連絡先</td></tr>
+    </tbody>
+  </table>
+  <p>画面上のボタンや項目名は <span class="ui">このように</span> 表記しています。「運営」は MatchUp の運営 (グローバル管理者) のことです。</p>
+  <!--/store-->
 </section>
 
 <!--staff-->
@@ -382,7 +411,7 @@ ul.dl li { margin-bottom: 6px; }
     </ol>
   </div>
 
-  <div class="qcard r-global">
+  <!--full--><div class="qcard r-global">
     <div class="qh"><span class="chip">グローバル管理者</span><h2 id="q-global">毎日の確認と新しい端末の設置</h2></div>
     <ol class="steps">
       <li>ダッシュボードで「端末」のオンライン台数、「直近のエラー」、「広告審査待ち」を見る。</li>
@@ -400,7 +429,7 @@ ul.dl li { margin-bottom: 6px; }
       <li><span class="ui">広告</span> → <span class="ui">+ 入稿</span> で素材をアップロードし、<span class="ui">アップロードして審査依頼</span> を押す。</li>
       <li>運営の審査で「承認済」になると配信が始まる。実績は <span class="ui">ダッシュボード</span> で確認する。</li>
     </ol>
-  </div>
+  </div><!--/full-->
 
   <div class="qcard r-site">
     <div class="qh"><span class="chip">現地スタッフ</span><h2 id="q-site">テレビを初めて設定する</h2></div>
@@ -411,8 +440,21 @@ ul.dl li { margin-bottom: 6px; }
     </ol>
     <figure class="small"><img src="img/p01.jpg" alt=""><figcaption>Player セットアップ画面</figcaption></figure>
   </div>
+  <!--store-->
+  <div class="qcard r-trouble">
+    <div class="qh"><span class="chip">困ったとき</span><h2 id="q-trouble">テレビが映らない・止まったとき</h2></div>
+    <ol class="steps">
+      <li>テレビの電源と入力切替を確認する。MatchUp を入れた機器 (Android 端末や HDMI スティック) の電源ランプも見る。</li>
+      <li>店舗のインターネット (Wi-Fi ルーター) が使えるか確認する。止まっていたらルーターの電源を入れ直す。</li>
+      <li>機器の電源を抜いて 10 秒待ち、挿し直す。1〜2 分で再生に戻ることが多い。</li>
+      <li>営業時間外なら黒い画面は正常 (自動で消している)。営業時間内なのに直らなければ、画面に出ている文字をメモして本部か運営に連絡する (最後の「連絡先」)。</li>
+    </ol>
+    <div class="warn"><p>Android の設定からアプリの「データを削除」はしないでください。初期設定からやり直しになります。</p></div>
+  </div>
+  <!--/store-->
 </section>
 
+<!--full-->
 <!-- ================= グローバル管理者 ================= -->
 <section class="chapter r-global" id="global">
   <div class="ch-head"><div class="num"></div><div class="kicker">GLOBAL ADMIN</div><h1>グローバル管理者</h1></div>
@@ -643,6 +685,8 @@ ul.dl li { margin-bottom: 6px; }
   <p><span class="ui">ルールセット</span> は DYNAMIC (動的型) モードの端末で使う配信ルールです。現在の Web Player は DYNAMIC モードに対応していないため、通常は PLAYLIST モードとプレイリストを使ってください。</p>
 </section>
 
+<!--/full-->
+
 <!-- ================= ローカル管理者 ================= -->
 <section class="chapter r-local" id="local">
   <div class="ch-head"><div class="num"></div><div class="kicker">LOCAL ADMIN</div><h1>ローカル管理者</h1></div>
@@ -660,7 +704,8 @@ ul.dl li { margin-bottom: 6px; }
       <tr><td>店舗管理者の作成・管理</td><td>広告審査・広告挿入・広告主</td></tr>
     </tbody>
   </table>
-  <p>各設定項目の意味は「グローバル管理者」の章の「端末ページ」「リモート操作」「プレイリスト」「アセット」と同じです。</p>
+  <!--full--><p>各設定項目の意味は「グローバル管理者」の章の「端末ページ」「リモート操作」「プレイリスト」「アセット」と同じです。</p><!--/full-->
+  <!--store--><p>端末ページの主な設定とリモート操作は、この章の後半にまとめています。</p><!--/store-->
 
   <h2 id="l-quick">今すぐ公開</h2>
   <p>ダッシュボードの「今すぐ公開」で、画像や動画を選んだ端末にすぐ流せます。公開先は端末ごとに別々に管理されるので、「A 店だけ」「A 店と B 店」を混ぜても問題ありません。</p>
@@ -686,6 +731,55 @@ ul.dl li { margin-bottom: 6px; }
   <div class="tip"><p>店舗ごとの告知は「今すぐ公開」、全店共通の内容は「時間帯別プレイリスト」、と使い分けるのがおすすめです。</p></div>
   <p>新しい端末は <span class="ui">端末</span> → <span class="ui">+ 端末を追加</span> で作れます。作成直後に 1 度だけ表示される API キーを控えておき、テレビの「APIキーを直接入力する」から入れます。コードでの紐付けが必要なときはグローバル管理者に頼みます。</p>
 
+  <!--store-->
+  <h2 id="l-detail">端末ページの主な設定</h2>
+  <p><span class="ui">端末</span> の一覧で、端末カードの <span class="ui">詳細</span> を押すと開きます。ローカル管理者が使う主なセクションは次のとおりです。</p>
+  <figure><img src="img/a03.jpg" alt=""><figcaption>端末の詳細ページ</figcaption></figure>
+  <table>
+    <thead><tr><th>セクション</th><th>できること</th></tr></thead>
+    <tbody>
+      <tr><td>リアルタイム状態</td><td>接続、営業中か、時間帯スロット、再生中の素材、直近エラー</td></tr>
+      <tr><td>この端末の配信内容</td><td>今すぐ公開で使う、この端末専用リストの編集 (並べ替え・秒数・削除・追加)</td></tr>
+      <tr><td>設置情報</td><td>端末名、設置場所、エリア (ダッシュボードの絞り込みに使う)</td></tr>
+      <tr><td>画面設定</td><td>画面の比率、設置の回転、素材の既定のはめ方、余白の背景</td></tr>
+      <tr><td>時間帯別プレイリスト</td><td>時間帯ごとに別のプレイリストを流す (朝/昼/夜のプリセットあり)</td></tr>
+      <tr><td>割当 (デフォルト)</td><td>時間帯に当てはまらないときに流すプレイリスト</td></tr>
+      <tr><td>熱中症指数 (WBGT)</td><td>画面の隅に暑さ指数を出す</td></tr>
+      <tr><td>営業スケジュール</td><td>曜日ごとの稼働時間。範囲外は黒画面</td></tr>
+      <tr><td>配信の同期状態</td><td>サーバが配る内容と端末が再生中の内容が一致しているか</td></tr>
+      <tr><td>リモート操作</td><td>再読込・設定再取得・キャッシュクリアなど (次の節)</td></tr>
+    </tbody>
+  </table>
+
+  <h3>画面設定</h3>
+  <p>テレビを縦置きにするときや、素材の比率が画面と合わないときに使います。「端末が申告した画面」が出ていれば <span class="ui">この値を使う</span> で実寸を入れられます。Fire TV など OS で回転できない端末は「プレイヤー画面ごと回す」を選びます。保存は次の通信 (最大 60 秒) で反映されます。</p>
+  <figure><img src="img/a05.jpg" alt=""><figcaption>画面設定</figcaption></figure>
+
+  <h3>営業スケジュール</h3>
+  <p>曜日ごとに開始と終了を入れます。終了を 00:00 にすると深夜 0 時まで、開始が終了より遅いと翌日にまたがります。休業日や長期休止のときは、その曜日を止めておくと営業時間外として黒画面になります。</p>
+  <figure><img src="img/a08.jpg" alt=""><figcaption>営業スケジュール</figcaption></figure>
+
+  <h3>配信の同期状態</h3>
+  <p>「最新の内容を再生中」なら正常です。「不一致」が数分続くときは、次の節のリモート操作で <span class="ui">設定再取得</span>、それでも直らなければ <span class="ui">強制リセット</span> を送ります。</p>
+  <figure><img src="img/a09.jpg" alt=""><figcaption>配信の同期状態</figcaption></figure>
+
+  <h2 id="l-remote">リモート操作</h2>
+  <p>端末ページの「リモート操作」から、現地に行かずに端末を操作できます。命令は次の通信 (最大 60 秒) で端末に届き、結果は「直近 5 件」に出ます。上から順に、軽いものから試してください。</p>
+  <table>
+    <thead><tr><th>ボタン</th><th>動き</th><th>使う場面</th></tr></thead>
+    <tbody>
+      <tr><td>再読込</td><td>画面全体を読み込み直す</td><td>表示がおかしいとき</td></tr>
+      <tr><td>設定再取得</td><td>配信内容をすぐ取り直す</td><td>変更を急いで反映したいとき</td></tr>
+      <tr><td>再生リセット</td><td>プレイリストの先頭から再生し直す</td><td>再生順がずれたとき</td></tr>
+      <tr><td>キャッシュクリア</td><td>保存済みの素材を消して再起動する</td><td>素材が壊れていそうなとき</td></tr>
+      <tr><td>強制リセット</td><td>キャッシュを迂回して新しい版で起動し直す (素材は残す)</td><td>再読込しても古い内容のままのとき</td></tr>
+      <tr><td>素材ごと再取得</td><td>全素材を落とし直す</td><td>最終手段。回線が細いと復帰に時間がかかる</td></tr>
+    </tbody>
+  </table>
+  <figure><img src="img/a10.jpg" alt=""><figcaption>リモート操作</figcaption></figure>
+  <div class="note"><p>「画面表示」のスクリーンショットでは、動画は仕組み上黒く写ります。「▶ 動画を再生中」と出ていれば再生は止まっていません。</p></div>
+  <!--/store-->
+
   <h2 id="l-team">店舗管理者の作成</h2>
   <p>店舗の担当者に操作してもらうときは、左メニューの <span class="ui">店舗管理者</span> でアカウントを作ります。先に自分の端末が 1 台以上必要です。</p>
   <ol class="steps">
@@ -693,7 +787,8 @@ ul.dl li { margin-bottom: 6px; }
     <li>「担当端末」でその店舗の端末を選ぶ (通常は 1 台)。</li>
     <li><span class="ui">店舗管理者を作成</span> を押し、ID とパスワードを店舗へ伝える。</li>
   </ol>
-  <p>パスワードを忘れたと言われたら一覧の <span class="ui">パスワード再設定</span>、担当店舗が変わったら <span class="ui">担当端末を変更</span> を使います。画面は「グローバル管理者」の章の「店舗管理者 (チーム)」の図を参照してください。</p>
+  <p>パスワードを忘れたと言われたら一覧の <span class="ui">パスワード再設定</span>、担当店舗が変わったら <span class="ui">担当端末を変更</span> を使います。<!--full-->画面は「グローバル管理者」の章の「店舗管理者 (チーム)」の図を参照してください。<!--/full--></p>
+  <!--store--><figure><img src="img/a21.jpg" alt=""><figcaption>店舗管理者の作成と一覧</figcaption></figure><!--/store-->
 </section>
 
 <!-- ================= 店舗管理者 ================= -->
@@ -747,6 +842,7 @@ ul.dl li { margin-bottom: 6px; }
 </section>
 <!--/staff-->
 
+<!--nostore-->
 <!-- ================= 広告主 ================= -->
 <section class="chapter r-adv" id="advertiser">
   <div class="ch-head"><div class="num"></div><div class="kicker">ADVERTISER</div><h1>広告主</h1></div>
@@ -807,6 +903,7 @@ ul.dl li { margin-bottom: 6px; }
   <figure><img src="img/v04.jpg" alt=""><figcaption>広告一覧と審査状態</figcaption></figure>
   <div class="tip"><p>サイネージは音を出さない設置場所も多いため、字幕や大きな文字で内容が伝わる素材がおすすめです。</p></div>
 </section>
+<!--/nostore-->
 
 <!--staff-->
 <!-- ================= 現地スタッフ・端末 ================= -->
@@ -870,6 +967,7 @@ ul.dl li { margin-bottom: 6px; }
   <p class="lead">困ったときは、まず管理画面の端末ページで「リアルタイム状態」と「配信の同期状態」を見てください。多くの症状は現地に行かずに直せます。</p>
 
   <h2 id="t-table">症状別の対処</h2>
+  <!--store--><p>「対応する人」が「グローバル管理者」の行は、運営に連絡してください。管理画面で直せるので、多くは現地での作業は要りません。</p><!--/store-->
   <table class="trouble">
     <colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"></colgroup>
     <thead><tr><th>症状</th><th>考えられる原因</th><th>対処</th><th>対応する人</th></tr></thead>
@@ -882,9 +980,10 @@ ul.dl li { margin-bottom: 6px; }
       <tr><td>変更したのにテレビが古いまま</td><td>次の通信 (最大 60 秒) を待っている、古い画面のまま動いている</td><td>1〜2 分待つ。「同期」が不一致のままなら <span class="ui">設定再取得</span> → <span class="ui">強制リセット</span></td><td>グローバル / ローカル管理者</td></tr>
       <tr><td>営業時間なのに画面が黒い</td><td>営業スケジュールの設定違い、テレビの入力切替</td><td>端末ページの「営業」が休止中ならスケジュールを直す。稼働中ならテレビの入力を確認</td><td>管理者 / 現地スタッフ</td></tr>
       <tr><td>画面の向きがおかしい</td><td>設置の向きと画面設定が合っていない</td><td>端末ページの「画面設定」で比率と回転を直す。Fire TV は「プレイヤー画面ごと回す」</td><td>グローバル / ローカル管理者</td></tr>
-      <tr><td>広告が出ない</td><td>全体スイッチ OFF、ティア・チェーン指定の対象外、「自社コンテンツのみ」契約</td><td>「広告挿入」の「端末ごとの適用状況」と「配信プレビュー」で確認</td><td>グローバル管理者</td></tr>
-      <tr><td>2段階認証のコードが分からない</td><td>認証アプリの機種変更・紛失</td><td>別のグローバル管理者が「管理者」で <span class="ui">2段階認証リセット</span></td><td>グローバル管理者</td></tr>
+      <!--full--><tr><td>広告が出ない</td><td>全体スイッチ OFF、ティア・チェーン指定の対象外、「自社コンテンツのみ」契約</td><td>「広告挿入」の「端末ごとの適用状況」と「配信プレビュー」で確認</td><td>グローバル管理者</td></tr>
+      <tr><td>2段階認証のコードが分からない</td><td>認証アプリの機種変更・紛失</td><td>別のグローバル管理者が「管理者」で <span class="ui">2段階認証リセット</span></td><td>グローバル管理者</td></tr><!--/full-->
       <tr><td>店舗管理者がパスワードを忘れた</td><td>—</td><td>「店舗管理者」の一覧で <span class="ui">パスワード再設定</span></td><td>グローバル / ローカル管理者</td></tr>
+      <!--store--><tr><td>ローカル管理者がパスワードを忘れた</td><td>—</td><td>運営に再設定を頼む</td><td>グローバル管理者</td></tr><!--/store-->
     </tbody>
   </table>
 
@@ -898,6 +997,28 @@ ul.dl li { margin-bottom: 6px; }
     <li><b>API キーは 1 度しか表示されない</b> — 無くしたら再発行します。再発行すると古いキーの端末は止まるので、可能なら 8 桁のセットアップコードを使ってください。</li>
     <li><b>端末の「データを削除」はしない</b> — Android の設定からアプリのデータを消すと、初期設定からやり直しになります。</li>
   </ul>
+
+  <!--store-->
+  <h2 id="t-contact">連絡先と、連絡するときに伝えること</h2>
+  <p>この冊子を置く店舗で書き込んでおいてください。<b>パスワードは書かないでください。</b></p>
+  <table class="fill">
+    <tbody>
+      <tr><td>店舗名 / 端末名</td><td>例: ○○店 受付</td></tr>
+      <tr><td>テレビの設置場所</td><td>例: 1F 受付の上</td></tr>
+      <tr><td>店舗管理者のログインID</td><td>@ の付かない ID</td></tr>
+      <tr><td>本部 (ローカル管理者) の連絡先</td><td>担当者名・電話・メール</td></tr>
+      <tr><td>MatchUp 運営の連絡先</td><td>窓口・電話・メール</td></tr>
+      <tr><td>インターネット回線・ルーターの問い合わせ先</td><td>回線業者・契約番号の控え場所</td></tr>
+    </tbody>
+  </table>
+  <h3>連絡するときに伝えること</h3>
+  <ul class="checklist">
+    <li>店舗名と、どのテレビか (端末名・設置場所)</li>
+    <li>いつから、どうなっているか (真っ黒・止まっている・同じ画像のまま など)</li>
+    <li>画面に出ている文字 (「APIキーが無効です」「Player セットアップ」と 6 桁の数字 など)。スマートフォンで写真を撮って送ると早い</li>
+    <li>試したこと (電源の入れ直し、ルーターの確認 など)</li>
+  </ul>
+  <!--/store-->
 </section>
 <!--/staff-->
 
