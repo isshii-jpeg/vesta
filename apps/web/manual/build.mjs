@@ -3,7 +3,12 @@
 //
 //   node manual/build.mjs        (apps/web で実行)
 //
-// manual/src/manual.html から、社内向け (staff) と広告主向け (advertiser) の 2 版を作る。
+// manual/src/manual.html から 3 つの版を作る:
+//   staff       社内向けの全章版
+//   advertiser  広告主の章だけの版
+//   store       店舗に置いておく版 (はじめに・簡単ガイド・ローカル管理者・店舗管理者・現地スタッフ・トラブル対応)
+// 原稿の <!--tag-->…<!--/tag--> は、その版の tags に tag が無ければ消える。tag の意味:
+//   staff = 全章版と店舗用、full = 全章版だけ、store = 店舗用だけ、nostore = 店舗用以外、adv = 広告主版だけ
 // 各版について
 //   - 章・節の番号、図番号、目次を入れた HTML
 //   - その HTML を Chrome で印刷した A4 の PDF (目次にページ番号入り)
@@ -20,10 +25,82 @@ const DIST = join(ROOT, 'generated');
 const CHROME =
   process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
+const TAGS = ['staff', 'full', 'store', 'nostore', 'adv'];
 const VARIANTS = [
-  { key: 'staff', keep: 'staff', drop: 'adv', html: 'staff.html', pdf: 'manual.pdf' },
-  { key: 'advertiser', keep: 'adv', drop: 'staff', html: 'advertiser.html', pdf: 'manual-advertiser.pdf' },
+  { key: 'staff', tags: ['staff', 'full', 'nostore'], html: 'staff.html', pdf: 'manual.pdf' },
+  { key: 'advertiser', tags: ['adv', 'nostore'], html: 'advertiser.html', pdf: 'manual-advertiser.pdf' },
+  { key: 'store', tags: ['staff', 'store'], html: 'store.html', pdf: 'manual-store.pdf' },
 ];
+
+// ---- Fire TV スティックのリモコンの図 (自作のイラスト) --------------------------------
+// 原稿の <remote keys="select=決定 dpad=選ぶ"></remote> を、指定したボタンを色付けして
+// 右に説明を引き出した SVG に置き換える。
+const REMOTE_KEYS = {
+  power: { x: 90, y: 62, ly: 62 },
+  mic: { x: 90, y: 112, ly: 112 },
+  dpad: { x: 128, y: 190, ly: 160 },
+  select: { x: 90, y: 214, ly: 214 },
+  back: { x: 54, y: 300, ly: 268 },
+  home: { x: 90, y: 300, ly: 298 },
+  menu: { x: 126, y: 300, ly: 328 },
+  play: { x: 90, y: 350, ly: 360 },
+  vol: { x: 90, y: 425, ly: 418 },
+  mute: { x: 126, y: 425, ly: 452 },
+};
+
+function remoteSvg(spec) {
+  const marks = {};
+  for (const m of spec.matchAll(/(\w+)=([^\s]+)/g)) marks[m[1]] = m[2].replace(/_/g, ' ');
+  const on = (k) => k in marks;
+  const fill = (k) => (on(k) ? '#f59e0b' : '#3a3f47');
+  const ink = (k) => (on(k) ? '#111' : '#e5e7eb');
+  const btn = (k, r) => `<circle cx="${REMOTE_KEYS[k].x}" cy="${REMOTE_KEYS[k].y}" r="${r}" fill="${fill(k)}"${on(k) ? ' stroke="#fff" stroke-width="2"' : ''}/>`;
+  const p = [];
+  p.push('<rect x="22" y="12" width="136" height="536" rx="64" fill="#1f2328"/>');
+  p.push('<rect x="22" y="12" width="136" height="536" rx="64" fill="none" stroke="#0b0d10" stroke-width="2"/>');
+  // 電源
+  p.push(btn('power', 13), `<path d="M90 55v8M84.5 58.5a8 8 0 1 0 11 0" fill="none" stroke="${ink('power')}" stroke-width="2.2" stroke-linecap="round"/>`);
+  // 音声 (マイク)
+  p.push(btn('mic', 15), `<rect x="86" y="104" width="8" height="12" rx="4" fill="${ink('mic')}"/><path d="M83 113a7 7 0 0 0 14 0M90 120v3" fill="none" stroke="${ink('mic')}" stroke-width="1.8"/>`);
+  // 方向キー (リング) と決定
+  p.push(`<circle cx="90" cy="214" r="56" fill="${fill('dpad')}"${on('dpad') ? ' stroke="#fff" stroke-width="2"' : ''}/>`);
+  for (const [dx, dy, rot] of [[0, -42, 0], [42, 0, 90], [0, 42, 180], [-42, 0, 270]]) {
+    p.push(`<path d="M-6 3L0 -4L6 3Z" transform="translate(${90 + dx} ${214 + dy}) rotate(${rot})" fill="${ink('dpad')}"/>`);
+  }
+  p.push(`<circle cx="90" cy="214" r="25" fill="${on('select') ? '#f59e0b' : '#2a2e35'}" stroke="${on('select') ? '#fff' : '#1f2328'}" stroke-width="${on('select') ? 2 : 3}"/>`);
+  // 戻る・ホーム・メニュー
+  p.push(btn('back', 14), `<path d="M49 300h10a4 4 0 0 1 0 8h-6M53 296l-4 4 4 4" fill="none" stroke="${ink('back')}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`);
+  p.push(btn('home', 14), `<path d="M83 301l7-6 7 6v7h-14z" fill="none" stroke="${ink('home')}" stroke-width="2" stroke-linejoin="round"/>`);
+  p.push(btn('menu', 14), `<path d="M120 295h12M120 300h12M120 305h12" stroke="${ink('menu')}" stroke-width="2" stroke-linecap="round"/>`);
+  // 巻戻し・再生・早送り
+  for (const [x, d] of [[54, 'M58 345l-6 5 6 5zM51 345l-6 5 6 5z'], [90, 'M86 344v12l9-6z'], [126, 'M122 345l6 5-6 5zM129 345l6 5-6 5z']]) {
+    p.push(`<circle cx="${x}" cy="350" r="14" fill="${x === 90 ? fill('play') : '#3a3f47'}"/><path d="${d}" fill="${x === 90 ? ink('play') : '#e5e7eb'}"/>`);
+  }
+  // 音量・ミュート
+  p.push(`<rect x="76" y="388" width="28" height="74" rx="14" fill="${fill('vol')}"${on('vol') ? ' stroke="#fff" stroke-width="2"' : ''}/><path d="M84 405h12M90 399v12M84 446h12" stroke="${ink('vol')}" stroke-width="2.2" stroke-linecap="round"/>`);
+  p.push(btn('mute', 13), `<path d="M120 421h4l5-4v16l-5-4h-4z" fill="${ink('mute')}"/>`);
+  // 引き出し線と説明
+  for (const [k, label] of Object.entries(marks)) {
+    const key = REMOTE_KEYS[k];
+    if (!key) throw new Error(`unknown remote key: ${k}`);
+    p.push(`<path d="M${key.x} ${key.y}L176 ${key.ly}H200" fill="none" stroke="#f59e0b" stroke-width="2"/><circle cx="${key.x}" cy="${key.y}" r="3" fill="#fff"/>`);
+    p.push(`<text x="206" y="${key.ly + 6}" font-size="22" font-weight="700" fill="#1f2328">${escapeHtml(label)}</text>`);
+  }
+  return `<svg class="remote-svg" viewBox="0 0 470 560" role="img" xmlns="http://www.w3.org/2000/svg">${p.join('')}</svg>`;
+}
+
+// ---- 実機の写真 --------------------------------------------------------------------------
+// <photo src="f01.jpg">説明</photo> は、manual/img/f01.jpg があれば図として入れ、無ければ省く
+// (ビルドの最後に、足りない写真を一覧で出す)。
+const missingPhotos = new Set();
+const expandPhotos = (html) =>
+  html.replace(/<photo src="([^"]+)"( class="[^"]*")?>([\s\S]*?)<\/photo>/g, (_, file, cls, cap) => {
+    if (!existsSync(join(ROOT, 'img', file))) {
+      missingPhotos.add(`${file}  ${stripTags(cap)}`);
+      return '';
+    }
+    return `<figure${cls ?? ''}><img src="img/${file}" alt=""><figcaption>${cap}</figcaption></figure>`;
+  });
 
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const stripTags = (s) => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
@@ -31,9 +108,13 @@ const norm = (s) => s.replace(/\s+/g, '');
 
 // 版ごとの出し分けと、番号・目次の組み立て。目次の各項目は後でページ番号を入れる。
 function assemble(src, variant) {
-  let html = src
-    .replace(new RegExp(`<!--${variant.drop}-->[\\s\\S]*?<!--/${variant.drop}-->`, 'g'), '')
-    .replace(new RegExp(`<!--/?${variant.keep}-->`, 'g'), '');
+  let html = src;
+  // 外側の区切りから消す (中にある別の tag ごと消えるように)。同じ tag の入れ子は書かない
+  for (const tag of TAGS) {
+    if (!variant.tags.includes(tag)) html = html.replace(new RegExp(`<!--${tag}-->[\\s\\S]*?<!--/${tag}-->`, 'g'), '');
+  }
+  html = html.replace(new RegExp(`<!--/?(${TAGS.join('|')})-->`, 'g'), '');
+  html = expandPhotos(html).replace(/<remote keys="([^"]*)"><\/remote>/g, (_, spec) => remoteSvg(spec));
 
   const toc = []; // { id, num, title, kicker?, sections: [{ id, num, title }] }
   let chapterNo = 0;
@@ -55,9 +136,10 @@ function assemble(src, variant) {
         chapter.sections.push({ id: sid, num, title: stripTags(inner) });
         return `<h2 id="${sid}"><span class="n">${num}</span>${inner}</h2>`;
       })
-      .replace(/<figure([^>]*)><img src="([^"]+)" alt="">\s*<figcaption>([\s\S]*?)<\/figcaption><\/figure>/g, (_, attrs, src, cap) => {
+      .replace(/<figure([^>]*)>(<svg class="remote-svg"[\s\S]*?<\/svg>)\s*<figcaption>|<figure([^>]*)><img src="([^"]+)" alt="">\s*<figcaption>([\s\S]*?)<\/figcaption><\/figure>/g, (whole, sAttrs, svg, attrs, src, cap) => {
         figNo += 1;
         const label = `図 ${n}-${figNo}`;
+        if (svg) return `<figure${sAttrs}>${svg}<figcaption><span class="fn">${label}</span>`;
         const alt = escapeHtml(`${label} ${stripTags(cap)}`);
         return `<figure${attrs}><a class="zoom" href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${alt}" loading="lazy"></a><figcaption><span class="fn">${label}</span>${cap}</figcaption></figure>`;
       });
@@ -173,6 +255,9 @@ function main() {
     writeFileSync(join(DIST, v.html), forWeb(final, v.pdf));
     const pagesCount = pageTexts(pdf).filter((t) => t.length > 0).length;
     console.log(`${v.key}: ${v.html}, ${v.pdf} (${pagesCount} pages, ${toc.length} chapters)`);
+  }
+  if (missingPhotos.size) {
+    console.log(`\n実機の写真が無いので省いた図 (manual/img/ に置くと入る):\n  ${[...missingPhotos].join('\n  ')}`);
   }
 }
 

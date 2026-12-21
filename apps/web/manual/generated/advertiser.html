@@ -59,6 +59,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .cover .role { border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 8px; padding: 14px 16px; }
 .cover .role b { display: block; font-size: 16px; color: var(--c); }
 .cover .role span { font-size: 13px; color: var(--sub); line-height: 1.6; display: block; margin-top: 2px; }
+.cover .keep { margin-top: 28px; max-width: 640px; padding: 14px 18px; border: 2px dashed var(--line); border-radius: 10px; font-weight: 700; }
 .cover .foot { margin-top: auto; padding-top: 48px; font-size: 13px; color: var(--sub); display: flex; justify-content: space-between; border-top: 1px solid var(--line); }
 
 /* ---------- TOC ---------- */
@@ -229,6 +230,20 @@ ul.dl li { margin-bottom: 6px; }
   a { text-decoration: none; }
   a.zoom { cursor: default; }
 }
+/* 店舗用: 連絡先の記入欄 */
+table.fill td { height: 13mm; vertical-align: middle; }
+table.fill td:first-child { width: 34%; font-weight: 700; background: #fafafa; }
+table.fill td:last-child { color: #9ca3af; font-size: 0.85em; }
+.checklist { list-style: none; padding-left: 0; }
+.checklist li { padding-left: 1.6em; position: relative; margin: 0.35em 0; }
+@media print { h2#t-contact { break-before: page; } }
+.checklist li::before { content: "□"; position: absolute; left: 0; color: var(--sub); }
+/* Fire TV リモコンの図 */
+figure.remote svg { display: block; width: 100%; max-width: 400px; height: auto; margin: 0 auto; }
+@media print { figure.remote svg { max-height: 92mm; } }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.pair figure { margin-top: 0; }
+@media (max-width: 720px) { .pair { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -236,6 +251,8 @@ ul.dl li { margin-bottom: 6px; }
 <div class="topbar screen-only">
   <div class="t">MatchUp <span>サイネージ ユーザーマニュアル</span></div>
   <div class="actions">
+    
+    
     <a class="btn primary" href="/manual/manual-advertiser.pdf" download>PDF をダウンロード</a>
   </div>
 </div>
@@ -254,12 +271,14 @@ ul.dl li { margin-bottom: 6px; }
   <div class="brandline">MatchUp SIGNAGE</div>
   <h1>MatchUp サイネージ<br>ユーザーマニュアル</h1>
   
+  
   <div class="subtitle">広告主向け 操作ガイド</div>
   <div class="roles">
     
     <div class="role r-adv"><b>広告主</b><span>広告を出す企業。キャンペーン・入稿・実績</span></div>
     
   </div>
+  
   <div class="foot"><span>2026年12月版</span><span>スクリーンショットはテスト環境のサンプルデータです</span></div>
 </section>
 
@@ -284,7 +303,9 @@ ul.dl li { margin-bottom: 6px; }
   <p>パスワードを変えるときは、パスワード設定画面 (/auth/update-password) で変更します。</p>
 
   
+  
 </section>
+
 
 
 
@@ -348,6 +369,7 @@ ul.dl li { margin-bottom: 6px; }
   <figure><a class="zoom" href="/manual/img/v04.jpg" target="_blank" rel="noopener"><img src="/manual/img/v04.jpg" alt="図 2-5 広告一覧と審査状態" loading="lazy"></a><figcaption><span class="fn">図 2-5</span>広告一覧と審査状態</figcaption></figure>
   <div class="tip"><p>サイネージは音を出さない設置場所も多いため、字幕や大きな文字で内容が伝わる素材がおすすめです。</p></div>
 </section>
+
 
 
 
