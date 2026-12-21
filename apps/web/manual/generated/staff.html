@@ -115,6 +115,7 @@ table.matrix td:first-child, table.matrix th:first-child { text-align: left; }
 
 /* ---------- steps ---------- */
 ol.steps { list-style: none; counter-reset: st; padding: 0; margin: 10px 0 18px; }
+ol.steps[start="2"] { counter-reset: st 1; }
 ol.steps > li { counter-increment: st; position: relative; padding: 2px 0 10px 42px; }
 ol.steps > li::before { content: counter(st); position: absolute; left: 0; top: 1px; width: 28px; height: 28px; border-radius: 50%; background: var(--c); color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
 ol.steps > li:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 32px; bottom: 2px; width: 2px; background: color-mix(in srgb, var(--c) 25%, white); }
@@ -239,6 +240,10 @@ table.fill td:last-child { color: #9ca3af; font-size: 0.85em; }
 @media print { h2#t-contact { break-before: page; } }
 .checklist li::before { content: "□"; position: absolute; left: 0; color: var(--sub); }
 /* Fire TV リモコンの図 */
+/* 番号付きの赤枠を重ねたスクリーンショット */
+svg.shot-svg { display: block; width: 100%; max-width: min(var(--mw), calc(560px * var(--ar))); height: auto; margin: 0 auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+@media print { svg.shot-svg { max-width: min(var(--mw), calc(118mm * var(--ar))); } }
+.mk { display: inline-flex; align-items: center; justify-content: center; width: 1.35em; height: 1.35em; border-radius: 50%; background: #e11d48; color: #fff; font-size: 0.82em; font-weight: 700; line-height: 1; vertical-align: 0.08em; margin: 0 0.15em; }
 figure.remote svg { display: block; width: 100%; max-width: 400px; height: auto; margin: 0 auto; }
 @media print { figure.remote svg { max-height: 92mm; } }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }

@@ -93,6 +93,31 @@ function remoteSvg(spec) {
 // ---- 実機の写真 --------------------------------------------------------------------------
 // <photo src="f01.jpg">説明</photo> は、manual/img/f01.jpg があれば図として入れ、無ければ省く
 // (ビルドの最後に、足りない写真を一覧で出す)。
+// ---- 番号付きの赤枠を重ねたスクリーンショット --------------------------------------------
+// <shot src="e03"></shot> を、img/e03.jpg の上に shots.json の赤枠と番号を重ねた SVG にする。
+// shots.json と画像は、ローカルのテスト環境に対して撮影スクリプトを動かして作る。
+const SHOTS = existsSync(join(ROOT, 'shots.json')) ? JSON.parse(readFileSync(join(ROOT, 'shots.json'), 'utf8')) : {};
+function shotSvg(name) {
+  const d = SHOTS[name];
+  if (!d) throw new Error(`shots.json has no ${name}`);
+  const { w, h } = d;
+  const k = Math.max(w, 640) / 720; // 縮小して載るので、枠と番号は画像の幅に合わせて太く・大きくする
+  const r = 15 * k;
+  const p = [`<image href="img/${name}.jpg" width="${w}" height="${h}"/>`];
+  for (const m of d.marks) {
+    const g = 4 * k;
+    p.push(`<rect x="${m.x - g}" y="${m.y - g}" width="${m.w + g * 2}" height="${m.h + g * 2}" rx="${6 * k}" fill="none" stroke="#e11d48" stroke-width="${3.2 * k}"/>`);
+  }
+  for (const m of d.marks) {
+    const g = 4 * k;
+    const cx = Math.min(Math.max(m.x - g, r + 2), w - r - 2);
+    const cy = Math.min(Math.max(m.y - g, r + 2), h - r - 2);
+    p.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="#e11d48" stroke="#fff" stroke-width="${2.4 * k}"/><text x="${cx}" y="${cy}" dy="0.36em" text-anchor="middle" font-size="${18 * k}" font-weight="700" fill="#fff">${m.n}</text>`);
+  }
+  // 小さい切り抜きは引き伸ばさない (画像は 2 倍の解像度なので、CSS では w × 0.9 px まで)
+  return `<svg class="shot-svg" viewBox="0 0 ${w} ${h}" style="--mw:${Math.round(w * 0.9)}px;--ar:${(w / h).toFixed(4)}" role="img" xmlns="http://www.w3.org/2000/svg">${p.join('')}</svg>`;
+}
+
 const missingPhotos = new Set();
 const expandPhotos = (html) =>
   html.replace(/<photo src="([^"]+)"( class="[^"]*")?>([\s\S]*?)<\/photo>/g, (_, file, cls, cap) => {
@@ -119,7 +144,9 @@ function assemble(src, variant) {
     if (!variant.tags.includes(tag)) html = html.replace(new RegExp(`<!--${tag}-->[\\s\\S]*?<!--/${tag}-->`, 'g'), '');
   }
   html = html.replace(new RegExp(`<!--/?(${TAGS.join('|')})-->`, 'g'), '');
-  html = expandPhotos(html).replace(/<remote keys="([^"]*)"><\/remote>/g, (_, spec) => remoteSvg(spec));
+  html = expandPhotos(html)
+    .replace(/<remote keys="([^"]*)"><\/remote>/g, (_, spec) => remoteSvg(spec))
+    .replace(/<shot src="([a-z]\d{2})"><\/shot>/g, (_, name) => shotSvg(name));
 
   const toc = []; // { id, num, title, kicker?, sections: [{ id, num, title }] }
   let chapterNo = 0;
@@ -141,7 +168,7 @@ function assemble(src, variant) {
         chapter.sections.push({ id: sid, num, title: stripTags(inner) });
         return `<h2 id="${sid}"><span class="n">${num}</span>${inner}</h2>`;
       })
-      .replace(/<figure([^>]*)>(<svg class="remote-svg"[\s\S]*?<\/svg>)\s*<figcaption>|<figure([^>]*)><img src="([^"]+)" alt="">\s*<figcaption>([\s\S]*?)<\/figcaption><\/figure>/g, (whole, sAttrs, svg, attrs, src, cap) => {
+      .replace(/<figure([^>]*)>(<svg class="(?:remote|shot)-svg"[\s\S]*?<\/svg>)\s*<figcaption>|<figure([^>]*)><img src="([^"]+)" alt="">\s*<figcaption>([\s\S]*?)<\/figcaption><\/figure>/g, (whole, sAttrs, svg, attrs, src, cap) => {
         figNo += 1;
         const label = `図 ${n}-${figNo}`;
         if (svg) return `<figure${sAttrs}>${svg}<figcaption><span class="fn">${label}</span>`;
@@ -260,7 +287,7 @@ function main() {
     }
     writeFileSync(join(DIST, v.html), forWeb(final, v.pdf));
     // /manual が版ごとに渡してよい画像の一覧
-    images[v.key] = [...new Set([...final.matchAll(/src="img\/([^"]+)"/g)].map((m) => m[1]))].sort();
+    images[v.key] = [...new Set([...final.matchAll(/(?:src|href)="img\/([^"]+)"/g)].map((m) => m[1]))].sort();
     const pagesCount = pageTexts(pdf).filter((t) => t.length > 0).length;
     console.log(`${v.key}: ${v.html}, ${v.pdf} (${pagesCount} pages, ${toc.length} chapters)`);
   }
