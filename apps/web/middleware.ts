@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 type CookieInput = { name: string; value: string; options: CookieOptions };
 
-const PROTECTED_PREFIXES = ['/admin', '/advertiser'];
+const PROTECTED_PREFIXES = ['/admin', '/advertiser', '/manual'];
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });

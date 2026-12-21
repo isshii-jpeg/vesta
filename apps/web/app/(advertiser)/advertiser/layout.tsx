@@ -30,6 +30,9 @@ export default async function AdvertiserLayout({ children }: { children: React.R
             </nav>
           </div>
           <div className="flex items-center gap-3 text-sm">
+            <a href="/manual#advertiser" target="_blank" rel="noopener" className="text-neutral-700 hover:text-brand-700">
+              マニュアル
+            </a>
             <span className="text-neutral-600">{user.orgName} / {user.email}</span>
             <LogoutButton />
           </div>
