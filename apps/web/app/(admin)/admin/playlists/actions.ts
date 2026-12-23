@@ -7,6 +7,7 @@ import { setPlaylistItemFitCore } from '@/lib/admin-ops/framing-core';
 import { redirect } from 'next/navigation';
 import type { Transition } from '@prisma/client';
 import { requireAdmin, requireGlobalAdmin } from '@/lib/auth';
+import { jstDateToDate, type DaypartValue } from '@/lib/dayparts';
 import {
   addPlaylistItemCore,
   assignPlaylistOwnerCore,
@@ -78,6 +79,28 @@ export async function updatePlaylistItem(
 ) {
   const user = await requireAdmin();
   await updatePlaylistItemCore(user, playlistId, itemId, patch);
+}
+
+// 流す時間帯 (平日・土日) と掲載期間 (YYYY-MM-DD、日本時間。空欄 = 制限なし)。
+// 終了日はその日いっぱい流す。
+export async function updatePlaylistItemSchedule(
+  playlistId: string,
+  itemId: string,
+  patch: { daypartWeekday?: DaypartValue; daypartWeekend?: DaypartValue; startYmd?: string; endYmd?: string },
+) {
+  const user = await requireAdmin();
+  const toDate = (v: string | undefined, endOfDay: boolean) =>
+    v === undefined ? undefined : v === '' ? null : jstDateToDate(v, endOfDay);
+  const startAt = toDate(patch.startYmd, false);
+  const endAt = toDate(patch.endYmd, true);
+  if (startAt === null && patch.startYmd) throw new Error('日付の形が正しくありません');
+  if (endAt === null && patch.endYmd) throw new Error('日付の形が正しくありません');
+  await updatePlaylistItemCore(user, playlistId, itemId, {
+    daypartWeekday: patch.daypartWeekday,
+    daypartWeekend: patch.daypartWeekend,
+    startAt,
+    endAt,
+  });
 }
 
 // 行ごとのはめ方 (fit) の上書き。null で素材の設定に戻す。

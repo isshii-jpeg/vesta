@@ -9,6 +9,8 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import type { AuthedUser } from '../auth';
 import { prisma } from '../prisma';
+import { ensureCanManagePlaylist } from '../admin-scope';
+import { ensureFacilitySeconds, isUserRestricted } from '../facility-restriction';
 import { createMediaUploadUrl, headMedia, multipartAvailable, removeMedia } from '../media-storage';
 import { inferMediaType, ALLOWED_MIME } from '../ads';
 import { MAX_DURATION_SEC, MAX_UPLOAD_BYTES } from '../media-limits';
@@ -103,6 +105,10 @@ export async function finalizeAssetUploadCore(
 ): Promise<{ adId: string }> {
   const parsed = FinalizeSchema.safeParse(input);
   if (!parsed.success) throw new Error('入稿情報に誤りがあります');
+  // 制限モードの施設: 画像の秒数は 5〜30 秒の選択肢から
+  if (inferMediaType(parsed.data.mimeType) === 'IMAGE' && (await isUserRestricted(user))) {
+    ensureFacilitySeconds(parsed.data.durationSec);
+  }
 
   const opsOrgId = await getOpsOrgId();
   if (!parsed.data.objectPath.startsWith(`${opsOrgId}/`)) {
@@ -166,7 +172,7 @@ const AddToPlaylistSchema = z.object({
 });
 
 export async function addAssetToPlaylistCore(
-  _user: AuthedUser,
+  user: AuthedUser,
   input: { adId: unknown; playlistId: unknown },
 ): Promise<{ playlistId: string; itemId: string }> {
   const parsed = AddToPlaylistSchema.safeParse(input);
@@ -177,6 +183,7 @@ export async function addAssetToPlaylistCore(
   ]);
   if (!ad) throw new Error('アセットが見つかりません');
   if (!playlist) throw new Error('プレイリストが見つかりません');
+  await ensureCanManagePlaylist(user, parsed.data.playlistId);
 
   const itemId = await appendAdToPlaylist(parsed.data.playlistId, parsed.data.adId);
   revalidatePath(`/admin/playlists/${parsed.data.playlistId}`);

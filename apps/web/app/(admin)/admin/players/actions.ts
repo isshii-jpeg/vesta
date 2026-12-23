@@ -1,5 +1,7 @@
 'use server';
 
+import { cancelScheduleRequestCore, createScheduleRequestCore } from '@/lib/admin-ops/schedule-request-core';
+
 // 端末 (Player) のサーバアクション。
 // 処理本体は lib/admin-ops/players-core.ts にあり、管理 API (lib/admin-ops/players.ts) と共有する。
 // ここでは「ログインユーザーの解決 → FormData の読み取り → core 呼び出し → 画面遷移」だけを行う。
@@ -9,6 +11,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireAdmin, requireGlobalAdmin, requireLocalAdminOrAbove } from '@/lib/auth';
 import { ensureCanManagePlayer, ensureCanEditWbgt } from '@/lib/admin-scope';
+import { ensureNotRestrictedForPlayer } from '@/lib/facility-restriction';
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { setAutoReloadCore } from '@/lib/player-auto-reload';
@@ -41,6 +44,7 @@ import {
   updateStoreWbgtEnabledCore,
   type PlayerCreateInput,
   type PlayerInfoInput,
+  type PlayerScheduleInput,
 } from '@/lib/admin-ops/players-core';
 
 export async function createPlayer(formData: FormData) {
@@ -150,12 +154,8 @@ export async function updatePlayerAssignment(playerId: string, formData: FormDat
 
 // 営業スケジュール。「常時稼働」チェック時は空 schema。
 // 曜日別フォーム: dayActive (checked な曜日の値配列) + from-<dow> / to-<dow> ("HH:MM")
-export async function updatePlayerSchedule(playerId: string, formData: FormData) {
-  const user = await requireAdmin();
-  if (formData.get('alwaysOn') === 'on') {
-    await updatePlayerScheduleCore(user, playerId, { alwaysOn: true });
-    return;
-  }
+function parseScheduleForm(formData: FormData): PlayerScheduleInput {
+  if (formData.get('alwaysOn') === 'on') return { alwaysOn: true };
   const activeDays = new Set(
     formData
       .getAll('dayActive')
@@ -166,14 +166,39 @@ export async function updatePlayerSchedule(playerId: string, formData: FormData)
     const v = formData.get(name);
     return typeof v === 'string' ? v : null;
   };
-  await updatePlayerScheduleCore(user, playerId, {
+  return {
     alwaysOn: false,
     days: [...activeDays].map((dow) => ({
       dayOfWeek: dow,
       from: field(`from-${dow}`),
       to: field(`to-${dow}`),
     })),
-  });
+  };
+}
+
+export async function updatePlayerSchedule(playerId: string, formData: FormData) {
+  const user = await requireAdmin();
+  await updatePlayerScheduleCore(user, playerId, parseScheduleForm(formData));
+}
+
+// 制限モードの施設: 営業時間は直接変えず、MatchUp への変更依頼にする
+export async function requestPlayerScheduleChange(playerId: string, formData: FormData) {
+  const user = await requireAdmin();
+  const note = formData.get('note');
+  let message: string;
+  try {
+    await createScheduleRequestCore(user, playerId, parseScheduleForm(formData), typeof note === 'string' ? note : null);
+    message = 'ok=' + encodeURIComponent('営業時間の変更を MatchUp に依頼しました。承認されると端末に反映されます');
+  } catch (e) {
+    message = 'error=' + encodeURIComponent(e instanceof Error ? e.message : String(e));
+  }
+  redirect(`/admin/players/${playerId}?${message}#schedule`);
+}
+
+export async function cancelPlayerScheduleRequest(playerId: string, requestId: string) {
+  const user = await requireAdmin();
+  await cancelScheduleRequestCore(user, requestId);
+  redirect(`/admin/players/${playerId}#schedule`);
 }
 
 // 時間帯別プレイリスト (playlistSlotsJson) を保存。
@@ -323,6 +348,7 @@ export async function issuePlayerHardReset(playerId: string, formData: FormData)
 export async function issueJsExecCommand(playerId: string, code: string) {
   const user = await requireAdmin();
   await ensureCanManagePlayer(user, playerId);
+  await ensureNotRestrictedForPlayer(user, playerId);
   if (!code.trim()) throw new Error('コードが空です');
   if (code.length > 16 * 1024) throw new Error('コードが長すぎます (16KB上限)');
   const player = await prisma.player.findUnique({ where: { id: playerId } });

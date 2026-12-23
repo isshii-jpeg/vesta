@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { prisma } from './prisma';
 import type { AuthedUser } from './auth';
 import { AdInsertionRulesSchema, DEFAULT_AD_INSERTION_RULES } from './ad-insertion';
+import { DaypartSettingsSchema, DEFAULT_DAYPART_SETTINGS } from './dayparts';
 
 // ── キー定義 ────────────────────────────────────────────────
 
@@ -49,6 +50,11 @@ const SETTING_SPECS = {
   'adInsertion.rules': {
     schema: AdInsertionRulesSchema,
     fallback: DEFAULT_AD_INSERTION_RULES,
+  },
+  // 流す時間帯 (朝・昼〜夕方・夜) の区切りの時刻 (lib/dayparts.ts)。MatchUp だけが変える
+  dayparts: {
+    schema: DaypartSettingsSchema,
+    fallback: DEFAULT_DAYPART_SETTINGS,
   },
   'players.autoReloadOutdated': {
     schema: AutoReloadOutdatedSchema,

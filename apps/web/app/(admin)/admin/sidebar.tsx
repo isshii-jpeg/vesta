@@ -6,13 +6,13 @@ import { usePathname } from 'next/navigation';
 import { BrandMark } from '@/components/brand';
 import { LogoutButton } from '@/components/logout-button';
 
-type NavItem = { href: string; label: string };
+type NavItem = { href: string; label: string; badge?: number };
 type NavSection = { heading?: string; items: NavItem[] };
 
 // ローカル管理者には自分のスコープに関わるセクションだけ見せる。
 // 店舗管理者 (EDITOR) は「ダッシュボード / 店舗の端末 / アセット」の 3 画面のみ。
 // 広告審査 / 広告主 / 管理者管理はグローバル管理者のみ。
-function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
+function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR', pendingRequests = 0): NavSection[] {
   if (role === 'EDITOR') {
     return [
       {
@@ -34,7 +34,8 @@ function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
         { href: '/admin/players', label: '端末' },
         { href: '/admin/playlists', label: 'プレイリスト' },
         { href: '/admin/assets', label: 'アセット' },
-        { href: '/admin/rulesets', label: 'ルールセット' },
+        // ルールセット (DYNAMIC モード) は MatchUp だけが使う
+        ...(isGlobal ? [{ href: '/admin/rulesets', label: 'ルールセット' }] : []),
         { href: '/admin/wbgt', label: '熱中症指数' },
       ],
     },
@@ -54,9 +55,17 @@ function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
       ],
     });
     sections.push({
+      heading: '施設',
+      items: [
+        { href: '/admin/schedule-requests', label: '営業時間の変更依頼', badge: pendingRequests },
+        { href: '/admin/history', label: '変更履歴' },
+      ],
+    });
+    sections.push({
       heading: 'システム',
       items: [
         { href: '/admin/admins', label: '管理者' },
+        { href: '/admin/system/facility-rules', label: '施設の決まり' },
         { href: '/admin/system/wbgt-source', label: 'WBGT データ取得元' },
         { href: '/admin/api-tokens', label: '管理 API トークン' },
       ],
@@ -75,13 +84,16 @@ const MANUAL_ANCHOR: Record<'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR', string> = {
 export function AdminSidebar({
   userEmail,
   userRole,
+  pendingRequests = 0,
 }: {
   userEmail: string;
   userRole: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR';
+  // MatchUp 用: 未処理の営業時間の変更依頼の数
+  pendingRequests?: number;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const SECTIONS = buildSections(userRole);
+  const SECTIONS = buildSections(userRole, pendingRequests);
 
   // ページ遷移したらドロワーを閉じる
   useEffect(() => {
@@ -117,6 +129,11 @@ export function AdminSidebar({
                     }
                   >
                     {item.label}
+                    {item.badge ? (
+                      <span className="ml-2 rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                        {item.badge}
+                      </span>
+                    ) : null}
                   </Link>
                 </li>
               );

@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { createRuleset } from '../actions';
+import { requireGlobalAdmin } from '@/lib/auth';
 
-export default function NewRulesetPage() {
+export default async function NewRulesetPage() {
+  await requireGlobalAdmin();
   return (
     <div className="max-w-xl space-y-6">
       <div>

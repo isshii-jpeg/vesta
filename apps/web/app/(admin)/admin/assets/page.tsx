@@ -1,3 +1,4 @@
+import { isUserRestricted } from '@/lib/facility-restriction';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
@@ -46,6 +47,7 @@ export default async function AssetsPage({
   searchParams: Promise<{ path?: string; view?: string; q?: string }>;
 }) {
   const user = await requireAdmin();
+  const uploadRestricted = await isUserRestricted(user);
   const local = isLocalAdmin(user);
   const editor = isEditor(user);
   const sp = await searchParams;
@@ -138,6 +140,7 @@ export default async function AssetsPage({
               playlists={playlists}
               defaultFolderId={uploadFolderId}
               folderLabel={uploadFolderLabel}
+              restricted={uploadRestricted}
             />
           </div>
         </details>

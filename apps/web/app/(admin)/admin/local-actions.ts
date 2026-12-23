@@ -13,7 +13,9 @@
 //
 // ユーザーには「プレイリスト」概念は見せず、「公開」というアクションだけ提示する。
 
+import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/auth';
+import { createEmergencyNoticeCore, stopEmergencyNoticeCore } from '@/lib/admin-ops/emergency-core';
 import { prepareAdsUploadCore } from '@/lib/admin-ops/assets-core';
 import {
   quickPublishCore,
@@ -46,4 +48,18 @@ export async function quickPublishToDevices(
 export async function unpublishQuickItem(adId: string): Promise<void> {
   const user = await requireAdmin();
   await unpublishQuickItemCore(user, adId);
+}
+
+// 緊急のお知らせ (lib/admin-ops/emergency-core.ts)。本部 (ローカル管理者) と MatchUp だけ
+export async function startEmergencyNotice(message: string, playerIds: string[]): Promise<{ playerCount: number }> {
+  const user = await requireAdmin();
+  const { playerCount } = await createEmergencyNoticeCore(user, { message, playerIds });
+  revalidatePath('/admin');
+  return { playerCount };
+}
+
+export async function stopEmergencyNotice(id: string): Promise<void> {
+  const user = await requireAdmin();
+  await stopEmergencyNoticeCore(user, id);
+  revalidatePath('/admin');
 }

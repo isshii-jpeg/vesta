@@ -401,3 +401,20 @@ export function parseWbgtDate(s: string): Date {
   // JST = UTC+9
   return new Date(Date.UTC(y, mo - 1, d, h - 9, mi, sec));
 }
+
+// 制限モードの施設 (lib/facility-restriction.ts) の WBGT 表示の決まり。施設が選ぶのはオン・オフだけで、
+// 位置は右上・大きさは中で固定、「警戒」(レベル 3) 以上のときだけ出し、観測点名・警戒ラベル・
+// データ提供元はいつも出す。都道府県と観測点は MatchUp が設置時に入れた値を使う。
+export function applyFacilityWbgtRules(cfg: WbgtConfig): WbgtConfig {
+  return {
+    ...cfg,
+    position: 'TOP_RIGHT',
+    size: 'M',
+    sizeScale: 1,
+    showSpotName: true,
+    showLevelLabel: true,
+    showCredit: true,
+    mode: 'ALERT_ONLY',
+    alertThreshold: 3,
+  };
+}

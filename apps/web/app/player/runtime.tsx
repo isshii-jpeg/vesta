@@ -414,6 +414,33 @@ function useWbgtVisible(payload: WbgtPayload, step: number): boolean {
   return visible;
 }
 
+// 緊急のお知らせ: 画面いっぱいに大きな文字で重ねる。endsAt を過ぎたら次の設定取得を待たずに消す
+function EmergencyOverlay({ notice }: { notice: NonNullable<PlayerConfig['emergency']> }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(t);
+  }, []);
+  if (now >= Date.parse(notice.endsAt)) return null;
+  return (
+    <div
+      className="fixed inset-0 flex flex-col items-center justify-center bg-neutral-950/95 px-[6vmin] text-center text-white"
+      style={{ zIndex: 40 }}
+      role="alert"
+    >
+      <div
+        className="rounded bg-red-600 font-bold"
+        style={{ fontSize: '4vmin', padding: '1vmin 3vmin', marginBottom: '4vmin' }}
+      >
+        お知らせ
+      </div>
+      <div className="whitespace-pre-wrap font-bold leading-snug" style={{ fontSize: '7vmin' }}>
+        {notice.message}
+      </div>
+    </div>
+  );
+}
+
 function WbgtOverlay({ payload, step }: { payload: WbgtPayload; step: number }) {
   const visible = useWbgtVisible(payload, step);
   if (!visible) return null;
@@ -1424,10 +1451,16 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
   const displayRotateBy = config?.display?.rotateBy;
   useEffect(() => {
     const bridge = (window as unknown as {
-      MatchUpBridge?: { setOrientation?: (o: string) => void };
+      MatchUpBridge?: { setOrientation?: (o: string) => void; setOrientationLocked?: (v: boolean) => void };
     }).MatchUpBridge;
     if (displayRotation === undefined || !displayRotateBy) {
       displayAppliedRef.current = 'NONE';
+      // 画面設定が無い端末は、現地の回転ボタンで向きを変えられる (古いアプリには無い)
+      try {
+        bridge?.setOrientationLocked?.(false);
+      } catch {
+        // 何もしない
+      }
       return;
     }
     if (displayRotateBy === 'CSS') {
@@ -1505,6 +1538,9 @@ function PlaybackLoop({ apiKey, onReset }: { apiKey: string; onReset: () => void
 
       {/* WBGT オーバーレイ (sleep より下のレイヤ。sleep 中は黒画面に隠される) */}
       {!sleeping && config?.wbgt && <WbgtOverlay payload={config.wbgt} step={step} />}
+
+      {/* 緊急のお知らせ (施設の本部が出す。60 分で自動的に消える) */}
+      {!sleeping && config?.emergency && <EmergencyOverlay notice={config.emergency} />}
       </DisplayStage>
 
       {sleeping && (

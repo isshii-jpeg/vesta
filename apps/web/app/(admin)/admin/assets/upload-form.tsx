@@ -30,8 +30,11 @@ export function AssetUploadForm({
   defaultFolderId,
   folderLabel,
   compact = false,
+  restricted = false,
   onUploaded,
 }: {
+  // 制限モードの施設: 画像の秒数は 5〜30 秒の選択肢
+  restricted?: boolean;
   playlists: PlaylistOption[];
   defaultPlaylistId?: string | null;
   defaultFolderId?: string | null;
@@ -178,6 +181,21 @@ export function AssetUploadForm({
         <span className="text-sm font-medium">
           {fileType === 'image' ? '表示秒数 (画像)' : '再生秒数'}
         </span>
+        {restricted && fileType === 'image' ? (
+          <select
+            name="durationSec"
+            required
+            disabled={busy}
+            defaultValue={10}
+            className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+          >
+            {[5, 10, 15, 20, 30].map((sec) => (
+              <option key={sec} value={sec}>
+                {sec} 秒
+              </option>
+            ))}
+          </select>
+        ) : (
         <input
           name="durationSec"
           type="number"
@@ -190,6 +208,7 @@ export function AssetUploadForm({
           defaultValue={fileType === 'image' ? 5 : (videoSec ?? 15)}
           className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600 disabled:bg-neutral-50"
         />
+        )}
         {fileType === 'video' && (
           <span className="mt-1 block text-xs text-neutral-500">
             {videoSec !== null

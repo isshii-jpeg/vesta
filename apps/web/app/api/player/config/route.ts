@@ -21,7 +21,9 @@ import {
   PLAYER_CAPS_HEADER,
   SIGNED_URL_TTL_SEC,
 } from '@/lib/player-config';
-import { parseWbgtConfig } from '@/lib/wbgt';
+import { parseWbgtConfig, applyFacilityWbgtRules } from '@/lib/wbgt';
+import { isChainRestricted } from '@/lib/facility-restriction';
+import { activeEmergencyFor } from '@/lib/admin-ops/emergency-core';
 import { parseDisplayConfig } from '@/lib/display';
 import { resolveWbgt } from '@/lib/wbgt-resolve';
 import { getTokyoWbgtSource } from '@/lib/wbgt-source';
@@ -104,7 +106,9 @@ export async function GET(request: Request) {
   // どの取得元 (環境省 / 東京暑さマップ) を見るか・観測点指定か都道府県最大値かは
   // lib/wbgt-resolve.ts に集約してある。
   let wbgtOut: PlayerConfig['wbgt'] = null;
-  const wbgtCfg = parseWbgtConfig(player.wbgtConfigJson);
+  const wbgtRaw = parseWbgtConfig(player.wbgtConfigJson);
+  // 制限モードの施設は、位置・大きさ・表示条件を決まりの値にそろえる
+  const wbgtCfg = (await isChainRestricted(player.createdById)) ? applyFacilityWbgtRules(wbgtRaw) : wbgtRaw;
   if (wbgtCfg.enabled && wbgtCfg.prefecture) {
     const resolvedWbgt = await resolveWbgt(wbgtCfg, await getTokyoWbgtSource(), now);
     if (resolvedWbgt) {
@@ -144,6 +148,9 @@ export async function GET(request: Request) {
       }
     : null;
 
+  // ── 緊急のお知らせ ──
+  const emergency = await activeEmergencyFor(player.id, now);
+
   const response: PlayerConfig = {
     playerId: player.id,
     mode: player.mode,
@@ -151,6 +158,9 @@ export async function GET(request: Request) {
     ruleset: rulesetOut,
     wbgt: wbgtOut,
     display: displayOut,
+    emergency: emergency
+      ? { id: emergency.id, message: emergency.message, endsAt: emergency.endsAt.toISOString() }
+      : null,
   };
 
   return NextResponse.json(response, {

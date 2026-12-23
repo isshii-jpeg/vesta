@@ -111,6 +111,8 @@ function readPoolFields(formData: FormData) {
       endAt: z.date().nullable(),
       targetMode: z.enum(['ALL', 'INCLUDE', 'EXCLUDE']),
       targetAdminIds: z.array(z.string().min(1)),
+      filler: z.boolean(),
+      dayparts: z.array(z.enum(['MORNING', 'DAY', 'NIGHT'])),
     })
     .safeParse({
       weight: formData.get('weight') || 1,
@@ -120,6 +122,8 @@ function readPoolFields(formData: FormData) {
       endAt: dt('endAt'),
       targetMode: formData.get('targetMode') || 'ALL',
       targetAdminIds: formData.getAll('targetAdminId').map(String),
+      filler: formData.get('filler') === 'on',
+      dayparts: (['MORNING', 'DAY', 'NIGHT'] as const).filter((d) => formData.get(`daypart_${d}`) === 'on'),
     });
   if (!parsed.success) return parsed;
   const d = parsed.data;
@@ -138,6 +142,8 @@ function placementData(f: NonNullable<ReturnType<typeof readPoolFields>['data']>
     endAt: f.endAt,
     targetMode: f.targetMode,
     targetAdminIds: f.targetAdminIds,
+    filler: f.filler,
+    dayparts: f.dayparts,
   };
 }
 
@@ -212,6 +218,8 @@ export async function updateInsertionAd(insertionAdId: string, formData: FormDat
       endAt: true,
       targetMode: true,
       targetAdminIds: true,
+      filler: true,
+      dayparts: true,
     },
   });
   if (!before) back({ error: '対象が見つかりません' });

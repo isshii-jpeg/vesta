@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
+import { requireGlobalAdmin } from '@/lib/auth';
 import {
   updateDsl,
   attachAdToRuleset,
@@ -25,6 +26,7 @@ export default async function RulesetDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await requireGlobalAdmin();
   const { id } = await params;
   const ruleset = await prisma.ruleset.findUnique({
     where: { id },

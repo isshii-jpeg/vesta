@@ -176,6 +176,15 @@ export const PlayerConfigSchema = z.object({
     .nullable()
     .optional(),
   display: DisplayOutSchema.nullable().optional(),
+  // 緊急のお知らせ (画面いっぱいに文字を重ねる)。endsAt を過ぎたら端末側でも消す
+  emergency: z
+    .object({
+      id: z.string(),
+      message: z.string(),
+      endsAt: z.string().datetime(),
+    })
+    .nullable()
+    .optional(),
 });
 export type PlayerConfig = z.infer<typeof PlayerConfigSchema>;
 

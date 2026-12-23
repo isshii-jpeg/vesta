@@ -41,6 +41,17 @@ export const AdInsertionRulesSchema = z.object({
   // 長尺動画の途中 (自然な切れ目) に入れる広告。lib/ad-breaks.ts。
   // 既存の保存値には無いので default で補う。
   midRoll: MidRollRulesSchema.default(DEFAULT_MID_ROLL_RULES),
+  // 制限モードの施設 (lib/facility-restriction.ts) の端末で使う、秒数で数える割り込み。
+  // 施設の内容が facilitySec 流れるごとに、MatchUp の枠を matchupSec 入れる。
+  // 長い動画 (midRollEverySec より長い動画) は midRollEverySec ごとに止めて midRollSec 入れ、続きから流す。
+  timed: z
+    .object({
+      facilitySec: z.number().int().min(5).max(600).default(30),
+      matchupSec: z.number().int().min(5).max(300).default(15),
+      midRollEverySec: z.number().int().min(30).max(1800).default(120),
+      midRollSec: z.number().int().min(5).max(300).default(60),
+    })
+    .default({}),
 });
 export type AdInsertionRules = z.infer<typeof AdInsertionRulesSchema>;
 
@@ -50,7 +61,9 @@ export const DEFAULT_AD_INSERTION_RULES: AdInsertionRules = {
   adsPerBreak: 1,
   timeBands: [],
   midRoll: DEFAULT_MID_ROLL_RULES,
+  timed: { facilitySec: 30, matchupSec: 15, midRollEverySec: 120, midRollSec: 60 },
 };
+export type TimedInsertionRules = AdInsertionRules['timed'];
 
 // 端末個別の上書き。everyN が無ければ「上書きなし」。
 export const AdInsertionOverrideSchema = z.object({
@@ -230,6 +243,88 @@ export function composeWithInsertions<L, A, S = never>(
     if (out.length >= maxItems * 2) break;
   }
   return out;
+}
+
+// ── 秒数で数える割り込み (制限モードの施設) ─────────────────────────
+//
+// 施設の内容を流した秒数を足していき、facilitySec に達したら MatchUp の枠を matchupSec 以上に
+// なるまで (最低 1 本) はさむ。素材が 1 枚だけでも、くり返し流した秒数を足して数える
+// (1 ループの中で施設の素材を何周か展開する)。
+// 長い動画は segmentsOf が返す区間ごとに並べ、区間の切れ目で midRollSec 分の枠をはさむ
+// (区間の切れ目で秒数の数え直しをする)。広告のローテーションは通常の枠と共有する。
+export type TimedComposePlan<L, A, S> = {
+  facilitySec: number;
+  matchupSec: number;
+  midRollSec: number;
+  durationOf: (item: L) => number;
+  segmentDuration: (seg: S) => number;
+  adDuration: (ad: A) => number;
+  segmentsOf: (item: L) => S[] | null;
+};
+
+export function composeByTime<L, A, S>(
+  local: L[],
+  adCycle: A[],
+  plan: TimedComposePlan<L, A, S>,
+  maxItems: number = MAX_COMPOSED_ITEMS,
+): Composed<L, A, S>[] {
+  if (local.length === 0 || adCycle.length === 0) return local.map((item) => ({ kind: 'local', item }));
+  const out: Composed<L, A, S>[] = [];
+  let sinceSec = 0;
+  let adIdx = 0;
+  let passes = 0;
+  const pushBreak = (targetSec: number, mid: boolean) => {
+    let sec = 0;
+    // 最低 1 本。極端に短い素材ばかりでも 1 回のブレイクは 20 本までにする
+    for (let n = 0; n < 20 && (n === 0 || sec < targetSec); n++) {
+      const ad = adCycle[adIdx % adCycle.length]!;
+      out.push(mid ? { kind: 'ad', item: ad, midRoll: true } : { kind: 'ad', item: ad });
+      sec += Math.max(1, plan.adDuration(ad));
+      adIdx++;
+    }
+  };
+  for (;;) {
+    for (const item of local) {
+      const segs = plan.segmentsOf(item);
+      if (segs && segs.length > 1) {
+        segs.forEach((segment, i) => {
+          out.push({ kind: 'local', item, segment });
+          if (i < segs.length - 1) {
+            pushBreak(plan.midRollSec, true);
+            sinceSec = 0;
+          } else {
+            sinceSec += plan.segmentDuration(segment);
+          }
+        });
+      } else {
+        out.push({ kind: 'local', item });
+        sinceSec += Math.max(1, plan.durationOf(item));
+      }
+      if (sinceSec >= plan.facilitySec) {
+        pushBreak(plan.matchupSec, false);
+        sinceSec = 0;
+      }
+    }
+    passes++;
+    // 広告が一巡したところで 1 ループを閉じる (ループの継ぎ目で数えかけの秒数は捨てる。最大で facilitySec 未満の誤差)
+    if (adIdx > 0 && adIdx % adCycle.length === 0) break;
+    // 次の周回を足すと上限を超えるなら、ここで閉じる
+    if (adIdx > 0 && out.length + out.length / passes > maxItems) break;
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+// 長い動画を everySec ごとの区間に分ける位置 (秒)。everySec 以下の動画は分けない
+export function timedBreakPoints(durationSec: number, everySec: number): number[] {
+  const pts: number[] = [];
+  // 最後の区間が短すぎない (10 秒未満で終わらない) ように切る
+  for (let t = everySec; t < durationSec - 10; t += everySec) pts.push(t);
+  return pts;
+}
+
+export function describeTimed(t: TimedInsertionRules): string {
+  return `施設の内容 ${t.facilitySec} 秒ごとに MatchUp の枠 ${t.matchupSec} 秒`;
 }
 
 // 管理画面の表示用: 「3 本ごとに 1 本」

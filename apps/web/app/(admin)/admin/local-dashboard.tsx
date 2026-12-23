@@ -13,6 +13,11 @@ import { type AuthedUser, isEditor } from '@/lib/auth';
 import { deriveStatus } from '@/lib/player-status';
 import { QuickPublishCard, type QuickPublishDevice } from './quick-publish';
 import { UnpublishButton } from './unpublish-button';
+import { EmergencyCard } from './emergency-card';
+import { isUserRestricted } from '@/lib/facility-restriction';
+import { getSetting } from '@/lib/app-settings';
+import { describeDayparts, dateToJstYmd } from '@/lib/dayparts';
+import { listActiveEmergencies } from '@/lib/admin-ops/emergency-core';
 
 const RECENT_LIMIT = 10;
 
@@ -93,6 +98,30 @@ export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
     };
   });
 
+  // ── 制限モードの施設 ──
+  const restricted = await isUserRestricted(user);
+  const daypartRanges = restricted ? describeDayparts(await getSetting('dayparts')) : undefined;
+  const now = new Date();
+  // 掲載終了の 3 日前からお知らせする (終わったものは出さない)
+  const endingSoon = restricted
+    ? await prisma.playlistItem.findMany({
+        where: {
+          playlistId: { in: adminPlaylistIds },
+          endAt: { gt: now, lte: new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000) },
+        },
+        select: { id: true, endAt: true, endNoticeSentAt: true, ad: { select: { title: true } } },
+        orderBy: { endAt: 'asc' },
+        take: 20,
+      })
+    : [];
+  // 初めてお知らせした時刻を残す (いつ知らせたかを後から確かめられるように)
+  const firstShown = endingSoon.filter((i) => !i.endNoticeSentAt).map((i) => i.id);
+  if (firstShown.length > 0) {
+    await prisma.playlistItem.updateMany({ where: { id: { in: firstShown } }, data: { endNoticeSentAt: now } });
+  }
+  const showEmergency = restricted && user.role === 'LOCAL_ADMIN';
+  const emergencies = showEmergency ? await listActiveEmergencies(user, now) : [];
+
   const totalLiveAds = recentEntries.length;
   const totalAttachedDevices = new Set(
     recentEntries.flatMap((e) => e.targetDevices.map((d) => d.id)),
@@ -108,10 +137,24 @@ export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
         </p>
       </div>
 
+      {endingSoon.length > 0 && (
+        <section className="rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900">
+          <h2 className="font-semibold">まもなく掲載が終わる内容があります</h2>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {endingSoon.map((i) => (
+              <li key={i.id}>
+                「{i.ad.title}」 — {dateToJstYmd(i.endAt, true)} で終わります
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs">続けて流すときは、端末のプレイリストで掲載を終える日を変えてください。</p>
+        </section>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-3">
         {/* 左 2/3: クイック公開 */}
         <div className="lg:col-span-2">
-          <QuickPublishCard devices={devices} />
+          <QuickPublishCard devices={devices} restricted={restricted} daypartRanges={daypartRanges} />
         </div>
 
         {/* 右 1/3: ステータス */}
@@ -150,6 +193,22 @@ export async function LocalAdminDashboard({ user }: { user: AuthedUser }) {
           </section>
         </aside>
       </div>
+
+      {showEmergency && devices.length > 0 && (
+        <EmergencyCard
+          devices={devices.map((d) => ({ id: d.id, name: d.name, location: d.location }))}
+          active={emergencies.map((e) => ({
+            id: e.id,
+            message: e.message,
+            playerCount: e.playerIds.length,
+            endsAtLabel: e.endsAt.toLocaleTimeString('ja-JP', {
+              timeZone: 'Asia/Tokyo',
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          }))}
+        />
+      )}
 
       {/* 直近の公開 */}
       <section className="rounded-xl border border-neutral-200 bg-white p-6">

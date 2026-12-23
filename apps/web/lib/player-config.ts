@@ -43,7 +43,10 @@ import {
   type DisplayConfig,
   type ResolvedFraming,
 } from './display';
-import type { AdInsertionRules } from './ad-insertion';
+import type { AdInsertionRules, TimedInsertionRules } from './ad-insertion';
+import { composeByTime, timedBreakPoints } from './ad-insertion';
+import { daypartsMatch, filterForNow, type DaypartSettings } from './dayparts';
+import { isChainRestricted } from './facility-restriction';
 import type { Ad, Campaign, MediaType, PlayerTier, Transition } from '@prisma/client';
 
 export const SIGNED_URL_TTL_SEC = 60 * 60; // 1h
@@ -113,6 +116,10 @@ export type InsertionSummary =
       poolSize: number;
       // 長尺動画の途中に入れたブレイクの数 (1 ループあたり)
       midRollBreaks: number;
+      // 制限モードの施設: 秒数で数える割り込み (everyN / adsPerBreak は 0)
+      timed?: TimedInsertionRules;
+      // 流せる広告が無く、代わりの内容 (テニスニュースなど) を流している
+      filler?: boolean;
     };
 
 // resolvePlayerPlaylist が端末について知る必要のある列。
@@ -215,6 +222,9 @@ async function loadInsertionCycle(
   player: Pick<PlaylistTarget, 'id' | 'tier'>,
   display: DisplayConfig,
   now: Date,
+  // filler: 代わりの内容 (InsertionAd.filler) だけを返す。通常は代わりの内容を除いて返す
+  // dayparts: 渡したときは、今の時間帯に合うものだけ (制限モードの施設)
+  opts: { filler?: boolean; dayparts?: DaypartSettings } = {},
 ): Promise<AdWithCampaign[]> {
   const [pool, chains] = await Promise.all([
     prisma.insertionAd.findMany({
@@ -228,6 +238,8 @@ async function loadInsertionCycle(
   const myChains = chains.get(player.id) ?? new Set<string>();
   const eligible = pool.filter(
     (p) =>
+      p.filler === (opts.filler === true) &&
+      (!opts.dayparts || daypartsMatch(p.dayparts ?? [], now, opts.dayparts)) &&
       (p.tiers.length === 0 || p.tiers.includes(player.tier)) &&
       insertionPeriodState(p, now) === 'RUNNING' &&
       matchesInsertionTarget(p, myChains) &&
@@ -312,7 +324,16 @@ export async function resolvePlayerPlaylist(
   });
   if (!pl) return null;
 
-  const running = pl.items.filter((it) => isAdRunning(it.ad, now));
+  // 掲載期間 (予約公開・掲載終了日) と流す時間帯で、今流す素材に絞る (lib/dayparts.ts)
+  const [daypartSettings, restricted] = await Promise.all([
+    getSetting('dayparts'),
+    isChainRestricted(player.createdById),
+  ]);
+  const running = filterForNow(
+    pl.items.filter((it) => isAdRunning(it.ad, now)),
+    now,
+    daypartSettings,
+  );
   // 長尺動画に対応していない旧端末には長尺動画を送らない (dropped に載せて管理画面で見えるようにする)
   const outdated: DroppedItem[] = [];
   const local = running.filter((it) => {
@@ -363,6 +384,67 @@ export async function resolvePlayerPlaylist(
   } else if (local.length === 0) {
     // ローカルコンテンツが無い端末を広告だけの画面にはしない
     insertion = { active: false, reason: 'NO_LOCAL' };
+  } else if (restricted) {
+    // 制限モードの施設: 秒数で数える割り込み。今の時間帯の広告が無ければ代わりの内容を流す
+    let cycle = await loadInsertionCycle(player, display, now, { dayparts: daypartSettings });
+    let filler = false;
+    if (cycle.length === 0) {
+      cycle = await loadInsertionCycle(player, display, now, { filler: true, dayparts: daypartSettings });
+      filler = true;
+    }
+    if (cycle.length === 0) {
+      insertion = { active: false, reason: 'NO_ADS' };
+    } else {
+      const t = rules.timed;
+      const segCache = new Map<string, VideoSegment[] | null>();
+      const composed = composeByTime(intended, cycle, {
+        facilitySec: t.facilitySec,
+        matchupSec: t.matchupSec,
+        midRollSec: t.midRollSec,
+        durationOf: (it) => it.durationOverride ?? it.ad.durationSec,
+        segmentDuration: (seg: VideoSegment) => seg.durationSec,
+        adDuration: (ad) => ad.durationSec,
+        segmentsOf: (it) => {
+          // 区間再生に対応した端末だけ。画像と、秒数を上書きした素材は分けない
+          if (!caps.segments || it.ad.mediaType !== 'VIDEO' || it.durationOverride != null) return null;
+          if (!segCache.has(it.adId)) {
+            const pts = timedBreakPoints(it.ad.durationSec, t.midRollEverySec);
+            segCache.set(it.adId, pts.length > 0 ? segmentsFor(it.ad.durationSec, pts) : null);
+          }
+          return segCache.get(it.adId) ?? null;
+        },
+      });
+      intended = composed.map((c, i) =>
+        c.kind === 'local'
+          ? { ...c.item, orderIndex: i, segment: c.segment ?? null }
+          : {
+              adId: c.item.id,
+              ad: c.item,
+              orderIndex: i,
+              durationOverride: null,
+              transition: 'NONE' as Transition,
+              inserted: true,
+              midRoll: c.midRoll === true,
+              segment: null,
+              framing: resolveFraming(display, parseFraming(c.item.framingJson)),
+            },
+      );
+      const insertedCount = intended.filter((it) => it.inserted).length;
+      insertion = {
+        active: true,
+        source: 'BASE',
+        everyN: 0,
+        adsPerBreak: 0,
+        localCount: intended.length - insertedCount,
+        insertedCount,
+        poolSize: new Set(cycle.map((a) => a.id)).size,
+        midRollBreaks: new Set(
+          intended.filter((it) => it.segment && it.segment.index > 0).map((it) => it.orderIndex),
+        ).size,
+        timed: t,
+        filler,
+      };
+    }
   } else {
     const cycle = await loadInsertionCycle(player, display, now);
     if (cycle.length === 0) {

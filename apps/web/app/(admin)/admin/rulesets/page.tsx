@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
+import { requireGlobalAdmin } from '@/lib/auth';
 
 export default async function RulesetsListPage() {
+  await requireGlobalAdmin();
   const rulesets = await prisma.ruleset.findMany({
     include: {
       _count: { select: { rulesetAds: true, players: true } },

@@ -14,7 +14,8 @@ import type { CSSProperties } from 'react';
 export type WbgtBadgeProps = {
   prefecture: string;
   spotName?: string | null;
-  wbgtC: number;
+  // null = データが無い (管理画面のプレビューで実測値が無いとき)。数値は出さず「—」にする
+  wbgtC: number | null;
   level: 1 | 2 | 3 | 4 | 5;
   levelLabel: string;
   // 表示要素
@@ -53,7 +54,7 @@ export function WbgtBadge({
   scale,
   unit = 'vmin',
 }: WbgtBadgeProps) {
-  const colors = LEVEL_COLORS[level] ?? LEVEL_COLORS[1]!;
+  const colors = wbgtC === null ? { bg: '#9CA3AF', fg: '#FFFFFF' } : (LEVEL_COLORS[level] ?? LEVEL_COLORS[1]!);
   const u = unit;
   const style: CSSProperties = {
     backgroundColor: colors.bg,
@@ -69,7 +70,7 @@ export function WbgtBadge({
   return (
     <div
       style={style}
-      aria-label={`暑さ指数 ${wbgtC.toFixed(1)}度 ${levelLabel}`}
+      aria-label={wbgtC === null ? '暑さ指数 データなし' : `暑さ指数 ${wbgtC.toFixed(1)}度 ${levelLabel}`}
     >
       <div style={{ fontSize: `${1.0 * scale}${u}`, opacity: 0.85 }}>
         {showSpotName && spotName ? `${prefecture} ${spotName} 暑さ指数` : `${prefecture} 暑さ指数`}
@@ -81,7 +82,7 @@ export function WbgtBadge({
           letterSpacing: '0.02em',
         }}
       >
-        {wbgtC.toFixed(1)}
+        {wbgtC === null ? '—' : wbgtC.toFixed(1)}
         {/* ℃ は parent 相対 (em) で数値の 35%。拡大時もバランスを保つ */}
         <span
           style={{
@@ -95,7 +96,7 @@ export function WbgtBadge({
         </span>
       </div>
       {showLevelLabel && (
-        <div style={{ fontSize: `${1.4 * scale}${u}`, fontWeight: 600 }}>{levelLabel}</div>
+        <div style={{ fontSize: `${1.4 * scale}${u}`, fontWeight: 600 }}>{wbgtC === null ? 'データなし' : levelLabel}</div>
       )}
       {showCredit && (
         <div

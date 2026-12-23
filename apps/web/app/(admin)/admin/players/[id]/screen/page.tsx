@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/auth';
+import { canViewPlayer } from '@/lib/admin-scope';
 import { ScreenViewerClient } from './viewer-client';
 import { getScreenPlayback } from '@/lib/screen-playback';
 
@@ -12,8 +13,9 @@ export default async function PlayerScreenPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireAdmin();
+  const user = await requireAdmin();
   const { id } = await params;
+  if (!(await canViewPlayer(user, id))) notFound();
   const player = await prisma.player.findUnique({
     where: { id },
     select: { id: true, name: true, lastScreenshotAt: true },

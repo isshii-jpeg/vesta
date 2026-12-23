@@ -148,3 +148,32 @@ export async function resetAdminMfa(targetUserId: string) {
   revalidatePath('/admin/admins');
   redirectWith({ ok: `${target!.email} の 2段階認証をリセットしました。次回ログイン時に再設定が必要です` });
 }
+
+// 施設の「制限モード」(lib/facility-restriction.ts) のオン・オフ。グローバル管理者のみ。
+// オンの施設では、端末の設定と再読込以外のリモート操作は MatchUp だけが行う。
+// 稼働中の施設は、施設へ知らせてからオンにする。
+export async function setFacilityRestricted(targetUserId: string, formData: FormData) {
+  const me = await requireGlobalAdmin();
+  const next = formData.get('next') === 'on';
+  const target = await prisma.user.findUnique({
+    where: { id: targetUserId },
+    select: { email: true, role: true, facilityRestricted: true },
+  });
+  if (!target || target.role !== 'LOCAL_ADMIN') {
+    redirectWith({ error: '対象のローカル管理者が見つかりません' });
+  }
+  if (target!.facilityRestricted !== next) {
+    await prisma.user.update({ where: { id: targetUserId }, data: { facilityRestricted: next } });
+    await audit({
+      user: me,
+      action: 'FACILITY_RESTRICTION_CHANGED',
+      targetKind: 'user',
+      targetId: targetUserId,
+      meta: { email: target!.email, before: target!.facilityRestricted, after: next },
+    });
+  }
+  revalidatePath('/admin/admins');
+  redirectWith({
+    ok: `${target!.email} の制限モードを${next ? 'オン' : 'オフ'}にしました`,
+  });
+}

@@ -21,10 +21,15 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { FIT_LABELS, FITS, type Fit } from '@/lib/display';
+import { DAYPARTS, DAYPART_LABEL, type DaypartValue } from '@/lib/dayparts';
+
+// 制限モードの施設で選べる画像の秒数 (lib/facility-restriction.ts と同じ)
+const FACILITY_SECONDS = [5, 10, 15, 20, 30] as const;
 import { FramingLink } from '../../assets/framing-link';
 import {
   reorderPlaylistItems,
   setPlaylistItemFit,
+  updatePlaylistItemSchedule,
   updatePlaylistItem,
   removePlaylistItem,
   addPlaylistItem,
@@ -36,7 +41,7 @@ import { WbgtBadge, badgePositionStyle } from '@/components/wbgt-badge';
 export type WbgtPreviewOverlay = {
   prefecture: string;
   spotName: string | null;
-  wbgtC: number;
+  wbgtC: number | null;
   level: 1 | 2 | 3 | 4 | 5;
   levelLabel: string;
   showSpotName: boolean;
@@ -65,6 +70,11 @@ export type EditorItem = {
   // この行だけのはめ方 (null = 素材の設定に従う) と、素材側のはめ方 (null = 端末の既定)
   fitOverride: Fit | null;
   adFit: Fit | null;
+  // 流す時間帯 (平日・土日) と掲載期間 (YYYY-MM-DD 日本時間、空 = 制限なし。終了日はその日まで)
+  daypartWeekday: DaypartValue;
+  daypartWeekend: DaypartValue;
+  startYmd: string;
+  endYmd: string;
 };
 
 export type AvailableAsset = {
@@ -88,7 +98,10 @@ export function PlaylistEditor({
   availableAssets,
   layout = 'wide',
   wbgtOverlay = null,
+  restricted = false,
 }: {
+  // 制限モードの施設: 秒数は選択肢、切り替え効果とはめ方は出さない (MatchUp が決める)
+  restricted?: boolean;
   playlistId: string;
   initialItems: EditorItem[];
   availableAssets: AvailableAsset[];
@@ -210,6 +223,19 @@ export function PlaylistEditor({
                           }
                         });
                       }}
+                      restricted={restricted}
+                      onSchedule={(patch) => {
+                        patchItem(item.id, patch);
+                        startTransition(async () => {
+                          try {
+                            await updatePlaylistItemSchedule(playlistId, item.id, patch);
+                            setError(null);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : '更新に失敗しました');
+                            router.refresh();
+                          }
+                        });
+                      }}
                       onRemove={() =>
                         startTransition(async () => {
                           try {
@@ -269,6 +295,7 @@ export function PlaylistEditor({
                   ))}
                 </select>
               </label>
+              {!restricted && (
               <label className="block">
                 <span className="text-xs text-neutral-600">遷移</span>
                 <select
@@ -283,6 +310,7 @@ export function PlaylistEditor({
                   ))}
                 </select>
               </label>
+              )}
               <p className="text-[11px] text-neutral-500">
                 画像の表示秒数は追加後に一覧で設定できます。動画は素材の長さで再生されます。
               </p>
@@ -304,6 +332,7 @@ export function PlaylistEditor({
                 playlists={[]}
                 defaultPlaylistId={playlistId}
                 compact
+                restricted={restricted}
                 onUploaded={() => router.refresh()}
               />
             </div>
@@ -342,8 +371,12 @@ function SortableRow({
   onCommitDuration,
   onRemove,
   onFit,
+  onSchedule,
+  restricted,
 }: {
   onFit: (fit: Fit | null) => void;
+  onSchedule: (patch: Partial<Pick<EditorItem, 'daypartWeekday' | 'daypartWeekend' | 'startYmd' | 'endYmd'>>) => void;
+  restricted: boolean;
   item: EditorItem;
   index: number;
   onPatch: (patch: Partial<EditorItem>) => void;
@@ -421,6 +454,31 @@ function SortableRow({
               <span>再生時間</span>
               <span className="rounded bg-neutral-100 px-2 py-0.5">動画の長さ (自動)</span>
             </span>
+          ) : restricted ? (
+            <span className="flex flex-wrap items-center gap-1 text-xs text-neutral-600">
+              <span>表示秒数</span>
+              {FACILITY_SECONDS.map((sec) => {
+                const cur = item.durationOverride ?? item.baseDurationSec;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => {
+                      onPatchLocal({ durationOverride: sec });
+                      onCommitDuration(sec);
+                    }}
+                    className={
+                      'rounded px-2 py-0.5 ' +
+                      (cur === sec
+                        ? 'bg-brand-600 text-white'
+                        : 'bg-white ring-1 ring-neutral-300 hover:bg-neutral-100')
+                    }
+                  >
+                    {sec}秒
+                  </button>
+                );
+              })}
+            </span>
           ) : (
             <label className="flex items-center gap-1 text-xs text-neutral-600">
               <span>表示秒数</span>
@@ -460,6 +518,7 @@ function SortableRow({
             </label>
           )}
 
+          {!restricted && (
           <label className="flex items-center gap-1 text-xs text-neutral-600">
             <span>遷移</span>
             <select
@@ -477,8 +536,9 @@ function SortableRow({
               ))}
             </select>
           </label>
+          )}
 
-          {item.mediaType !== 'HTML' && (
+          {!restricted && item.mediaType !== 'HTML' && (
             <label className="flex items-center gap-1 text-xs text-neutral-600">
               <span>はめ方</span>
               <select
@@ -498,6 +558,48 @@ function SortableRow({
               <FramingLink asset={{ id: item.adId, mediaType: item.mediaType, widthPx: item.widthPx, heightPx: item.heightPx }} />
             </label>
           )}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600">
+          {(
+            [
+              ['平日', 'daypartWeekday'],
+              ['土日', 'daypartWeekend'],
+            ] as const
+          ).map(([label, key]) => (
+            <label key={key} className="flex items-center gap-1">
+              <span>{label}</span>
+              <select
+                value={item[key]}
+                onChange={(e) => onSchedule({ [key]: e.target.value as DaypartValue })}
+                className="rounded border border-neutral-300 px-1.5 py-0.5 text-xs"
+              >
+                {DAYPARTS.map((d) => (
+                  <option key={d} value={d}>
+                    {DAYPART_LABEL[d]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <label className="flex items-center gap-1">
+            <span>公開日</span>
+            <input
+              type="date"
+              value={item.startYmd}
+              onChange={(e) => onSchedule({ startYmd: e.target.value })}
+              className="rounded border border-neutral-300 px-1.5 py-0.5 text-xs"
+            />
+          </label>
+          <label className="flex items-center gap-1">
+            <span>終了日</span>
+            <input
+              type="date"
+              value={item.endYmd}
+              min={item.startYmd || undefined}
+              onChange={(e) => onSchedule({ endYmd: e.target.value })}
+              className="rounded border border-neutral-300 px-1.5 py-0.5 text-xs"
+            />
+          </label>
         </div>
       </div>
 
