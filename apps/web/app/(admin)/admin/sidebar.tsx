@@ -34,7 +34,8 @@ function buildSections(role: 'ADMIN' | 'LOCAL_ADMIN' | 'EDITOR'): NavSection[] {
         { href: '/admin/players', label: '端末' },
         { href: '/admin/playlists', label: 'プレイリスト' },
         { href: '/admin/assets', label: 'アセット' },
-        { href: '/admin/rulesets', label: 'ルールセット' },
+        // ルールセット (DYNAMIC モード) は MatchUp だけが使う
+        ...(isGlobal ? [{ href: '/admin/rulesets', label: 'ルールセット' }] : []),
         { href: '/admin/wbgt', label: '熱中症指数' },
       ],
     },

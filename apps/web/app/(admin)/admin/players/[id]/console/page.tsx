@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin, isEditor } from '@/lib/auth';
 import { JsConsoleClient } from './console-client';
+import { canViewPlayer } from '@/lib/admin-scope';
+import { isPlayerRestricted } from '@/lib/facility-restriction';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +17,9 @@ export default async function PlayerConsolePage({
   // JS 実行コンソールは店舗管理者 (EDITOR) には見せない
   if (isEditor(user)) notFound();
   const { id } = await params;
+  // 自分の端末だけ。制限モードの施設では JS コンソールは MatchUp だけが使う
+  if (!(await canViewPlayer(user, id))) notFound();
+  if (user.role !== 'ADMIN' && (await isPlayerRestricted(id))) notFound();
   const player = await prisma.player.findUnique({ where: { id } });
   if (!player) notFound();
 

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requireGlobalAdmin } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { deleteAdmin, resetAdminMfa } from './actions';
+import { deleteAdmin, resetAdminMfa, setFacilityRestricted } from './actions';
 import { PasswordReveal } from './password-reveal';
 
 export const dynamic = 'force-dynamic';
@@ -53,6 +53,9 @@ export default async function AdminsPage({
               <th className="px-4 py-3 font-medium">メールアドレス</th>
               <th className="px-4 py-3 font-medium">ロール</th>
               <th className="px-4 py-3 font-medium">2段階認証</th>
+              <th className="px-4 py-3 font-medium" title="オンの施設では、端末の設定と再読込以外のリモート操作は MatchUp だけが行います">
+                制限モード
+              </th>
               <th className="px-4 py-3 font-medium">追加日</th>
               <th className="px-4 py-3"></th>
             </tr>
@@ -91,6 +94,29 @@ export default async function AdminsPage({
                         : isGlobal
                           ? <span className="text-amber-700">未設定 (次回ログイン時に設定)</span>
                           : <span className="text-neutral-400">—</span>}
+                  </td>
+                  <td className="px-4 py-3">
+                    {isGlobal ? (
+                      <span className="text-neutral-400">—</span>
+                    ) : (
+                      <form action={setFacilityRestricted.bind(null, a.id)} className="flex items-center gap-2">
+                        <input type="hidden" name="next" value={a.facilityRestricted ? '' : 'on'} />
+                        <span
+                          className={
+                            'rounded px-2 py-0.5 text-xs ' +
+                            (a.facilityRestricted ? 'bg-amber-100 text-amber-800' : 'bg-neutral-100 text-neutral-500')
+                          }
+                        >
+                          {a.facilityRestricted ? 'オン' : 'オフ'}
+                        </span>
+                        <button
+                          type="submit"
+                          className="rounded border border-neutral-300 px-2 py-0.5 text-xs text-neutral-700 hover:bg-neutral-50"
+                        >
+                          {a.facilityRestricted ? 'オフにする' : 'オンにする'}
+                        </button>
+                      </form>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-neutral-500">
                     {a.createdAt.toLocaleDateString('ja-JP')}

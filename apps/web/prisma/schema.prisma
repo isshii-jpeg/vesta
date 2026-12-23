@@ -142,6 +142,7 @@ enum AuditAction {
   AD_BREAKS_CHANGED // 長尺動画の CM 位置 (手動指定 / 自動に戻す / 再解析) の変更
   AD_FRAMING_CHANGED // 素材のはめ方 (fit・切り取り・背景) と対象の向きの変更
   LEAD_QR_CHANGED // 広告主募集のフォーム / QR の作成・変更・削除 (meta.op で区別)
+  FACILITY_RESTRICTION_CHANGED // 施設の制限モード (User.facilityRestricted) のオン・オフ。グローバル管理者のみ
   // 2段階認証 (グローバル管理者は必須)
   MFA_ENROLLED // 2段階認証の登録 (meta.method)
   MFA_VERIFIED // 2段階認証の成功
@@ -206,6 +207,10 @@ model User {
   // EditorPlayer) には運営広告を一切挿入しない。
   // 端末単位のフラグではなくここに持つのは、契約後に追加された端末にも自動で効かせるため。
   adFreeContract       Boolean    @default(false)
+  // 施設の「制限モード」(lib/facility-restriction.ts)。LOCAL_ADMIN (= 施設) に持つ。
+  // true の施設では、端末の設定と再読込以外のリモート操作は MatchUp (ADMIN) だけが行う。
+  // 稼働中の施設は、施設へ知らせるまで false のまま。
+  facilityRestricted   Boolean    @default(false)
   // 2段階認証 (lib/mfa.ts)。null = 未登録 (ADMIN は次のログインで登録を強制される)
   mfaMethod            MfaMethod?
   mfaTotpSecret        String? // base32。mfaMethod = TOTP のときのみ

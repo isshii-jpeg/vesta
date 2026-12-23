@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin, adminScopeWhere, isLocalAdmin, isEditor } from '@/lib/auth';
 import { listAssignableAdmins } from '@/lib/admin-scope';
+import { isPlayerRestricted } from '@/lib/facility-restriction';
 import { deriveStatus, formatLastSeen } from '@/lib/player-status';
 import {
   parseSchedule,
@@ -203,6 +204,8 @@ export default async function PlayerDetailPage({
   const tokyoWbgtSource = showWbgt ? await getTokyoWbgtSource() : 'MOE';
   // 担当者プルダウン用の候補 (グローバル管理者のみ表示)
   const globalAdmin = user.role === 'ADMIN';
+  // 制限モードの施設 (lib/facility-restriction.ts)。端末の設定は MatchUp だけが変えるので、施設側には見せない
+  const restricted = !globalAdmin && (await isPlayerRestricted(player.id));
   const assignableAdmins = globalAdmin ? await listAssignableAdmins() : [];
   // 店舗管理者の割当 (グローバル管理者のみ編集可能)
   const allEditors = globalAdmin
@@ -462,8 +465,18 @@ export default async function PlayerDetailPage({
         </section>
       )}
 
-      {/* 運用設定 (モード/スロット/割当) は店舗管理者には見せない */}
-      {!editor && (<>
+      {restricted && (
+        <section className="rounded-lg border border-neutral-200 bg-neutral-50 p-6">
+          <h2 className="text-lg font-semibold">MatchUp が設定する項目</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            画面の向き・比率、営業時間、流すプレイリストの割当は MatchUp が設定します。
+            変更が必要なときは MatchUp サポートにご連絡ください。
+          </p>
+        </section>
+      )}
+
+      {/* 運用設定 (モード/スロット/割当) は店舗管理者と制限モードの施設には見せない */}
+      {!editor && !restricted && (<>
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">画面設定</h2>
         <p className="mt-1 text-sm text-neutral-600">
@@ -603,6 +616,24 @@ export default async function PlayerDetailPage({
             <SubmitButton variant="secondary" pendingText="更新中…">更新</SubmitButton>
           </form>
         )}
+        {restricted ? (
+          <form action={updatePlayerWbgtConfig.bind(null, player.id)} className="mt-4 space-y-3">
+            <p className="text-sm text-neutral-600">
+              暑さ指数が「警戒」以上のときだけ、画面の右上に表示します。地点は MatchUp が登録します。
+            </p>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="enabled"
+                key={`wbgt-enabled-${wbgtConfig.enabled}`}
+                defaultChecked={wbgtConfig.enabled}
+                className="h-4 w-4 rounded border-neutral-300"
+              />
+              この端末で表示する
+            </label>
+            <SubmitButton pendingText="保存中…">保存</SubmitButton>
+          </form>
+        ) : (
         <div className="mt-4">
           <WbgtConfigForm
             // 保存後に key を変えて remount → 新しい initial 値を反映
@@ -647,10 +678,12 @@ export default async function PlayerDetailPage({
             }
           />
         </div>
+        )}
       </section>
       )}
 
       {!editor && (<>
+      {!restricted && (
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">営業スケジュール</h2>
         <p className="mt-1 text-sm text-neutral-600">
@@ -732,9 +765,12 @@ export default async function PlayerDetailPage({
           </form>
         )}
       </section>
+      )}
 
       {/* 「配信したつもりの内容」と「端末が実際に握っている内容」を並べる。
           これが無かったせいで、端末が古い config のまま回り続けても検知できなかった。 */}
+      {/* 同期状態は技術的な内容なので、制限モードの施設には見せない (直すのは MatchUp) */}
+      {!restricted && (
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">配信の同期状態</h2>
         <p className="mt-1 text-sm text-neutral-600">
@@ -890,6 +926,7 @@ export default async function PlayerDetailPage({
           )}
         </div>
       </section>
+      )}
 
       <section className="rounded-lg border border-neutral-200 bg-white p-6">
         <div className="flex items-center justify-between">
@@ -897,11 +934,16 @@ export default async function PlayerDetailPage({
             <h2 className="text-lg font-semibold">リモート操作</h2>
             <p className="mt-1 text-sm text-neutral-600">
               次回 heartbeat (最大 {Math.round(60)} 秒) で端末に到達して実行されます。
-              詳細なデバッグは
-              <Link href={`/admin/players/${player.id}/console`} className="ml-1 text-brand-700 hover:underline">
-                JS コンソール
-              </Link>
-              、現在の画面は
+              {!restricted && (
+                <>
+                  詳細なデバッグは
+                  <Link href={`/admin/players/${player.id}/console`} className="ml-1 text-brand-700 hover:underline">
+                    JS コンソール
+                  </Link>
+                  、
+                </>
+              )}
+              現在の画面は
               <Link href={`/admin/players/${player.id}/screen`} className="ml-1 text-brand-700 hover:underline">
                 画面表示
               </Link>
@@ -911,10 +953,16 @@ export default async function PlayerDetailPage({
         </div>
         <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
           <CommandButton playerId={player.id} type="RELOAD" label="再読込" desc="WebView 全体をリロード" />
-          <CommandButton playerId={player.id} type="FORCE_CONFIG_REFRESH" label="設定再取得" desc="config を即時更新" />
-          <CommandButton playerId={player.id} type="RESET_PLAYBACK" label="再生リセット" desc="プレイリストの先頭から再開" />
-          <CommandButton playerId={player.id} type="CLEAR_CACHE" label="キャッシュクリア" desc="素材キャッシュを削除して再起動" />
+          {/* 制限モードの施設が使えるのは再読込だけ。ほかは MatchUp が行う */}
+          {!restricted && (
+            <>
+              <CommandButton playerId={player.id} type="FORCE_CONFIG_REFRESH" label="設定再取得" desc="config を即時更新" />
+              <CommandButton playerId={player.id} type="RESET_PLAYBACK" label="再生リセット" desc="プレイリストの先頭から再開" />
+              <CommandButton playerId={player.id} type="CLEAR_CACHE" label="キャッシュクリア" desc="素材キャッシュを削除して再起動" />
+            </>
+          )}
         </div>
+        {!restricted && (
         <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3">
           <h3 className="text-sm font-semibold text-amber-900">強制リセット</h3>
           <p className="mt-1 text-xs text-amber-800">
@@ -936,6 +984,7 @@ export default async function PlayerDetailPage({
             />
           </div>
         </div>
+        )}
         {recentCommands.length > 0 && (
           <div className="mt-5">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">直近 5 件</h3>

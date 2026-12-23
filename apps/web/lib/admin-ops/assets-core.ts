@@ -9,6 +9,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import type { AuthedUser } from '../auth';
 import { prisma } from '../prisma';
+import { ensureCanManagePlaylist } from '../admin-scope';
 import { createMediaUploadUrl, headMedia, multipartAvailable, removeMedia } from '../media-storage';
 import { inferMediaType, ALLOWED_MIME } from '../ads';
 import { MAX_DURATION_SEC, MAX_UPLOAD_BYTES } from '../media-limits';
@@ -166,7 +167,7 @@ const AddToPlaylistSchema = z.object({
 });
 
 export async function addAssetToPlaylistCore(
-  _user: AuthedUser,
+  user: AuthedUser,
   input: { adId: unknown; playlistId: unknown },
 ): Promise<{ playlistId: string; itemId: string }> {
   const parsed = AddToPlaylistSchema.safeParse(input);
@@ -177,6 +178,7 @@ export async function addAssetToPlaylistCore(
   ]);
   if (!ad) throw new Error('アセットが見つかりません');
   if (!playlist) throw new Error('プレイリストが見つかりません');
+  await ensureCanManagePlaylist(user, parsed.data.playlistId);
 
   const itemId = await appendAdToPlaylist(parsed.data.playlistId, parsed.data.adId);
   revalidatePath(`/admin/playlists/${parsed.data.playlistId}`);

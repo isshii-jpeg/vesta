@@ -9,6 +9,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireAdmin, requireGlobalAdmin, requireLocalAdminOrAbove } from '@/lib/auth';
 import { ensureCanManagePlayer, ensureCanEditWbgt } from '@/lib/admin-scope';
+import { ensureNotRestrictedForPlayer } from '@/lib/facility-restriction';
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { setAutoReloadCore } from '@/lib/player-auto-reload';
@@ -323,6 +324,7 @@ export async function issuePlayerHardReset(playerId: string, formData: FormData)
 export async function issueJsExecCommand(playerId: string, code: string) {
   const user = await requireAdmin();
   await ensureCanManagePlayer(user, playerId);
+  await ensureNotRestrictedForPlayer(user, playerId);
   if (!code.trim()) throw new Error('コードが空です');
   if (code.length > 16 * 1024) throw new Error('コードが長すぎます (16KB上限)');
   const player = await prisma.player.findUnique({ where: { id: playerId } });

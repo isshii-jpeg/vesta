@@ -9,6 +9,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import type { AuthedUser } from '../auth';
 import { ensureCanManagePlayer, ensureCanEditWbgt } from '../admin-scope';
+import { ensureNotRestrictedForPlayer, isPlayerRestricted } from '../facility-restriction';
 import { findOrCreateAutoPlaylistFor } from '../auto-playlist';
 import { prisma } from '../prisma';
 import { generateApiKey } from '../api-key';
@@ -103,6 +104,7 @@ export async function updatePlayerModeCore(
   modeRaw: unknown,
 ): Promise<void> {
   await ensureCanManagePlayer(user, playerId);
+  await ensureNotRestrictedForPlayer(user, playerId);
   const mode = PlayerModeSchema.parse(modeRaw);
   const before = await prisma.player.findUnique({
     where: { id: playerId },
@@ -131,6 +133,7 @@ export async function updatePlayerDisplayCore(
   input: PlayerDisplayInput | { reset: true },
 ): Promise<void> {
   await ensureCanManagePlayer(user, playerId);
+  await ensureNotRestrictedForPlayer(user, playerId);
   const next = 'reset' in input ? {} : serializeDisplayConfig(PlayerDisplaySchema.parse(input));
   const before = await prisma.player.findUnique({
     where: { id: playerId },
@@ -174,6 +177,7 @@ export async function updatePlayerAssignmentCore(
   input: PlayerAssignmentInput,
 ): Promise<void> {
   await ensureCanManagePlayer(user, playerId);
+  await ensureNotRestrictedForPlayer(user, playerId);
   const playlistId = input.playlistId || null;
   const rulesetId = input.rulesetId || null;
   AssignSchema.parse({ playlistId, rulesetId });
@@ -237,6 +241,7 @@ export async function updatePlayerScheduleCore(
   input: PlayerScheduleInput,
 ): Promise<void> {
   await ensureCanManagePlayer(user, playerId);
+  await ensureNotRestrictedForPlayer(user, playerId);
 
   // 「常時稼働」は空 JSON で保存 (= sleep 無し)
   const scheduleBefore = await prisma.player.findUnique({
@@ -314,6 +319,7 @@ export async function updatePlayerPlaylistSlotsCore(
   slotsRaw: unknown,
 ): Promise<void> {
   await ensureCanManagePlayer(user, playerId);
+  await ensureNotRestrictedForPlayer(user, playerId);
   const slots: PlaylistSlot[] = PlaylistSlotsSchema.parse(slotsRaw);
   const before = await prisma.player.findUnique({
     where: { id: playerId },
@@ -378,6 +384,32 @@ export async function updatePlayerWbgtConfigCore(
   await ensureCanEditWbgt(user, playerId);
   const parsed = PlayerWbgtSchema.safeParse(input);
   if (!parsed.success) throw new Error('WBGT 設定の入力に誤りがあります');
+
+  // 制限モードの施設が変えられるのは表示のオン・オフだけ。地点・位置・大きさ・表示条件は
+  // MatchUp が設置時に入れたものをそのまま使う。
+  if (user.role !== 'ADMIN' && (await isPlayerRestricted(playerId))) {
+    const current = await prisma.player.findUnique({
+      where: { id: playerId },
+      select: { wbgtConfigJson: true },
+    });
+    const existing = WbgtConfigSchema.safeParse(current?.wbgtConfigJson ?? {});
+    const base = existing.success ? existing.data : WbgtConfigSchema.parse({});
+    if (parsed.data.enabled && !base.prefecture) {
+      throw new Error('表示する地点がまだ登録されていません。MatchUp サポートにご連絡ください');
+    }
+    const next = { ...base, enabled: parsed.data.enabled };
+    await prisma.player.update({ where: { id: playerId }, data: { wbgtConfigJson: next } });
+    await audit({
+      user,
+      action: 'PLAYER_SETTINGS_CHANGED',
+      targetKind: 'player',
+      targetId: playerId,
+      meta: { field: 'wbgt', enabled: next.enabled },
+    });
+    await enqueueConfigRefreshForPlayers([playerId], user);
+    revalidatePath(`/admin/players/${playerId}`);
+    return;
+  }
 
   const enabled = parsed.data.enabled;
   const prefRaw = parsed.data.prefecture;
@@ -573,6 +605,8 @@ export async function issueSimplePlayerCommandCore(
 ): Promise<string> {
   await ensureCanManagePlayer(user, playerId);
   const type = SimpleCommandSchema.parse(typeRaw);
+  // 制限モードの施設が使えるのは「再読込」だけ
+  if (type !== 'RELOAD') await ensureNotRestrictedForPlayer(user, playerId);
   const player = await prisma.player.findUnique({ where: { id: playerId } });
   if (!player) throw new Error('端末が見つかりません');
 
@@ -607,6 +641,7 @@ export async function issuePlayerHardResetCore(
   modeRaw: unknown,
 ): Promise<string> {
   await ensureCanManagePlayer(user, playerId);
+  await ensureNotRestrictedForPlayer(user, playerId);
   const mode = HardResetSchema.parse(modeRaw);
   const player = await prisma.player.findUnique({ where: { id: playerId } });
   if (!player) throw new Error('端末が見つかりません');

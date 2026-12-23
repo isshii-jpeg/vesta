@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireGlobalAdmin } from '@/lib/auth';
 import {
   attachAdToRulesetCore,
   createRulesetCore,
@@ -15,7 +15,7 @@ import {
 const NameSchema = z.object({ name: z.string().min(1).max(100) });
 
 export async function createRuleset(formData: FormData) {
-  const admin = await requireAdmin();
+  const admin = await requireGlobalAdmin();
   const parsed = NameSchema.safeParse({ name: formData.get('name') });
   if (!parsed.success) throw new Error('ルールセット名を入力してください');
 
@@ -25,14 +25,14 @@ export async function createRuleset(formData: FormData) {
 }
 
 export async function deleteRuleset(rulesetId: string) {
-  const admin = await requireAdmin();
+  const admin = await requireGlobalAdmin();
   await deleteRulesetCore(admin, rulesetId);
   revalidatePath('/admin/rulesets');
   redirect('/admin/rulesets');
 }
 
 export async function updateDsl(rulesetId: string, formData: FormData) {
-  const admin = await requireAdmin();
+  const admin = await requireGlobalAdmin();
   await updateDslCore(admin, rulesetId, String(formData.get('dsl') ?? ''));
   revalidatePath(`/admin/rulesets/${rulesetId}`);
 }
@@ -43,7 +43,7 @@ const AttachSchema = z.object({
 });
 
 export async function attachAdToRuleset(rulesetId: string, formData: FormData) {
-  const admin = await requireAdmin();
+  const admin = await requireGlobalAdmin();
   const parsed = AttachSchema.safeParse({
     adId: formData.get('adId'),
     priority: formData.get('priority') || 0,
@@ -55,7 +55,7 @@ export async function attachAdToRuleset(rulesetId: string, formData: FormData) {
 }
 
 export async function detachAdFromRuleset(rulesetId: string, adId: string) {
-  const admin = await requireAdmin();
+  const admin = await requireGlobalAdmin();
   await detachAdFromRulesetCore(admin, { rulesetId, adId });
   revalidatePath(`/admin/rulesets/${rulesetId}`);
 }

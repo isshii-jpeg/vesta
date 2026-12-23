@@ -69,6 +69,22 @@ export async function ensureCanEditWbgt(user: AuthedUser, playerId: string): Pro
   if (row.createdById !== user.id) throw new ScopeError();
 }
 
+// 端末のページを見てよいか (表示用)。ADMIN は全部、LOCAL_ADMIN は自分の端末、
+// EDITOR は担当の端末。
+export async function canViewPlayer(user: AuthedUser, playerId: string): Promise<boolean> {
+  if (isGlobal(user)) return true;
+  const row = await prisma.player.findUnique({
+    where: { id: playerId },
+    select: {
+      createdById: true,
+      editorAssignments: { where: { editorUserId: user.id }, select: { editorUserId: true } },
+    },
+  });
+  if (!row) return false;
+  if (user.role === 'EDITOR') return row.editorAssignments.length > 0;
+  return row.createdById === user.id;
+}
+
 export async function ensureCanManageAd(user: AuthedUser, adId: string): Promise<void> {
   if (isGlobal(user)) return;
   const row = await prisma.ad.findUnique({
