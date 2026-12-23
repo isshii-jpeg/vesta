@@ -1,9 +1,11 @@
 import { requireAdmin } from '@/lib/auth';
 import { displayLoginName } from '@/lib/store-login';
 import { AdminSidebar } from './sidebar';
+import { countPendingScheduleRequests } from '@/lib/admin-ops/schedule-request-core';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAdmin();
+  const pendingRequests = user.role === 'ADMIN' ? await countPendingScheduleRequests() : 0;
 
   return (
     <div className="flex min-h-screen bg-neutral-50">
@@ -16,6 +18,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               ? 'LOCAL_ADMIN'
               : 'ADMIN'
         }
+        pendingRequests={pendingRequests}
       />
       {/* モバイルは固定トップバー (h-14) の分だけ上に余白を取る */}
       <main className="flex-1 overflow-x-hidden pt-14 md:pt-0">

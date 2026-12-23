@@ -18,6 +18,8 @@ import {
 } from '@/lib/client-upload';
 import { MAX_UPLOAD_BYTES, formatDuration, isLongVideo } from '@/lib/media-limits';
 import { prepareLocalUpload, quickPublishToDevices } from './local-actions';
+import { DAYPARTS, DAYPART_LABEL, jstDateToDate, type DaypartValue } from '@/lib/dayparts';
+import { NoticeTemplateMaker } from './notice-template';
 
 const UNCATEGORIZED_AREA = '__uncategorized__';
 
@@ -41,7 +43,23 @@ type Status =
 
 const IMAGE_DURATIONS = [5, 10, 15, 20, 30];
 
-export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] }) {
+export function QuickPublishCard({
+  devices,
+  restricted = false,
+  daypartRanges,
+}: {
+  devices: QuickPublishDevice[];
+  // 制限モードの施設: 時間帯・掲載期間・公開前の確認・お知らせテンプレートを出す
+  restricted?: boolean;
+  daypartRanges?: Record<Exclude<DaypartValue, 'ALL'>, string>;
+}) {
+  const [daypartWeekday, setDaypartWeekday] = useState<DaypartValue>('ALL');
+  const [daypartWeekend, setDaypartWeekend] = useState<DaypartValue>('ALL');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [confirmNoOtherAds, setConfirmNoOtherAds] = useState(false);
+  const [confirmRights, setConfirmRights] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [duration, setDuration] = useState(10);
@@ -57,7 +75,12 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
   const inputRef = useRef<HTMLInputElement>(null);
 
   const isVideo = file?.type.startsWith('video/');
-  const canPublish = !!file && title.trim().length > 0 && selectedIds.size > 0 && status.kind === 'idle';
+  const canPublish =
+    !!file &&
+    title.trim().length > 0 &&
+    selectedIds.size > 0 &&
+    status.kind === 'idle' &&
+    (!restricted || (confirmNoOtherAds && confirmRights));
 
   // エリア一覧 (重複除去 + ソート、未設定をまとめる用キーを別途)
   const areaOptions = useMemo(() => {
@@ -118,6 +141,8 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
     setFile(null);
     setTitle('');
     setStatus({ kind: 'idle' });
+    setConfirmNoOtherAds(false);
+    setConfirmRights(false);
     if (inputRef.current) inputRef.current.value = '';
   }
 
@@ -168,6 +193,17 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
         sizeBytes: file.size,
         deviceIds: Array.from(selectedIds),
         ...(dims ?? {}),
+        ...(restricted
+          ? {
+              daypartWeekday,
+              daypartWeekend,
+              startAt: startDate ? (jstDateToDate(startDate)?.toISOString() ?? null) : null,
+              // 終了日はその日いっぱい流す
+              endAt: endDate ? (jstDateToDate(endDate, true)?.toISOString() ?? null) : null,
+              confirmNoOtherAds,
+              confirmRights,
+            }
+          : {}),
       });
       setStatus({
         kind: 'done',
@@ -228,7 +264,30 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
             }}
           />
         </label>
-      ) : (
+      ) : null}
+      {!file && restricted && (
+        <div className="-mt-2 text-sm">
+          {templateOpen ? (
+            <NoticeTemplateMaker
+              onCancel={() => setTemplateOpen(false)}
+              onDone={(f, name) => {
+                setTemplateOpen(false);
+                pickFile(f);
+                setTitle(name);
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setTemplateOpen(true)}
+              className="text-brand-700 hover:underline"
+            >
+              📝 お知らせのテンプレートから画像を作る
+            </button>
+          )}
+        </div>
+      )}
+      {file && (
         <div className="space-y-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4">
           <div className="flex items-center justify-between gap-2 text-sm">
             <span className="truncate font-medium">
@@ -291,6 +350,78 @@ export function QuickPublishCard({ devices }: { devices: QuickPublishDevice[] })
                   </span>
                 )}
             </p>
+          )}
+
+          {restricted && (
+            <div className="space-y-3 border-t border-neutral-200 pt-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(
+                  [
+                    ['平日に流す時間帯', daypartWeekday, setDaypartWeekday],
+                    ['土日に流す時間帯', daypartWeekend, setDaypartWeekend],
+                  ] as const
+                ).map(([label, value, set]) => (
+                  <label key={label} className="block">
+                    <span className="text-xs font-medium text-neutral-600">{label}</span>
+                    <select
+                      value={value}
+                      onChange={(e) => set(e.target.value as DaypartValue)}
+                      className="mt-1 block w-full rounded border border-neutral-300 px-2 py-1.5 text-sm"
+                    >
+                      {DAYPARTS.map((d) => (
+                        <option key={d} value={d}>
+                          {DAYPART_LABEL[d]}
+                          {d !== 'ALL' && daypartRanges ? ` (${daypartRanges[d]})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                <label className="block">
+                  <span className="text-xs font-medium text-neutral-600">公開する日 (空欄 = すぐ)</span>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="mt-1 block w-full rounded border border-neutral-300 px-2 py-1.5 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-neutral-600">掲載を終える日 (空欄 = 終わりなし)</span>
+                  <input
+                    type="date"
+                    value={endDate}
+                    min={startDate || undefined}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="mt-1 block w-full rounded border border-neutral-300 px-2 py-1.5 text-sm"
+                  />
+                </label>
+              </div>
+              <p className="text-xs text-neutral-500">
+                掲載を終える日は、その日の閉店まで流れます。終わる 3 日前にこの画面でお知らせします。
+              </p>
+              <div className="space-y-1.5 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+                <p className="text-xs font-semibold">公開前の確認</p>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={confirmNoOtherAds}
+                    onChange={(e) => setConfirmNoOtherAds(e.target.checked)}
+                    className="mt-0.5 h-4 w-4"
+                  />
+                  <span>他社の広告ではなく、この施設のお知らせ・案内です</span>
+                </label>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={confirmRights}
+                    onChange={(e) => setConfirmRights(e.target.checked)}
+                    className="mt-0.5 h-4 w-4"
+                  />
+                  <span>写真・イラスト・音楽は使ってよいものだけで、写っている人の了解も取っています</span>
+                </label>
+              </div>
+            </div>
           )}
         </div>
       )}

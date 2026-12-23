@@ -7,6 +7,7 @@ import { deletePlaylist, assignPlaylistOwner } from '../actions';
 import { loadPlaylistEditorData } from '../load-editor-data';
 import { PlaylistEditor } from './editor';
 import { SubmitButton } from '@/components/submit-button';
+import { restrictedFor } from '@/lib/facility-restriction';
 
 export default async function PlaylistDetailPage({
   params,
@@ -39,6 +40,7 @@ export default async function PlaylistDetailPage({
         playlistId={playlist.id}
         initialItems={initialItems}
         availableAssets={availableAssets}
+        restricted={await restrictedFor(user, playlist.id)}
       />
 
       {!local && (

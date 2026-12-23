@@ -8,6 +8,7 @@
 // 端末個別の除外と頻度上書きは端末詳細ページ側にある。
 // 加えて、端末ごとに「流れる予定の映像」を仮想再生する配信プレビューを持つ。
 
+import { DAYPART_LABEL } from '@/lib/dayparts';
 import Link from 'next/link';
 import { requireGlobalAdmin } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -553,6 +554,8 @@ export default async function AdInsertionPage({
                         targetMode={p.targetMode}
                         targetAdminIds={p.targetAdminIds}
                         chains={chainOptions}
+                        filler={p.filler}
+                        dayparts={p.dayparts}
                       />
                       <SubmitButton variant="secondary" size="sm" pendingText="保存中…">
                         保存
@@ -594,6 +597,8 @@ export default async function AdInsertionPage({
             targetMode="ALL"
             targetAdminIds={[]}
             chains={chainOptions}
+            filler={false}
+            dayparts={[]}
           />
           <SubmitButton size="sm" pendingText="追加中…" disabled={candidates.length === 0}>
             追加
@@ -778,7 +783,13 @@ function PoolFields({
   targetMode,
   targetAdminIds,
   chains,
+  filler,
+  dayparts,
 }: {
+  // 代わりの内容 (流せる広告が無いときに流す。テニスニュースなど。制限モードの施設だけ)
+  filler: boolean;
+  // 流す時間帯 (制限モードの施設だけ。空 = 終日)
+  dayparts: string[];
   weight: number;
   enabled: boolean;
   tiers: string[];
@@ -820,6 +831,19 @@ function PoolFields({
         <input type="checkbox" name="enabled" defaultChecked={enabled} className="h-3.5 w-3.5" />
         有効
       </label>
+      <label className="flex items-center gap-1 text-xs text-neutral-600" title="流せる広告が無いときだけ流す (制限モードの施設)">
+        <input type="checkbox" name="filler" defaultChecked={filler} className="h-3.5 w-3.5" />
+        代わりの内容
+      </label>
+      <span className="flex items-center gap-2 text-xs text-neutral-600" title="制限モードの施設で流す時間帯。どれも選ばない = 終日">
+        時間帯
+        {(['MORNING', 'DAY', 'NIGHT'] as const).map((d) => (
+          <label key={d} className="flex items-center gap-1">
+            <input type="checkbox" name={`daypart_${d}`} defaultChecked={dayparts.includes(d)} className="h-3.5 w-3.5" />
+            {DAYPART_LABEL[d]}
+          </label>
+        ))}
+      </span>
       <span className="flex w-full flex-wrap items-center gap-2 text-xs text-neutral-600">
         掲載期間 (日本時間)
         <input

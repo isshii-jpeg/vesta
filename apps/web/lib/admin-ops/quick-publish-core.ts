@@ -18,6 +18,8 @@ import { findOrCreateAutoPlaylistFor } from '../auto-playlist';
 import { enqueueConfigRefreshForPlayers } from '../player-refresh';
 import { getOpsOrgId, verifyUploadedObject } from './assets-core';
 import { MAX_DURATION_SEC, MAX_UPLOAD_BYTES } from '../media-limits';
+import { DAYPARTS, type DaypartValue } from '../dayparts';
+import { ensureFacilitySeconds, isUserRestricted } from '../facility-restriction';
 
 const QuickPublishSchema = z.object({
   objectPath: z.string().min(1),
@@ -29,6 +31,15 @@ const QuickPublishSchema = z.object({
   // ブラウザで測った幅・高さ (px)。測れなければ送らない (cron が ffmpeg で埋める)
   widthPx: z.number().int().min(1).max(20000).optional(),
   heightPx: z.number().int().min(1).max(20000).optional(),
+  // 流す時間帯 (lib/dayparts.ts)。省略 = 終日
+  daypartWeekday: z.enum(DAYPARTS).optional(),
+  daypartWeekend: z.enum(DAYPARTS).optional(),
+  // 予約公開 (この時刻から流す) と掲載終了 (この時刻で終わる)。ISO 文字列。省略 = 制限なし
+  startAt: z.string().datetime().nullable().optional(),
+  endAt: z.string().datetime().nullable().optional(),
+  // 公開前の確認 (制限モードの施設では両方必須)
+  confirmNoOtherAds: z.boolean().optional(),
+  confirmRights: z.boolean().optional(),
 });
 
 export type QuickPublishInput = {
@@ -40,6 +51,12 @@ export type QuickPublishInput = {
   deviceIds: string[];
   widthPx?: number;
   heightPx?: number;
+  daypartWeekday?: DaypartValue;
+  daypartWeekend?: DaypartValue;
+  startAt?: string | null;
+  endAt?: string | null;
+  confirmNoOtherAds?: boolean;
+  confirmRights?: boolean;
 };
 
 export async function quickPublishCore(
@@ -48,6 +65,17 @@ export async function quickPublishCore(
 ): Promise<{ adId: string; attachedDeviceCount: number; attachedDeviceIds: string[] }> {
   const parsed = QuickPublishSchema.safeParse(input);
   if (!parsed.success) throw new Error('入力内容に誤りがあります');
+  const startAt = parsed.data.startAt ? new Date(parsed.data.startAt) : null;
+  const endAt = parsed.data.endAt ? new Date(parsed.data.endAt) : null;
+  if (startAt && endAt && startAt >= endAt) throw new Error('掲載終了日は開始日より後にしてください');
+  if (endAt && endAt <= new Date()) throw new Error('掲載終了日が過ぎています');
+  // 制限モードの施設: 画像の秒数は 5〜30 秒の選択肢から。公開前の確認は両方必須
+  if (await isUserRestricted(user)) {
+    if (inferMediaType(parsed.data.mimeType) === 'IMAGE') ensureFacilitySeconds(parsed.data.durationSec);
+    if (!parsed.data.confirmNoOtherAds || !parsed.data.confirmRights) {
+      throw new Error('公開前の確認の 2 つにチェックを入れてください');
+    }
+  }
 
   const opsOrgId = await getOpsOrgId();
   if (!parsed.data.objectPath.startsWith(`${opsOrgId}/`)) {
@@ -109,6 +137,10 @@ export async function quickPublishCore(
           playlistId,
           adId: ad.id,
           orderIndex: (last?.orderIndex ?? -1) + 1,
+          daypartWeekday: parsed.data.daypartWeekday ?? 'ALL',
+          daypartWeekend: parsed.data.daypartWeekend ?? 'ALL',
+          startAt,
+          endAt,
         },
       });
       await prisma.player.update({

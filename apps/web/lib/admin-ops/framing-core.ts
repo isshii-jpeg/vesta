@@ -4,6 +4,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import { FacilityRestrictedError, isUserRestricted, restrictedFor } from '../facility-restriction';
 import { prisma } from '../prisma';
 import type { AuthedUser } from '../auth';
 import { ensureCanManageAd, ensureCanManagePlaylist } from '../admin-scope';
@@ -31,6 +32,8 @@ export async function saveAdFramingCore(
   input: { framing: unknown; targetOrientation: string },
 ): Promise<void> {
   await ensureCanManageAd(user, adId);
+  // 制限モードの施設では、はめ方は自動 (MatchUp が決める)
+  if (await isUserRestricted(user)) throw new FacilityRestrictedError();
   const parsed = SaveAdFramingSchema.parse(input);
   const framing = cleanFraming(parsed.framing);
   await prisma.ad.update({
@@ -61,6 +64,7 @@ export async function savePlaylistItemFramingCore(
   });
   if (!item) throw new Error('プレイリストの行が見つかりません');
   await ensureCanManagePlaylist(user, item.playlistId);
+  if (await restrictedFor(user, item.playlistId)) throw new FacilityRestrictedError();
   const framing = cleanFraming(framingRaw);
   await prisma.playlistItem.update({ where: { id: itemId }, data: { framingOverrideJson: framing } });
   await audit({
@@ -87,6 +91,8 @@ export async function setPlaylistItemFitCore(
     select: { playlistId: true, framingOverrideJson: true },
   });
   if (!item || item.playlistId !== playlistId) throw new Error('プレイリストの行が見つかりません');
+  // 制限モードの施設では、はめ方は自動 (MatchUp が決める)
+  if (await restrictedFor(user, playlistId)) throw new FacilityRestrictedError();
   const current = parseFraming(item.framingOverrideJson);
   const { fit: _old, ...rest } = current;
   void _old;

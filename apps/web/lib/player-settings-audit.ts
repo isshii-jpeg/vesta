@@ -12,6 +12,9 @@ export type PlayerSettingChange = {
   by: string;
   field: string;
   summary: string;
+  playerId: string;
+  // 前の値が記録されていて「元に戻す」ができるか
+  revertable: boolean;
 };
 
 const FIELD_LABEL: Record<string, string> = {
@@ -21,6 +24,7 @@ const FIELD_LABEL: Record<string, string> = {
   schedule: '稼働スケジュール',
   adInsertion: '広告挿入',
   display: '画面設定',
+  wbgt: '熱中症指数',
 };
 
 function displaySummary(raw: unknown): string {
@@ -53,15 +57,20 @@ function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
 }
 
+// playerId を null にすると全端末の変更 (MatchUp の変更履歴画面)
 export async function loadPlayerSettingChanges(
-  playerId: string,
+  playerId: string | null,
   take = 8,
 ): Promise<PlayerSettingChange[]> {
   const rows = await prisma.auditLog.findMany({
-    where: { action: 'PLAYER_SETTINGS_CHANGED', targetKind: 'player', targetId: playerId },
+    where: {
+      action: 'PLAYER_SETTINGS_CHANGED',
+      targetKind: 'player',
+      ...(playerId ? { targetId: playerId } : {}),
+    },
     orderBy: { occurredAt: 'desc' },
     take,
-    select: { id: true, occurredAt: true, userEmail: true, metaJson: true },
+    select: { id: true, occurredAt: true, userEmail: true, metaJson: true, targetId: true },
   });
 
   // 割当の before/after はプレイリスト ID なので、名前に解決してから出す
@@ -115,6 +124,14 @@ export async function loadPlayerSettingChanges(
       case 'display':
         summary = `${displaySummary(meta.before)} → ${displaySummary(meta.after)}`;
         break;
+      case 'wbgt': {
+        const w = (v: unknown) => {
+          const r = asRecord(v);
+          return r.enabled === true ? `表示 (${String(r.prefecture ?? '地点未設定')})` : '非表示';
+        };
+        summary = `${w(meta.before)} → ${w(meta.after)}`;
+        break;
+      }
       default:
         summary = '—';
     }
@@ -124,6 +141,8 @@ export async function loadPlayerSettingChanges(
       by: r.userEmail ?? 'システム',
       field: FIELD_LABEL[field] ?? field,
       summary,
+      playerId: r.targetId ?? '',
+      revertable: field in FIELD_LABEL && 'before' in meta,
     };
   });
 }

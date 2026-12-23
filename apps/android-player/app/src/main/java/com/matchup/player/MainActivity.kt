@@ -46,6 +46,8 @@ private const val PLAYER_URL = "https://matchup-yuki-ishibashis-projects.vercel.
 private const val ERROR_RELOAD_DELAY_MS = 5_000L
 private const val PREFS_NAME = "matchup_player"
 private const val PREFS_ORIENTATION = "orientation"
+// MatchUp が管理画面で向きを決めた端末は、現地の回転ボタンを効かなくする (施設の決まり: 向きは MatchUp が固定)
+private const val PREFS_ORIENTATION_LOCKED = "orientation_locked"
 // Web Player の APIキーの控え。WebView のサイトデータ (localStorage) は空き容量不足などで
 // 丸ごと消されることがあるので、アプリ側にも持っておき、消えていたら Web 側がここから戻す。
 private const val PREFS_API_KEY = "api_key"
@@ -224,6 +226,11 @@ class MainActivity : Activity() {
     //   - 表示中なら向きを回転 + 非表示タイマーを延長
     //   - 非表示中は 800ms 以内の連打を数え、3 回で表示する
     private fun handleRotateBtnTap() {
+        // 向きを MatchUp が決めている端末では、ボタンを出さず回さない
+        if (prefs.getBoolean(PREFS_ORIENTATION_LOCKED, false)) {
+            tapTimestamps.clear()
+            return
+        }
         if (rotateBtnRevealed) {
             cycleOrientation()
             scheduleHideRotateBtn()
@@ -311,12 +318,24 @@ class MainActivity : Activity() {
                 "LANDSCAPE" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 else -> return
             }
+            prefs.edit().putBoolean(PREFS_ORIENTATION_LOCKED, true).apply()
             runOnUiThread {
                 if (requestedOrientation == next) return@runOnUiThread
                 Log.i(TAG, "setOrientation from JS: $name")
                 requestedOrientation = next
                 prefs.edit().putInt(PREFS_ORIENTATION, next).apply()
                 rotateBtn.text = orientationLabel(next)
+            }
+        }
+
+        // 画面設定が外されたら、現地の回転ボタンをまた使えるようにする
+        @JavascriptInterface
+        fun setOrientationLocked(locked: Boolean) {
+            prefs.edit().putBoolean(PREFS_ORIENTATION_LOCKED, locked).apply()
+            if (!locked) return
+            runOnUiThread {
+                rotateBtnRevealed = false
+                rotateBtn.alpha = 0f
             }
         }
 

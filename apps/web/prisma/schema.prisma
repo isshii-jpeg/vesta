@@ -142,6 +142,9 @@ enum AuditAction {
   AD_BREAKS_CHANGED // 長尺動画の CM 位置 (手動指定 / 自動に戻す / 再解析) の変更
   AD_FRAMING_CHANGED // 素材のはめ方 (fit・切り取り・背景) と対象の向きの変更
   LEAD_QR_CHANGED // 広告主募集のフォーム / QR の作成・変更・削除 (meta.op で区別)
+  SCHEDULE_REQUEST_CHANGED // 営業時間の変更申請 (申請 / 承認 / 却下 / 取り下げ。meta.op で区別)
+  EMERGENCY_NOTICE_CHANGED // 緊急のお知らせ (出す / 止める。meta.op で区別)
+  SETTINGS_REVERTED // 変更履歴からの「元に戻す」。グローバル管理者のみ
   FACILITY_RESTRICTION_CHANGED // 施設の制限モード (User.facilityRestricted) のオン・オフ。グローバル管理者のみ
   // 2段階認証 (グローバル管理者は必須)
   MFA_ENROLLED // 2段階認証の登録 (meta.method)
@@ -163,6 +166,21 @@ enum PlayerTier {
   TIER_A // 駅前など高単価ロケーション
   TIER_B // 商業施設など中単価
   TIER_C // その他
+}
+
+// 流す時間帯 (lib/dayparts.ts)。区切りの時刻は MatchUp が AppSetting 'dayparts' で決める
+enum Daypart {
+  ALL // 終日
+  MORNING // 朝: 開店〜12:00
+  DAY // 昼〜夕方: 12:00〜18:00
+  NIGHT // 夜: 18:00〜閉店
+}
+
+enum ScheduleRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
 }
 
 enum Transition {
@@ -222,20 +240,22 @@ model User {
   createdAt            DateTime   @default(now())
   updatedAt            DateTime   @updatedAt
 
-  org                      Organization         @relation(fields: [orgId], references: [id])
-  parentAdmin              User?                @relation("EditorParent", fields: [parentAdminId], references: [id], onDelete: SetNull)
-  childEditors             User[]               @relation("EditorParent")
-  reviewedAds              Ad[]                 @relation("AdReviewedBy")
-  createdAds               Ad[]                 @relation("AdCreatedBy")
-  createdLists             Playlist[]           @relation("PlaylistCreatedBy")
-  createdPlayers           Player[]             @relation("PlayerCreatedBy")
-  invitesSent              Invite[]             @relation("InviteSentBy")
+  org                      Organization            @relation(fields: [orgId], references: [id])
+  parentAdmin              User?                   @relation("EditorParent", fields: [parentAdminId], references: [id], onDelete: SetNull)
+  childEditors             User[]                  @relation("EditorParent")
+  reviewedAds              Ad[]                    @relation("AdReviewedBy")
+  createdAds               Ad[]                    @relation("AdCreatedBy")
+  createdLists             Playlist[]              @relation("PlaylistCreatedBy")
+  createdPlayers           Player[]                @relation("PlayerCreatedBy")
+  invitesSent              Invite[]                @relation("InviteSentBy")
   // EDITOR の担当端末割当
-  editorAssignments        EditorPlayer[]       @relation("EditorAssignments")
-  invitedEditorAssignments EditorPlayer[]       @relation("EditorAssignmentInviter")
+  editorAssignments        EditorPlayer[]          @relation("EditorAssignments")
+  invitedEditorAssignments EditorPlayer[]          @relation("EditorAssignmentInviter")
   mfaEmailCodes            MfaEmailCode[]
   mfaSessions              MfaVerifiedSession[]
-  adminApiTokens           AdminApiToken[]      @relation("AdminApiTokens")
+  adminApiTokens           AdminApiToken[]         @relation("AdminApiTokens")
+  scheduleRequests         ScheduleChangeRequest[] @relation("ScheduleRequestedBy")
+  emergencyNotices         EmergencyNotice[]       @relation("EmergencyCreatedBy")
 
   @@index([orgId])
   @@index([parentAdminId])
@@ -509,19 +529,20 @@ model Player {
   createdAt               DateTime     @default(now())
   updatedAt               DateTime     @updatedAt
 
-  assignedPlaylist  Playlist?           @relation(fields: [assignedPlaylistId], references: [id])
-  assignedRuleset   Ruleset?            @relation(fields: [assignedRulesetId], references: [id])
-  currentAd         Ad?                 @relation("PlayerCurrentAd", fields: [currentAdId], references: [id], onDelete: SetNull)
-  createdBy         User?               @relation("PlayerCreatedBy", fields: [createdById], references: [id])
+  assignedPlaylist  Playlist?               @relation(fields: [assignedPlaylistId], references: [id])
+  assignedRuleset   Ruleset?                @relation(fields: [assignedRulesetId], references: [id])
+  currentAd         Ad?                     @relation("PlayerCurrentAd", fields: [currentAdId], references: [id], onDelete: SetNull)
+  createdBy         User?                   @relation("PlayerCreatedBy", fields: [createdById], references: [id])
   playLogs          PlayLog[]
   audienceEvents    AudienceEvent[]
   pricingRules      PricingRule[]
   commands          PlayerCommand[]
-  editorAssignments EditorPlayer[]      @relation("PlayerEditors")
+  editorAssignments EditorPlayer[]          @relation("PlayerEditors")
   uptimeEvents      PlayerUptimeEvent[]
   leadQrs           LeadQr[]
   pairings          PlayerPairing[]
   setupCodes        PlayerSetupCode[]
+  scheduleRequests  ScheduleChangeRequest[]
 
   @@index([status])
   @@index([mode])
@@ -656,6 +677,14 @@ model PlaylistItem {
   transition          Transition @default(NONE)
   // このプレイリストでだけ変えるはめ方 (lib/display.ts の Framing)。{} なら素材の設定
   framingOverrideJson Json       @default("{}")
+  // 流す時間帯 (lib/dayparts.ts)。平日と土日で別に選べる。ALL = 終日
+  daypartWeekday      Daypart    @default(ALL)
+  daypartWeekend      Daypart    @default(ALL)
+  // 掲載期間。startAt より前 (予約公開) と endAt 以降 (掲載終了) は端末に送らない。null = 制限なし
+  startAt             DateTime?
+  endAt               DateTime?
+  // 掲載終了 3 日前のお知らせを出したか (同じ素材で何度も知らせないため)
+  endNoticeSentAt     DateTime?
 
   playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
   ad       Ad       @relation(fields: [adId], references: [id])
@@ -686,6 +715,10 @@ model InsertionAd {
   // 端末のチェーンは Player.createdById と、担当店舗管理者の parentAdminId から引く。
   targetMode     InsertionTargetMode @default(ALL)
   targetAdminIds String[]            @default([])
+  // 流せる広告が無いときに代わりに流す内容 (テニスニュースなど)。制限モードの施設で使う
+  filler         Boolean             @default(false)
+  // 流す時間帯。空 = 終日。制限モードの施設の端末では、今の時間帯に合うものだけを使う
+  dayparts       Daypart[]           @default([])
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
 
@@ -1054,4 +1087,46 @@ model UnknownPlayerKey {
   userAgent   String?
 
   @@index([lastSeenAt])
+}
+
+// 営業時間の変更申請 (制限モードの施設の本部 → MatchUp が承認して反映)。
+model ScheduleChangeRequest {
+  id             String                @id @default(cuid())
+  playerId       String
+  requestedById  String
+  // 申請した営業時間 (lib/schedule.ts の Schema と同じ形)
+  scheduleJson   Json
+  // 申請時点の営業時間 (承認画面で見比べるため)
+  beforeJson     Json
+  note           String?
+  status         ScheduleRequestStatus @default(PENDING)
+  decidedById    String?
+  decidedByEmail String?
+  decidedAt      DateTime?
+  decisionNote   String?
+  createdAt      DateTime              @default(now())
+
+  player      Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  requestedBy User   @relation("ScheduleRequestedBy", fields: [requestedById], references: [id])
+
+  @@index([status, createdAt])
+  @@index([playerId])
+}
+
+// 緊急のお知らせ。対象の端末の画面に全面で出す。endsAt (出してから 60 分) で自動的に終わる。
+model EmergencyNotice {
+  id          String    @id @default(cuid())
+  // 対象の端末
+  playerIds   String[]
+  message     String
+  startsAt    DateTime  @default(now())
+  endsAt      DateTime
+  // 途中で止めた時刻
+  cancelledAt DateTime?
+  createdById String
+  createdAt   DateTime  @default(now())
+
+  createdBy User @relation("EmergencyCreatedBy", fields: [createdById], references: [id])
+
+  @@index([endsAt])
 }

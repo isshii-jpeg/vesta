@@ -27,6 +27,16 @@ export async function isPlayerRestricted(playerId: string): Promise<boolean> {
   return row?.createdBy?.facilityRestricted ?? false;
 }
 
+// 施設 (端末の Player.createdById = ローカル管理者) が制限モードか
+export async function isChainRestricted(createdById: string | null): Promise<boolean> {
+  if (!createdById) return false;
+  const row = await prisma.user.findUnique({
+    where: { id: createdById },
+    select: { facilityRestricted: true },
+  });
+  return row?.facilityRestricted ?? false;
+}
+
 // ユーザーが制限モードの施設に属しているか (ADMIN は常に false)
 export async function isUserRestricted(user: AuthedUser): Promise<boolean> {
   if (user.role === 'ADMIN') return false;
@@ -43,4 +53,36 @@ export async function isUserRestricted(user: AuthedUser): Promise<boolean> {
 export async function ensureNotRestrictedForPlayer(user: AuthedUser, playerId: string): Promise<void> {
   if (user.role === 'ADMIN') return;
   if (await isPlayerRestricted(playerId)) throw new FacilityRestrictedError();
+}
+
+// 制限モードの施設で選べる画像の表示秒数
+export const FACILITY_IMAGE_SECONDS = [5, 10, 15, 20, 30] as const;
+
+export function ensureFacilitySeconds(sec: number | null | undefined): void {
+  if (sec == null || !(FACILITY_IMAGE_SECONDS as readonly number[]).includes(sec)) {
+    throw new Error('表示秒数は 5・10・15・20・30 秒から選んでください');
+  }
+}
+
+// プレイリストが制限モードの施設のものか。持ち主がローカル管理者ならその人、
+// 店舗管理者ならその親 (ローカル管理者) のフラグを見る。
+export async function isPlaylistRestricted(playlistId: string): Promise<boolean> {
+  const row = await prisma.playlist.findUnique({
+    where: { id: playlistId },
+    select: {
+      createdBy: {
+        select: { role: true, facilityRestricted: true, parentAdmin: { select: { facilityRestricted: true } } },
+      },
+    },
+  });
+  const owner = row?.createdBy;
+  if (!owner) return false;
+  if (owner.role === 'EDITOR') return owner.parentAdmin?.facilityRestricted ?? false;
+  return owner.facilityRestricted;
+}
+
+// 施設側 (ADMIN 以外) が制限モードのプレイリストを触っているか
+export async function restrictedFor(user: AuthedUser, playlistId: string): Promise<boolean> {
+  if (user.role === 'ADMIN') return false;
+  return (await isUserRestricted(user)) || (await isPlaylistRestricted(playlistId));
 }

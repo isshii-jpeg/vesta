@@ -13,6 +13,8 @@ import { ensureCanManagePlaylist } from '../admin-scope';
 import { auditPlaylistChange } from '../playlist-audit';
 import { enqueueConfigRefreshForPlaylist } from '../player-refresh';
 import { prisma } from '../prisma';
+import { ensureFacilitySeconds, FacilityRestrictedError, restrictedFor } from '../facility-restriction';
+import { DAYPARTS } from '../dayparts';
 
 async function assertPlaylistExists(playlistId: string): Promise<void> {
   const p = await prisma.playlist.findUnique({ where: { id: playlistId }, select: { id: true } });
@@ -101,6 +103,9 @@ export async function addPlaylistItemCore(
   if (!ad) throw new Error('広告が見つかりません');
   // 秒数指定は画像のみ。動画は素材の長さで再生するため durationOverride は付けない。
   const durationOverride = ad.mediaType === 'VIDEO' ? null : parsed.data.durationOverride ?? null;
+  // 制限モードの施設: 切り替え効果は MatchUp が決める (なし)。秒数は選択肢から
+  const restricted = await restrictedFor(user, playlistId);
+  if (restricted && durationOverride != null) ensureFacilitySeconds(durationOverride);
 
   const item = await prisma.playlistItem.create({
     data: {
@@ -108,7 +113,7 @@ export async function addPlaylistItemCore(
       adId: parsed.data.adId,
       orderIndex: nextIndex,
       durationOverride,
-      transition: parsed.data.transition ?? Transition.NONE,
+      transition: restricted ? Transition.NONE : (parsed.data.transition ?? Transition.NONE),
     },
   });
   await auditPlaylistChange(user, playlistId, 'add', {
@@ -224,21 +229,35 @@ export async function reorderPlaylistItemsCore(
   revalidatePath(`/admin/playlists/${playlistId}`);
 }
 
-// 個別アイテムの transition / durationOverride を更新
+// 個別アイテムの transition / durationOverride / 流す時間帯 / 掲載期間を更新
 const UpdateItemSchema = z.object({
   transition: z.nativeEnum(Transition).optional(),
   durationOverride: z.number().int().min(1).max(600).nullable().optional(),
+  daypartWeekday: z.enum(DAYPARTS).optional(),
+  daypartWeekend: z.enum(DAYPARTS).optional(),
+  // null = 制限なし
+  startAt: z.date().nullable().optional(),
+  endAt: z.date().nullable().optional(),
 });
+export type PlaylistItemPatch = z.infer<typeof UpdateItemSchema>;
 
 export async function updatePlaylistItemCore(
   user: AuthedUser,
   playlistId: string,
   itemId: string,
-  patch: { transition?: Transition; durationOverride?: number | null },
+  patch: PlaylistItemPatch,
 ): Promise<void> {
   await ensureCanManagePlaylist(user, playlistId);
   const parsed = UpdateItemSchema.safeParse(patch);
   if (!parsed.success) throw new Error('更新内容が不正です');
+  // 制限モードの施設: 秒数は 5〜30 秒の選択肢から。切り替え効果は MatchUp が決める
+  if (await restrictedFor(user, playlistId)) {
+    if (parsed.data.transition !== undefined) throw new FacilityRestrictedError();
+    if (parsed.data.durationOverride !== undefined) ensureFacilitySeconds(parsed.data.durationOverride);
+  }
+  const startAt = parsed.data.startAt;
+  const endAt = parsed.data.endAt;
+  if (startAt && endAt && startAt >= endAt) throw new Error('掲載終了日は開始日より後にしてください');
 
   const item = await prisma.playlistItem.findUnique({
     where: { id: itemId },
@@ -257,6 +276,11 @@ export async function updatePlaylistItemCore(
       ...(!isVideo && parsed.data.durationOverride !== undefined
         ? { durationOverride: parsed.data.durationOverride }
         : {}),
+      ...(parsed.data.daypartWeekday !== undefined && { daypartWeekday: parsed.data.daypartWeekday }),
+      ...(parsed.data.daypartWeekend !== undefined && { daypartWeekend: parsed.data.daypartWeekend }),
+      ...(startAt !== undefined && { startAt }),
+      // 終了日を変えたら、終了前のお知らせを出し直せるようにする
+      ...(endAt !== undefined && { endAt, endNoticeSentAt: null }),
     },
   });
   const ad = item.ad;

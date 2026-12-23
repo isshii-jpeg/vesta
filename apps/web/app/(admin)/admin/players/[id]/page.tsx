@@ -39,6 +39,8 @@ import {
   deletePlayer,
   updatePlayerAssignment,
   updatePlayerSchedule,
+  requestPlayerScheduleChange,
+  cancelPlayerScheduleRequest,
   updatePlayerWbgtConfig,
   updateStoreWbgtEnabled,
   updatePlayerDownAlertExcluded,
@@ -68,11 +70,11 @@ export default async function PlayerDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ apiKey?: string }>;
+  searchParams: Promise<{ apiKey?: string; ok?: string; error?: string }>;
 }) {
   const user = await requireAdmin();
   const { id } = await params;
-  const { apiKey } = await searchParams;
+  const { apiKey, ok: okMsg, error: errorMsg } = await searchParams;
 
   const [player, playlists, rulesets] = await Promise.all([
     prisma.player.findUnique({
@@ -206,6 +208,13 @@ export default async function PlayerDetailPage({
   const globalAdmin = user.role === 'ADMIN';
   // 制限モードの施設 (lib/facility-restriction.ts)。端末の設定は MatchUp だけが変えるので、施設側には見せない
   const restricted = !globalAdmin && (await isPlayerRestricted(player.id));
+  const pendingScheduleRequest = restricted
+    ? await prisma.scheduleChangeRequest.findFirst({
+        where: { playerId: player.id, status: 'PENDING' },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, createdAt: true },
+      })
+    : null;
   const assignableAdmins = globalAdmin ? await listAssignableAdmins() : [];
   // 店舗管理者の割当 (グローバル管理者のみ編集可能)
   const allEditors = globalAdmin
@@ -246,16 +255,17 @@ export default async function PlayerDetailPage({
   const dayLabels = ['日', '月', '火', '水', '木', '金', '土'];
 
   // 配信内容プレビューに重ねる WBGT オーバーレイ (WBGT が ON のときのみ)。
-  // 実測値があればそれを、無ければ位置・見た目確認用のプレースホルダを表示する。
+  // 実測値があればそれを、無ければ数値なし (「—」) で位置と見た目だけ表示する。
   const wbgtSpotName = wbgtPreview?.spotName ?? null;
   const wbgtOverlay: WbgtPreviewOverlay | null =
     showWbgt && wbgtConfig.enabled && wbgtConfig.prefecture
       ? {
           prefecture: wbgtConfig.prefecture,
           spotName: wbgtSpotName,
-          wbgtC: wbgtPreview?.wbgtC ?? 28.5,
-          level: (wbgtPreview?.level ?? 4) as 1 | 2 | 3 | 4 | 5,
-          levelLabel: wbgtPreview?.levelLabel ?? LEVEL_LABEL[4],
+          // 実測値が無いときは数値を出さない (以前は見本の 28.5℃ 厳重警戒を出していた)
+          wbgtC: wbgtPreview?.wbgtC ?? null,
+          level: (wbgtPreview?.level ?? 1) as 1 | 2 | 3 | 4 | 5,
+          levelLabel: wbgtPreview?.levelLabel ?? 'データなし',
           creditText:
             wbgtPreview?.creditText ??
             WBGT_SOURCE_META[sourceForPrefecture(wbgtConfig.prefecture, tokyoWbgtSource)].credit,
@@ -389,6 +399,7 @@ export default async function PlayerDetailPage({
                 availableAssets={storeEditorData.availableAssets}
                 layout="stacked"
                 wbgtOverlay={wbgtOverlay}
+                restricted={restricted}
               />
             </div>
           ) : (
@@ -683,15 +694,37 @@ export default async function PlayerDetailPage({
       )}
 
       {!editor && (<>
-      {!restricted && (
-      <section className="rounded-lg border border-neutral-200 bg-white p-6">
+      <section id="schedule" className="rounded-lg border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">営業スケジュール</h2>
+        {okMsg && <p className="mt-2 rounded bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{okMsg}</p>}
+        {errorMsg && <p className="mt-2 rounded bg-red-50 px-3 py-2 text-sm text-red-800">{errorMsg}</p>}
+        {restricted ? (
+          <p className="mt-1 text-sm text-neutral-600">
+            営業時間は MatchUp が設定します。変えたいときは、下で変更後の時間を入れて依頼してください。
+            MatchUp が確認して反映します。営業時間の外は画面が消えます。
+          </p>
+        ) : (
         <p className="mt-1 text-sm text-neutral-600">
           曜日ごとに稼働する時間帯を分単位で指定します。チェックを外した曜日は終日休止。
           範囲外は端末側で黒画面に切替 (= 休止)。時間は JST、終了時刻は含まれません
           (例: 21:45 = 21:44:59 まで)。終了を 00:00 にすると深夜 0 時 (24:00) までです。
         </p>
-        <form action={updatePlayerSchedule.bind(null, player.id)} className="mt-4 space-y-4">
+        )}
+        {restricted && pendingScheduleRequest && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <span>
+              {pendingScheduleRequest.createdAt.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })} に出した変更依頼を
+              MatchUp が確認中です
+            </span>
+            <form action={cancelPlayerScheduleRequest.bind(null, player.id, pendingScheduleRequest.id)}>
+              <SubmitButton variant="secondary" pendingText="取り下げ中…">依頼を取り下げる</SubmitButton>
+            </form>
+          </div>
+        )}
+        <form
+          action={(restricted ? requestPlayerScheduleChange : updatePlayerSchedule).bind(null, player.id)}
+          className="mt-4 space-y-4"
+        >
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -744,7 +777,21 @@ export default async function PlayerDetailPage({
               ※ 開始 &gt; 終了 なら翌日まで稼働 (例 22:00〜06:00 = 翌朝6時まで)。「常時稼働」がオンのときは下の設定より優先されます。
             </p>
           </div>
-          <SubmitButton pendingText="保存中…">スケジュールを保存</SubmitButton>
+          {restricted && (
+            <label className="block">
+              <span className="text-sm font-medium">MatchUp へのひとこと (任意)</span>
+              <textarea
+                name="note"
+                rows={2}
+                maxLength={500}
+                placeholder="例: 12 月から平日の閉店が 21:00 になります"
+                className="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              />
+            </label>
+          )}
+          <SubmitButton pendingText="保存中…">
+            {restricted ? 'この内容で変更を依頼する' : 'スケジュールを保存'}
+          </SubmitButton>
         </form>
         {globalAdmin && (
           <form
@@ -765,7 +812,6 @@ export default async function PlayerDetailPage({
           </form>
         )}
       </section>
-      )}
 
       {/* 「配信したつもりの内容」と「端末が実際に握っている内容」を並べる。
           これが無かったせいで、端末が古い config のまま回り続けても検知できなかった。 */}

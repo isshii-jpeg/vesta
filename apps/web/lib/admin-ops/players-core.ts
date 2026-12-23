@@ -399,13 +399,7 @@ export async function updatePlayerWbgtConfigCore(
     }
     const next = { ...base, enabled: parsed.data.enabled };
     await prisma.player.update({ where: { id: playerId }, data: { wbgtConfigJson: next } });
-    await audit({
-      user,
-      action: 'PLAYER_SETTINGS_CHANGED',
-      targetKind: 'player',
-      targetId: playerId,
-      meta: { field: 'wbgt', enabled: next.enabled },
-    });
+    await auditPlayerSetting(user, playerId, 'wbgt', current?.wbgtConfigJson ?? null, next);
     await enqueueConfigRefreshForPlayers([playerId], user);
     revalidatePath(`/admin/players/${playerId}`);
     return;
@@ -457,10 +451,15 @@ export async function updatePlayerWbgtConfigCore(
     alertThreshold: parsed.data.alertThreshold ?? 3,
   });
 
+  const wbgtBefore = await prisma.player.findUnique({
+    where: { id: playerId },
+    select: { wbgtConfigJson: true },
+  });
   await prisma.player.update({
     where: { id: playerId },
     data: { wbgtConfigJson: config },
   });
+  await auditPlayerSetting(user, playerId, 'wbgt', wbgtBefore?.wbgtConfigJson ?? null, config);
   // 保存内容を端末に即反映させる: 次の heartbeat (最大 60s) で fetchConfig が走る。
   await prisma.playerCommand.create({
     data: {

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { AuthedUser } from '../auth';
 import { prisma } from '../prisma';
 import { ensureCanManagePlaylist } from '../admin-scope';
+import { ensureFacilitySeconds, isUserRestricted } from '../facility-restriction';
 import { createMediaUploadUrl, headMedia, multipartAvailable, removeMedia } from '../media-storage';
 import { inferMediaType, ALLOWED_MIME } from '../ads';
 import { MAX_DURATION_SEC, MAX_UPLOAD_BYTES } from '../media-limits';
@@ -104,6 +105,10 @@ export async function finalizeAssetUploadCore(
 ): Promise<{ adId: string }> {
   const parsed = FinalizeSchema.safeParse(input);
   if (!parsed.success) throw new Error('入稿情報に誤りがあります');
+  // 制限モードの施設: 画像の秒数は 5〜30 秒の選択肢から
+  if (inferMediaType(parsed.data.mimeType) === 'IMAGE' && (await isUserRestricted(user))) {
+    ensureFacilitySeconds(parsed.data.durationSec);
+  }
 
   const opsOrgId = await getOpsOrgId();
   if (!parsed.data.objectPath.startsWith(`${opsOrgId}/`)) {

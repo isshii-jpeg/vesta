@@ -343,9 +343,9 @@ export function WbgtConfigForm({
               <WbgtBadge
                 prefecture={prefecture || '東京都'}
                 spotName={previewSpotName ?? '○○観測点'}
-                wbgtC={previewWbgtC ?? 28.5}
-                level={previewLevel ?? 4}
-                levelLabel={previewLevelLabel ?? '厳重警戒'}
+                wbgtC={previewWbgtC ?? null}
+                level={previewLevel ?? 1}
+                levelLabel={previewLevelLabel ?? 'データなし'}
                 showSpotName={showSpotName}
                 showLevelLabel={showLevelLabel}
                 showCredit={showCredit}
